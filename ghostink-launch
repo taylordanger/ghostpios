@@ -2,27 +2,38 @@
 # Started by ghostink.service as root. Finds the Pi's user and runs ghostink as
 # them, with the groups the panel and keyboard need.
 #
-# Which user: the one install.sh recorded in /etc/ghostink/user; otherwise the
-# newest real account in the sudo group (the one Raspberry Pi Imager or the
-# first-boot wizard made); otherwise UID 1000.
+# Which user: the one recorded in /etc/ghostink/user (install.sh and the
+# first-boot form write it); otherwise the newest sudo-group account that can
+# actually log in (one Raspberry Pi Imager or cloud-init made). If there's
+# none, which is normal on a freshly flashed ghostpios (Imager 2 can't
+# customise custom images), the panel asks for a name and password first.
 
 valid() { [ -n "$1" ] && [ "$1" != rpi-first-boot-wizard ] && getent passwd "$1" >/dev/null; }
 
-U=""
-[ -r /etc/ghostink/user ] && U=$(cat /etc/ghostink/user)
-if ! valid "$U"; then
+can_log_in() {
+  h=$(getent shadow "$1" | cut -d: -f2)
+  case "$h" in ""|"*"*|"!"*) ;; *) return 0 ;; esac
+  home=$(getent passwd "$1" | cut -d: -f6)
+  [ -s "$home/.ssh/authorized_keys" ]
+}
+
+pick_user() {
+  U=""
+  [ -r /etc/ghostink/user ] && U=$(cat /etc/ghostink/user)
+  valid "$U" && return 0
   U=$(getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 && $7 !~ /(nologin|false)$/ { print $3, $1 }' \
       | sort -n | while read -r _ name; do
-          case " $(id -nG "$name" 2>/dev/null) " in *" sudo "*) echo "$name" ;; esac
-        done | grep -vx rpi-first-boot-wizard | tail -n 1)
-fi
-if ! valid "$U"; then
-  U=$(getent passwd 1000 | cut -d: -f1)
-fi
-if ! valid "$U"; then
-  echo "ghostink: no user account yet (set one in Raspberry Pi Imager); waiting" >&2
-  sleep 10
-  exit 1
+          [ "$name" = rpi-first-boot-wizard ] && continue
+          case " $(id -nG "$name" 2>/dev/null) " in *" sudo "*) ;; *) continue ;; esac
+          can_log_in "$name" && echo "$name"
+        done | tail -n 1)
+  valid "$U"
+}
+
+if ! pick_user; then
+  echo "ghostink: no account yet; asking on the panel" >&2
+  /usr/local/bin/ghostink firstboot || { sleep 5; exit 1; }
+  pick_user || { echo "ghostink: still no account" >&2; exit 1; }
 fi
 
 # SPI + GPIO for the panel, input for keyboards.

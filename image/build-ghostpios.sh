@@ -118,6 +118,11 @@ mount "$BOOT_DEV" "$ROOT/$BOOT_REL"
 echo "   base: $(. "$ROOT/etc/os-release"; echo "$PRETTY_NAME")"
 echo "   users: $(awk -F: '$3 >= 1000 && $3 < 60000 {printf "%s(%s) ", $1, $3}' "$ROOT/etc/passwd")"
 echo "   cloud-init: $([[ -d "$ROOT/etc/cloud" ]] && echo yes || echo no)"
+PI_HASH="$(awk -F: '$1 == "pi" {print substr($2, 1, 1)}' "$ROOT/etc/shadow" 2>/dev/null || true)"
+echo "   first user password: $(case "$PI_HASH" in '*'|'!') echo locked ;; '') echo none ;; *) echo set ;; esac)"
+echo "   userconf: $([[ -x "$ROOT/usr/lib/userconf-pi/userconf" ]] && echo yes || echo no)," \
+     "sudoers.d: $(ls "$ROOT/etc/sudoers.d" 2>/dev/null | tr '\n' ' ')," \
+     "userconfig.service: $(ls "$ROOT"/lib/systemd/system/userconfig.service "$ROOT"/usr/lib/systemd/system/userconfig.service 2>/dev/null | head -n1 | sed "s|$ROOT||")"
 if [[ $MODE == desktop && ! -f "$ROOT/etc/lightdm/lightdm.conf" ]]; then
   echo "this image has no desktop (no lightdm). Desktop mode needs Raspberry Pi OS with desktop."
   exit 1
@@ -197,5 +202,10 @@ fi
 (cd "$OUT" && sha256sum "$NAME" > "$NAME.sha256")
 echo
 echo "Done: $OUT/$NAME"
-echo "Flash it with Raspberry Pi Imager (Choose OS -> Use custom). Set a user, Wi-Fi and SSH in"
-echo "Imager's OS customisation: the panel is the only screen, so first-boot setup has to happen there."
+if [[ $MODE == shell ]]; then
+  echo "Flash it with Raspberry Pi Imager (Choose OS -> Use custom). On first boot the panel asks"
+  echo "for a name and password, so a USB keyboard is all the setup it needs."
+else
+  echo "Flash it with Raspberry Pi Imager (Choose OS -> Use custom). Desktop mode needs a user made"
+  echo "first (Imager 1.9's OS customisation, or the Pi's own first-boot wizard on HDMI)."
+fi

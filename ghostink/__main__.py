@@ -63,6 +63,11 @@ def cmd_show(args):
     panel.sleep()
 
 
+def cmd_firstboot(args):
+    from .shell.firstboot import run
+    run(configmod.load())
+
+
 def cmd_wizard(args):
     from .wizard import Wizard
 
@@ -246,6 +251,7 @@ def main(argv=None):
     sub.add_parser("terminal", help="run a shell on the panel")
     sub.add_parser("shell", help="run the ghostpios e-paper desktop")
     sub.add_parser("refresh", help="ask the running ghostink for a full refresh")
+    sub.add_parser("firstboot", help="(root) ask for the Pi's account on the panel")
     sub.add_parser("wizard", help="pick the panel from a web page")
     sub.add_parser("panels", help="list supported panels")
     t = sub.add_parser("testcard", help="draw the test card")
@@ -258,7 +264,7 @@ def main(argv=None):
 
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(name)s: %(message)s", stream=sys.stdout)
-    if args.cmd in (None, "run", "desktop", "terminal", "shell"):
+    if args.cmd in (None, "run", "desktop", "terminal", "shell", "firstboot"):
         # Under lightdm there's no journal to read, so keep a small log file too.
         import os
         from logging.handlers import RotatingFileHandler
@@ -274,7 +280,8 @@ def main(argv=None):
      "testcard": cmd_testcard, "show": cmd_show, "refresh": cmd_refresh,
      "desktop": lambda a: cmd_run(a, mode="desktop"),
      "terminal": lambda a: cmd_run(a, mode="terminal"),
-     "shell": lambda a: cmd_run(a, mode="shell")}[args.cmd](args)
+     "shell": lambda a: cmd_run(a, mode="shell"),
+     "firstboot": cmd_firstboot}[args.cmd](args)
 
 
 if __name__ == "__main__":

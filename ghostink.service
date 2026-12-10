@@ -1,7 +1,8 @@
 [Unit]
 Description=ghostink: an e-paper panel as the Pi's screen
-# cloud-init (Pi OS Trixie + Imager 2) creates the user on first boot; start after it.
-After=systemd-user-sessions.service cloud-init.service cloud-init-network.service cloud-config.service
+# Start after cloud-init, which may create the user on first boot. Not after
+# systemd-user-sessions, which Pi OS's own first-boot user prompt (on HDMI) may hold back.
+After=cloud-init.service cloud-init-network.service cloud-config.service
 
 [Service]
 # Starts as root only to look up the user, then drops to them (see ghostink-launch).

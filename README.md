@@ -21,11 +21,13 @@ The name is a pun on e-paper ghosting. ghostink manages the ghosting for you.
 ## ghostpios: flash and go
 
 1. Get a `ghostpios-*.img.xz` (see **Building the image** below).
-2. Flash it with **Raspberry Pi Imager**: *Choose OS → Use custom*. **Set a username, Wi-Fi and SSH in Imager's OS customisation.** The panel is the only screen, so the first-boot setup on HDMI won't happen.
-3. Wire the panel (table below), put the card in, power on.
-4. If the image was built with `--panel`, the shell appears by itself. If not, open `http://<hostname>.local:8080` on your phone, click **Try** until the panel says **IT WORKS**, then click **Use this panel**.
+2. Flash it with **Raspberry Pi Imager**: *Choose OS → Use custom*. Imager 2 skips its customisation step for custom images. That's expected: ghostpios asks on the panel instead.
+3. Wire the panel (table below), plug in a USB keyboard, put the card in, power on.
+4. The first boot takes a few minutes, because Pi OS resizes the card and reboots before ghostink starts. Then the panel asks for a **name and password**. That becomes the Pi's account (with passwordless `sudo`, like stock Pi OS), and the shell comes up.
 
-The first boot takes a few minutes, because Pi OS resizes the card and reboots before ghostink starts.
+If the image wasn't built with `--panel`, the panel can't draw anything until it knows what it is: open `http://raspberrypi.local:8080` on your phone (same network, so plug in Ethernet the first time), click **Try** until the panel says **IT WORKS**, then click **Use this panel**.
+
+Wi-Fi: open the terminal (Ctrl+Alt+T) and run `sudo nmtui`. SSH: `sudo systemctl enable --now ssh`.
 
 There are two images: **shell** (Pi OS Lite plus the ghostpios shell, the small one) and **desktop** (Pi OS with desktop, mirrored). Shell is the default.
 
@@ -217,12 +219,13 @@ Tests:
 - `tests/test_wizard.py`: setup page, including a hung panel
 - `tests/test_setup_desktop.py`: the lightdm/service/config switches on fake Pi OS trees
 - `tests/test_shell.py`: a scripted session through every shell app, checking which refreshes it causes
+- `tests/test_firstboot.py`: the first-boot account form, and (as root) the account rename itself
 
 ## Not yet
 
 - Testing on real hardware (first up: a Pi 5 with a 4.2" V2)
 - Touch panels (Waveshare's touch HATs) as input devices, and a pointer in the shell
-- Wi-Fi setup from the shell (for now: Imager's OS customisation, or `nmtui` in the terminal)
+- Wi-Fi setup from the shell (for now: `sudo nmtui` in the terminal)
 - 4-gray mode for panels that support it
 - Panels from other makers (Pimoroni Inky, Adafruit bonnets, IT8951 boards). Each needs a small adapter that implements `show_full` / `show_partial` / `sleep`.
 
