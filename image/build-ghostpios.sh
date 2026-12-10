@@ -115,6 +115,9 @@ mount "$ROOT_DEV" "$ROOT"
 BOOT_REL=boot/firmware
 [[ -d "$ROOT/$BOOT_REL" ]] || BOOT_REL=boot
 mount "$BOOT_DEV" "$ROOT/$BOOT_REL"
+echo "   base: $(. "$ROOT/etc/os-release"; echo "$PRETTY_NAME")"
+echo "   users: $(awk -F: '$3 >= 1000 && $3 < 60000 {printf "%s(%s) ", $1, $3}' "$ROOT/etc/passwd")"
+echo "   cloud-init: $([[ -d "$ROOT/etc/cloud" ]] && echo yes || echo no)"
 if [[ $MODE == desktop && ! -f "$ROOT/etc/lightdm/lightdm.conf" ]]; then
   echo "this image has no desktop (no lightdm). Desktop mode needs Raspberry Pi OS with desktop."
   exit 1
