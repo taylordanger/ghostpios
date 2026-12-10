@@ -1,24 +1,36 @@
-# ghostink / ghostpios
+<div align="center">
 
-Wire an e-paper panel to a Raspberry Pi's pins, flash **ghostpios**, and boot. The panel is the screen. Plug in a keyboard and go.
+# GhostPiOS
 
-If you'd rather keep your existing install, **ghostink** is the piece that does the work. It installs on Raspberry Pi OS and runs in one of three modes:
+**A Haunted Pocket Computer OS**
 
-- **shell** (the default): the ghostpios desktop, a 1-bit, 16-bit-game-style desktop drawn for e-paper. Home screen, terminal, notes, files, a reader, stats, and a ghost who lives there. Runs on Pi OS Lite.
-- **desktop**: the real Pi desktop (labwc, with the usual taskbar and menus) mirrored onto the panel
-- **terminal**: just a full-screen login shell. Works on panels as small as 1.54".
+A 1-bit e-paper desktop for Raspberry Pi. Wire up a panel, plug in a keyboard, and meet Ghostie.
 
-The name is a pun on e-paper ghosting. ghostink manages the ghosting for you.
+[Flash and boot](#flash-and-boot) · [Install on Pi OS](#install-ghostink-on-raspberry-pi-os) · [Supported panels](#supported-panels) · [Build the image](#build-the-image)
 
-> **Status: v0.4.** First boot and the shell run on a real Pi 5 with a 4.2" V2. The mouse, Apps and GUI windows are new in this version and so far tested only in simulation: scripted runs against a simulated panel, including a real X11 program getting keys and clicks. Every panel profile has been checked against Waveshare's own driver code with fake GPIO/SPI; only the 4.2" V2 has been on real glass.
+<img src="docs/shell-simulated.png" alt="GhostPiOS shell on a simulated 400 by 300 e-paper panel" width="560">
 
-![The ghostpios shell on a simulated 400x300 panel](docs/shell-simulated.png)
+<sub>GhostPiOS shell · 400 × 300 panel simulation</sub>
 
-## ghostpios: flash and go
+</div>
 
-1. Get a `ghostpios-*.img.xz` (see **Building the image** below).
+## Choose your mode
+
+**GhostPiOS** is the flashable Raspberry Pi OS image. **Ghostink** drives the panel and can also be installed on an existing Raspberry Pi OS system. It manages the faint traces that partial refreshes leave on e-paper, which is where Ghostie gets its name.
+
+| Mode | What appears on the panel |
+|---|---|
+| **Shell** · default | The 1-bit GhostPiOS desktop with Terminal, Notes, Files, Reader, Stats, and Ghostie. Runs on Raspberry Pi OS Lite. |
+| **Desktop** | The regular Raspberry Pi desktop mirrored onto e-paper. |
+| **Terminal** | A full-screen login shell that works on panels as small as 1.54 inches. |
+
+> **Hardware status in v0.4:** First boot and the shell have run on a Pi 5 with a Waveshare 4.2-inch V2. Mouse input, the Apps launcher, and GUI windows were tested in simulation, including keyboard and mouse input to a real X11 program. The other panel profiles were checked against Waveshare’s driver code with simulated GPIO and SPI.
+
+## Flash and boot
+
+1. Get a `ghostpios-*.img.xz` (see [Build the image](#build-the-image)).
 2. Flash it with **Raspberry Pi Imager**: *Choose OS → Use custom*. Imager 2 skips its customisation step for custom images. That's expected: ghostpios asks on the panel instead.
-3. Wire the panel (table below), plug in a USB keyboard, put the card in, power on.
+3. Wire the panel using the [Waveshare pinout](#wiring), plug in a USB keyboard, put the card in, power on.
 4. The first boot takes a few minutes, because Pi OS resizes the card and reboots before ghostink starts. Then the panel asks for a **name and password**. That becomes the Pi's account (with passwordless `sudo`, like stock Pi OS), and the shell comes up.
 
 If the image wasn't built with `--panel`, the panel can't draw anything until it knows what it is: open `http://raspberrypi.local:8080` on your phone (same network, so plug in Ethernet the first time), click **Try** until the panel says **IT WORKS**, then click **Use this panel**.
@@ -33,7 +45,7 @@ ghostink draws every frame of the shell itself, in pure black and white, sized t
 
 A keyboard is all you need. A mouse works too: click icons, tabs, menu items and a window's **[x]**; right-click outside a window for the ghost menu; the wheel scrolls lists and turns reader pages. In lists, click once to pick and again to open (e-paper is too slow for double-clicks). The pointer hides while you type. Each move costs a quick partial refresh, so it hops rather than glides; `mouse_speed` in `ghostink.txt` sets how far.
 
-Keys:
+### Keyboard shortcuts
 
 | Key | Does |
 |---|---|
@@ -49,7 +61,7 @@ Keys:
 | **Ctrl+Alt+R** | exorcise: a full refresh that wipes the ghosting |
 | **Ctrl+Alt+S** | put the panel to sleep (any key wakes it) |
 
-The apps:
+### Built-in apps
 
 - **Terminal**: a real login shell (bash, with the panel's size as its window size). `htop`, `vim` and friends work, in 1-bit.
 - **Notes**: one plain text file, `~/.local/share/ghostink/notes.txt`. Lines starting `[ ]` become checkboxes, **Alt+X** ticks them, and Ghostie counts what's left on the home screen.
@@ -73,20 +85,8 @@ When ghostink stops (shutdown, reboot, `systemctl stop ghostink`) it leaves a re
 
 ## How desktop mode works
 
-```
- USB / BT keyboard + mouse
-        │ libinput (straight to the desktop)
-        ▼
- ┌────────────── labwc (the Pi's own desktop session) ──────────────┐
- │  wlroots "headless" screen, sized to the panel, e.g. 400x300     │
- │  taskbar, menus, apps: unchanged Raspberry Pi desktop            │
- └──────────────────────────────┬───────────────────────────────────┘
-                                │ wayvnc on 127.0.0.1 (no password,
-                                │ no remote input, never leaves the Pi)
-                                ▼
-                  ghostink: VNC → 1-bit → decide → panel
-                  partial / full / clean-up / sleep
-```
+Keyboard and mouse events go straight to the Raspberry Pi desktop through libinput. Ghostink captures the desktop through a local VNC connection, converts the frame to 1-bit, and chooses how to refresh the panel.
+
 
 - lightdm auto-logs in to a **ghostink** session instead of the normal one. That session starts the Pi's own labwc desktop with two wlroots backends: *headless*, an invisible screen in memory, and *libinput*, the real keyboard, mouse and touch devices. `wlr-randr` sizes the invisible screen to the panel.
 - A private **wayvnc**, bound to localhost, exposes the pixels. It already sends only the areas that changed. ghostink reads them, converts them to 1-bit and picks a refresh. The pointer is drawn into the picture, so you can see where it is.
@@ -95,7 +95,8 @@ When ghostink stops (shutdown, reboot, `systemctl stop ghostink`) it leaves a re
 
 `sudo bash install.sh --normal` (or `python3 -m ghostink.setup_desktop disable`) switches lightdm back to the normal desktop.
 
-**Expectations, honestly:**
+### Display size and pointer response
+
 - The Pi desktop is designed for 800×480 or larger. On a 4.2" (400×300) panel the taskbar and menus fit, but most app windows are bigger than the screen. A 7.5" (800×480) panel is where it feels like a desktop.
 - Each mouse movement costs a partial refresh (about 0.3–0.6 s), so the pointer jumps rather than glides. Keyboard-driven use is much smoother.
 
@@ -107,21 +108,24 @@ A login shell (or any X program) on a hidden Xvfb screen, mirrored the same way.
 
 ![Terminal mode and the setup test card](docs/simulated.png)
 
-## Install on an existing Pi OS
+## Install Ghostink on Raspberry Pi OS
 
-```sh
-sudo bash install.sh              # shell mode (Pi OS Lite or desktop)
-sudo bash install.sh --terminal   # terminal mode
-sudo bash install.sh --desktop    # desktop mode (Pi OS with desktop)
-sudo bash install.sh --normal     # back to the normal HDMI desktop
-sudo reboot
-```
+From the repository root, choose the command for the mode you want.
+
+| Mode | Command |
+|---|---|
+| Shell (Pi OS Lite or Desktop) | `sudo bash install.sh` |
+| Terminal | `sudo bash install.sh --terminal` |
+| Mirrored desktop (Pi OS Desktop) | `sudo bash install.sh --desktop` |
+| Restore the HDMI desktop | `sudo bash install.sh --normal` |
+
+Then run `sudo reboot`.
 
 Shell and terminal mode run as the `ghostink` system service, as your user. You can switch between those two with `mode =` in `ghostink.txt`, no reinstall needed. Switching to or from desktop mode goes through `install.sh`, because it changes what lightdm logs in to.
 
 Desktop mode relies on desktop auto-login, which is on by default in Pi OS. If you've turned it off: `sudo raspi-config` → System Options → Boot / Auto Login → Desktop Autologin.
 
-## Building the image
+## Build the image
 
 `image/build-ghostpios.sh` downloads the latest official Raspberry Pi OS (64-bit: Lite for the shell image, with desktop for the desktop image), checks its checksum, and grows the root partition. It then installs the few extra packages inside the image, copies ghostink in, turns on SPI, sets it to start at boot (the service for shell mode, the auto-login session for desktop mode), and writes `ghostpios-YYYY-MM-DD-MODE.img.xz` with a `.sha256`.
 
@@ -138,7 +142,7 @@ sudo bash image/build-ghostpios.sh --mode desktop --panel waveshare-4in2-v2
 
 Options: `--mode shell|desktop` (default shell). `--panel NAME` preselects the panel (leave it out and the setup page appears on first boot). `--base FILE` starts from a Pi OS image you already have. `--out DIR` sets the output folder.
 
-## Wiring (Waveshare default)
+## Wiring
 
 | Panel | Pi GPIO (BCM) | Header pin |
 |---|---|---|
@@ -175,7 +179,7 @@ Waveshare HATs already plug into these pins. You can move RST/DC/BUSY/PWR in the
 - **partial** (fast, little flash): the normal case
 - **full** (flash, clean): first frame, waking up, every `full_every` partials, more than `full_threshold` of the screen changed, or a manual request (`ghostink refresh`, Ctrl+Alt+R)
 - **clean-up**: one full refresh after `idle_cleanup_s` of quiet, which wipes the ghosts left by partials. It's skipped if fewer than `cleanup_min_partials` partials happened, so a clock ticking once a minute doesn't flash the screen every minute.
-- **sleep**: after `sleep_after_s` of quiet. The picture stays on the glass and the power draw drops to zero.
+- **sleep**: after `sleep_after_s` of quiet. The panel retains the last image while it sleeps.
 
 If the panel stops answering (a loose BUSY wire, say), ghostink exits with a clear message instead of hanging.
 
@@ -230,13 +234,19 @@ Tests:
 - `tests/test_firstboot.py`: the first-boot account form, and (as root) the account rename itself
 - `tests/test_shell_mouse.py`: the mouse, Apps, Settings, and a real X11 program in a shell window getting keys and clicks
 
-## Not yet
+## Roadmap
 
-- Testing on real hardware (first up: a Pi 5 with a 4.2" V2)
+- Expand hardware testing beyond the Pi 5 with a Waveshare 4.2-inch V2.
 - Waveshare's touch HATs (their touch chips talk I2C, not USB; USB touchscreens already work as a pointer)
 - Wi-Fi setup from the shell (for now: `sudo nmtui` in the terminal)
 - 4-gray mode for panels that support it
 - Panels from other makers (Pimoroni Inky, Adafruit bonnets, IT8951 boards). Each needs a small adapter that implements `show_full` / `show_partial` / `sleep`.
+
+## Visual identity
+
+![GhostPiOS brand board showing the outlined Ghostie, terminal underscore, wordmark variants, and twelve black-and-white icon concepts](docs/ghostpios-brand.webp)
+
+The board shows the logo and icon designs for GhostPiOS.
 
 ## Credits
 
