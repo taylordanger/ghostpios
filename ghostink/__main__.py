@@ -3,6 +3,7 @@
   ghostink run                 the appliance: wizard if needed, then terminal or desktop (config `mode`)
   ghostink desktop             the Pi desktop on the panel
   ghostink terminal            a shell on the panel
+  ghostink shell               the ghostpios e-paper desktop
   ghostink refresh             full refresh of a running ghostink (bind it to a key)
   ghostink wizard              re-run panel setup (stop the service first)
   ghostink panels              list supported panels
@@ -146,6 +147,33 @@ class DesktopBackend:
         self.desktop.stop()
 
 
+class ShellBackend:
+    """The ghostpios shell: draws its own 1-bit frames, reads keyboards itself."""
+
+    def __init__(self, cfg, size, stop, panel=None):
+        from .shell.ui import Shell
+        self.shell = Shell(cfg, size, version=__version__, panel_label=panel.label if panel else "")
+
+    def start(self):
+        from .shell.ui import ShellSource
+        self.shell.start()
+        return ShellSource(self.shell)
+
+    def attach(self, mirror):
+        self.shell.mirror = mirror
+        self.shell.dirty()
+
+    def alive(self):
+        return self.shell.alive()
+
+    def stop(self):
+        self.shell.stop()
+
+    def exit_card(self, size):
+        from .shell.ui import rest_card
+        return rest_card(size)
+
+
 def cmd_run(args, mode=None):
     import os
     from .mirror import Mirror, guarded
@@ -168,7 +196,10 @@ def cmd_run(args, mode=None):
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sig, lambda *_: stop.set())
 
-    backend = (DesktopBackend if mode == "desktop" else TerminalBackend)(cfg, size, stop)
+    if mode == "shell":
+        backend = ShellBackend(cfg, size, stop, panel)
+    else:
+        backend = (DesktopBackend if mode == "desktop" else TerminalBackend)(cfg, size, stop)
     try:
         source = backend.start()
         mirror = Mirror(source, panel, rotate, cfg)
@@ -191,7 +222,8 @@ def cmd_run(args, mode=None):
         backend.stop()
         if cfg.exit_card:
             try:
-                guarded(panel.show_full, image_to_buffer(exit_card(size), panel, rotate), timeout=30)
+                card = backend.exit_card(size) if hasattr(backend, "exit_card") else exit_card(size)
+                guarded(panel.show_full, image_to_buffer(card, panel, rotate), timeout=30)
             except Exception as exc:  # noqa: BLE001
                 log.warning("could not draw exit card: %s", exc)
         try:
@@ -212,6 +244,7 @@ def main(argv=None):
     sub.add_parser("run", help="run the appliance (default; mode from config)")
     sub.add_parser("desktop", help="run the Pi desktop on the panel")
     sub.add_parser("terminal", help="run a shell on the panel")
+    sub.add_parser("shell", help="run the ghostpios e-paper desktop")
     sub.add_parser("refresh", help="ask the running ghostink for a full refresh")
     sub.add_parser("wizard", help="pick the panel from a web page")
     sub.add_parser("panels", help="list supported panels")
@@ -225,7 +258,7 @@ def main(argv=None):
 
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(name)s: %(message)s", stream=sys.stdout)
-    if args.cmd in (None, "run", "desktop", "terminal"):
+    if args.cmd in (None, "run", "desktop", "terminal", "shell"):
         # Under lightdm there's no journal to read, so keep a small log file too.
         import os
         from logging.handlers import RotatingFileHandler
@@ -240,7 +273,8 @@ def main(argv=None):
     {"run": cmd_run, None: cmd_run, "wizard": cmd_wizard, "panels": cmd_panels,
      "testcard": cmd_testcard, "show": cmd_show, "refresh": cmd_refresh,
      "desktop": lambda a: cmd_run(a, mode="desktop"),
-     "terminal": lambda a: cmd_run(a, mode="terminal")}[args.cmd](args)
+     "terminal": lambda a: cmd_run(a, mode="terminal"),
+     "shell": lambda a: cmd_run(a, mode="shell")}[args.cmd](args)
 
 
 if __name__ == "__main__":

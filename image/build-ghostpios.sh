@@ -1,30 +1,36 @@
 #!/usr/bin/env bash
-# Build ghostpios: official Raspberry Pi OS (64-bit, with desktop) with ghostink
-# desktop mode baked in. Flash it, plug the card in, the desktop is on the panel.
+# Build ghostpios: official Raspberry Pi OS (64-bit) with ghostink baked in.
+# Flash it, plug the card in, and the panel is the screen.
+#
+#   shell mode (default): Pi OS Lite + the ghostpios e-paper desktop, drawn for the panel
+#   desktop mode:         Pi OS with desktop, its labwc desktop mirrored to the panel
 #
 # Run as root on arm64 Linux: a Pi 4/5 running Pi OS, or GitHub's ubuntu-24.04-arm
 # runner (see .github/workflows/ghostpios.yml). An x86 machine works too, if
 # qemu-user-static and binfmt support are installed for the apt step.
 #
-#   sudo bash image/build-ghostpios.sh [--panel NAME] [--base FILE_OR_URL] [--out DIR]
+#   sudo bash image/build-ghostpios.sh [--mode shell|desktop] [--panel NAME] [--base FILE_OR_URL] [--out DIR]
 #
+#   --mode    shell (default) or desktop
 #   --panel   preselect the panel (otherwise the setup page appears on first boot)
-#   --base    a Pi OS .img or .img.xz to start from (default: latest from raspberrypi.com)
+#   --base    a Pi OS .img or .img.xz to start from (default: the latest Lite image for
+#             shell mode, the latest desktop image for desktop mode, from raspberrypi.com)
 #   --out     where to write ghostpios-YYYY-MM-DD.img.xz (default: ./out)
 #   --no-apt  skip installing packages in the image (testing the build plumbing only)
 set -euo pipefail
 
-BASE_URL=https://downloads.raspberrypi.com/raspios_arm64_latest
+MODE=shell
 PANEL=""
 BASE=""
 OUT="$(pwd)/out"
 NO_APT=0
-GROW=1536M
-PACKAGES="xvfb xterm fonts-dejavu-core python3-pil python3-numpy python3-xlib python3-evdev
-python3-spidev python3-gpiozero python3-lgpio wayvnc wlr-randr"
+# Shell and terminal mode packages go in every image, so `mode =` can be switched later.
+PACKAGES="python3-pil python3-numpy python3-evdev python3-spidev python3-gpiozero python3-lgpio
+python3-pyte fonts-terminus-otb fonts-dejavu-core ncurses-term avahi-daemon xvfb xterm python3-xlib"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --mode) MODE="$2"; shift 2 ;;
     --panel) PANEL="$2"; shift 2 ;;
     --base) BASE="$2"; shift 2 ;;
     --out) OUT="$2"; shift 2 ;;
@@ -32,6 +38,13 @@ while [[ $# -gt 0 ]]; do
     *) echo "unknown option $1"; exit 1 ;;
   esac
 done
+
+case "$MODE" in
+  shell)   BASE_URL=https://downloads.raspberrypi.com/raspios_lite_arm64_latest; GROW=768M ;;
+  desktop) BASE_URL=https://downloads.raspberrypi.com/raspios_arm64_latest; GROW=1536M
+           PACKAGES="$PACKAGES wayvnc wlr-randr" ;;
+  *) echo "--mode must be shell or desktop"; exit 1 ;;
+esac
 
 [[ $EUID -eq 0 ]] || { echo "run as root (sudo)"; exit 1; }
 for t in xz parted partx losetup e2fsck resize2fs python3 curl sha256sum git; do
@@ -102,7 +115,10 @@ mount "$ROOT_DEV" "$ROOT"
 BOOT_REL=boot/firmware
 [[ -d "$ROOT/$BOOT_REL" ]] || BOOT_REL=boot
 mount "$BOOT_DEV" "$ROOT/$BOOT_REL"
-[[ -f "$ROOT/etc/lightdm/lightdm.conf" ]] || { echo "this image has no desktop (no lightdm). Use Raspberry Pi OS with desktop."; exit 1; }
+if [[ $MODE == desktop && ! -f "$ROOT/etc/lightdm/lightdm.conf" ]]; then
+  echo "this image has no desktop (no lightdm). Desktop mode needs Raspberry Pi OS with desktop."
+  exit 1
+fi
 
 # 3. ghostink itself ----------------------------------------------------------
 if [[ ! -f "$SRC/vendor/waveshare_epd/epdconfig.py" ]]; then
@@ -119,6 +135,8 @@ cat > "$ROOT/usr/local/bin/ghostink" <<'EOF'
 PYTHONPATH=/opt/ghostink exec python3 -m ghostink "$@"
 EOF
 chmod 755 "$ROOT/usr/local/bin/ghostink"
+install -m 755 "$SRC/ghostink-launch" "$ROOT/usr/local/bin/ghostink-launch"
+install -m 644 "$SRC/ghostink.service" "$ROOT/etc/systemd/system/ghostink.service"
 
 # 4. Packages (inside the image) ------------------------------------------
 if [[ $NO_APT -eq 0 ]]; then
@@ -144,11 +162,16 @@ else
   step "Skipping packages (--no-apt)"
 fi
 
-# 5. Switch the desktop to the panel -------------------------------------
-step "Pointing the desktop at the panel"
-PYTHONPATH="$SRC" python3 -m ghostink.setup_desktop enable --root "$ROOT" ${PANEL:+--panel "$PANEL"}
+# 5. Point the screen at the panel ---------------------------------------
+if [[ $MODE == desktop ]]; then
+  step "Pointing the desktop at the panel"
+  PYTHONPATH="$SRC" python3 -m ghostink.setup_desktop enable --root "$ROOT" ${PANEL:+--panel "$PANEL"}
+else
+  step "Setting up shell mode"
+  PYTHONPATH="$SRC" python3 -m ghostink.setup_desktop console --mode shell --root "$ROOT" ${PANEL:+--panel "$PANEL"}
+fi
 VERSION="$(PYTHONPATH="$SRC" python3 -c 'import ghostink; print(ghostink.__version__)')"
-echo "ghostpios $(date +%Y-%m-%d) (ghostink $VERSION)" > "$ROOT/etc/ghostpios-release"
+echo "ghostpios $(date +%Y-%m-%d) $MODE (ghostink $VERSION)" > "$ROOT/etc/ghostpios-release"
 
 # 6. Pack it up -------------------------------------------------------------
 step "Unmounting"
@@ -159,7 +182,7 @@ e2fsck -fy "$ROOT_DEV" >/dev/null || true
 for l in "${LOOPS[@]}"; do losetup -d "$l"; done
 LOOPS=()
 
-NAME="ghostpios-$(date +%Y-%m-%d)${PANEL:+-$PANEL}.img.xz"
+NAME="ghostpios-$(date +%Y-%m-%d)-$MODE${PANEL:+-$PANEL}.img.xz"
 step "Compressing to $OUT/$NAME"
 rm -rf "$ROOT"
 xz -T0 -6 -c "$IMG" > "$OUT/$NAME"

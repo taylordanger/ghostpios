@@ -1,9 +1,12 @@
 # ghostink config. Lives on the boot partition, so you can edit it from any
 # computer before the Pi ever boots. Lines starting with # are ignored.
 
-# terminal = a shell on the panel. desktop = the Raspberry Pi desktop on the panel
-# (needs Pi OS with desktop; ghostpios images are set to desktop already).
-#mode = terminal
+# shell    = the ghostpios e-paper desktop: home screen, terminal, notes, files,
+#            reader, stats and Ghostie, drawn in crisp 1-bit for the panel
+# terminal = just a fullscreen login shell on the panel
+# desktop  = the Raspberry Pi desktop mirrored onto the panel (needs Pi OS with
+#            desktop; switch to it with `sudo bash install.sh --desktop`, not here)
+#mode = shell
 
 # Which panel is wired up. Leave it commented out and the setup page at
 # http://<hostname>.local:8080 will help you find it.
@@ -15,8 +18,8 @@
 # (portrait panels like the 2.9" default to landscape).
 #rotate = 270
 
-# What to run on the screen. "xterm" is a login shell; anything else is a
-# command line, e.g.  session = /home/pi/my-dashboard.py
+# Terminal mode: what to run on the screen. "xterm" is a login shell; anything
+# else is a command line, e.g.  session = /home/pi/my-dashboard.py
 #session = xterm
 #font_size = 12
 
@@ -28,10 +31,12 @@
 #settle_ms = 120         # wait for the screen to stop changing before drawing
 #max_latency_ms = 500    # but never wait longer than this
 #dither = auto           # off = crisp text, bayer = patterned grays, fs = photos
-                         # auto = off in terminal mode, bayer in desktop mode
+                         # auto = bayer in desktop mode, off otherwise
+#cleanup_min_partials = 8  # skip the idle cleanup if fewer fast refreshes happened
 #threshold = 128
 
-# Keyboards (USB or Bluetooth) typed into the session. Ctrl+Alt+R = full refresh.
+# Keyboards (USB or Bluetooth) typed into the session. Ctrl+Alt+R = full refresh
+# (in shell mode: the exorcism). In shell mode F1 opens the ghost menu.
 #keyboard = yes
 
 # Custom wiring (BCM numbers). Defaults are Waveshare's: RST 17, DC 25,

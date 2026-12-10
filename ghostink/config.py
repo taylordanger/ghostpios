@@ -23,7 +23,8 @@ def state_path():
 @dataclass
 class Config:
     panel: str = ""              # profile name, e.g. waveshare-4in2-v2 (see `ghostink panels`)
-    mode: str = "terminal"       # terminal: a shell on a hidden X screen. desktop: the Pi desktop
+    mode: str = "shell"          # shell: the ghostpios e-paper desktop. terminal: a login shell on a
+                                 # hidden X screen. desktop: the Raspberry Pi desktop
     rotate: int = -1             # 0/90/180/270; -1 = the panel profile's default
     session: str = "xterm"       # "xterm" or any command line to run fullscreen
     font_size: int = 12          # xterm font size in points
@@ -31,7 +32,7 @@ class Config:
 
     threshold: int = 128         # gray level below which a pixel is black
     dither: str = "auto"         # off (crisp text) | bayer (ordered: icons, wallpaper) | fs (photos)
-                                 # auto = off in terminal mode, bayer in desktop mode
+                                 # auto = bayer in desktop mode, off otherwise
 
     poll_ms: int = 100           # how often the framebuffer is checked
     settle_ms: int = 120         # wait for the screen to stop changing this long before drawing...
@@ -39,6 +40,7 @@ class Config:
     full_every: int = 40         # force a full (flashing) refresh after this many partials
     full_threshold: float = 0.6  # if the changed area covers more than this fraction, refresh fully
     idle_cleanup_s: int = 45     # after this much quiet, one full refresh to clear ghosting (0 = off)
+    cleanup_min_partials: int = 8  # ...but only after at least this many partials
     sleep_after_s: int = 120     # put the panel to sleep after this much quiet (0 = never)
 
     keyboard: bool = True        # forward USB/Bluetooth keyboards into the session
@@ -69,7 +71,7 @@ class Config:
     def dither_mode(self):
         d = self.dither.lower()
         if d == "auto":
-            return "bayer" if self.mode == "desktop" else "off"
+            return "bayer" if self.mode == "desktop" else "off"   # shell and terminal draw pure 1-bit
         if d in ("yes", "on", "true", "fs", "floyd"):
             return "fs"
         if d in ("bayer", "ordered"):

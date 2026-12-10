@@ -96,5 +96,37 @@ entry = open(f"{bare}/usr/share/wayland-sessions/ghostink.desktop").read()
 check("bare system gets template session", "Exec=/usr/local/bin/ghostink desktop" in entry)
 check("bare lightdm gets keys", "autologin-session=ghostink" in open(f"{bare}/etc/lightdm/lightdm.conf").read())
 
+# Console (shell/terminal) mode on a Lite root: no lightdm at all.
+lite = tempfile.mkdtemp()
+os.makedirs(f"{lite}/boot/firmware")
+os.makedirs(f"{lite}/etc/systemd/system")
+open(f"{lite}/boot/firmware/config.txt", "w").write(CONFIG_TXT)
+open(f"{lite}/etc/systemd/system/ghostink.service", "w").write("[Unit]\n")
+for line in sd.console(lite, panel="waveshare-4in2-v2"):
+    print("    ", line)
+link = f"{lite}/etc/systemd/system/multi-user.target.wants/ghostink.service"
+check("console enables the service", os.path.islink(link)
+      and os.readlink(link) == "/etc/systemd/system/ghostink.service")
+gtxt = open(f"{lite}/boot/firmware/ghostink.txt").read()
+check("console sets mode = shell", "\nmode = shell" in gtxt and "panel = waveshare-4in2-v2" in gtxt)
+check("console turns on SPI", "\ndtparam=spi=on" in open(f"{lite}/boot/firmware/config.txt").read())
+sd.console(lite, mode="terminal")
+gtxt = open(f"{lite}/boot/firmware/ghostink.txt").read()
+check("console again: terminal, panel kept", "mode = terminal" in gtxt and "mode = shell" not in gtxt
+      and "panel = waveshare-4in2-v2" in gtxt)
+
+# Desktop -> shell on a desktop install undoes the lightdm switch; back to desktop stops the service.
+both = make_root()
+os.makedirs(f"{both}/etc/systemd/system")
+open(f"{both}/etc/systemd/system/ghostink.service", "w").write("[Unit]\n")
+sd.enable(both)
+sd.console(both)
+conf = open(f"{both}/etc/lightdm/lightdm.conf").read()
+check("shell after desktop restores the Pi session", "autologin-session=LXDE-pi-labwc" in conf)
+check("shell after desktop sets mode", "mode = shell" in open(f"{both}/boot/firmware/ghostink.txt").read())
+sd.main(["enable", "--root", both])
+check("desktop again stops the service at boot",
+      not os.path.lexists(f"{both}/etc/systemd/system/multi-user.target.wants/ghostink.service"))
+
 print("\nALL PASSED" if ok else "\nFAILURES")
 sys.exit(0 if ok else 1)

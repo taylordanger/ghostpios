@@ -1,0 +1,16 @@
+#!/bin/sh
+# Started by ghostink.service as root. Finds the Pi's user (the one install.sh
+# recorded, else UID 1000, which is whoever Raspberry Pi Imager created) and
+# runs ghostink as them, with their groups (spi, gpio, input).
+U=""
+[ -r /etc/ghostink/user ] && U=$(cat /etc/ghostink/user)
+if [ -z "$U" ] || ! getent passwd "$U" >/dev/null; then
+  U=$(getent passwd 1000 | cut -d: -f1)
+fi
+if [ -z "$U" ]; then
+  echo "ghostink: no user to run as (nobody has UID 1000 yet)" >&2
+  exit 1
+fi
+HOMEDIR=$(getent passwd "$U" | cut -d: -f6)
+cd "$HOMEDIR" 2>/dev/null || cd /
+exec setpriv --reuid="$U" --regid="$(id -g "$U")" --init-groups --reset-env /usr/local/bin/ghostink run

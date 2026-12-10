@@ -1,30 +1,66 @@
 # ghostink / ghostpios
 
-Wire an e-paper panel to a Raspberry Pi's pins, flash **ghostpios**, and boot. The Raspberry Pi desktop shows up on the panel. Keyboards and mice plug in like normal.
+Wire an e-paper panel to a Raspberry Pi's pins, flash **ghostpios**, and boot. The panel is the screen. Plug in a keyboard and go.
 
-If you'd rather keep your existing install, **ghostink** is the piece that does the work. It installs on Raspberry Pi OS and runs in one of two modes:
+If you'd rather keep your existing install, **ghostink** is the piece that does the work. It installs on Raspberry Pi OS and runs in one of three modes:
 
-- **desktop**: the real Pi desktop (labwc, with the usual taskbar and menus) on the panel
-- **terminal**: a full-screen login shell on the panel. This also works on Pi OS Lite and on panels as small as 1.54".
+- **shell** (the default): the ghostpios desktop, a 1-bit, 16-bit-game-style desktop drawn for e-paper. Home screen, terminal, notes, files, a reader, stats, and a ghost who lives there. Runs on Pi OS Lite.
+- **desktop**: the real Pi desktop (labwc, with the usual taskbar and menus) mirrored onto the panel
+- **terminal**: just a full-screen login shell. Works on panels as small as 1.54".
 
 The name is a pun on e-paper ghosting. ghostink manages the ghosting for you.
 
-> **Status: v0.2, not yet tested on real hardware.** Everything below runs end to end on a development machine with a simulated panel:
-> - headless labwc desktop → wayvnc → ghostink, and the terminal mode
+> **Status: v0.3, not yet tested on real hardware.** Everything below runs end to end on a development machine with a simulated panel:
+> - the shell, with a real bash in its terminal; the headless labwc desktop → wayvnc → ghostink path; terminal mode
 > - the setup page, and the image builder (against a stand-in Pi OS image)
 >
 > Every panel profile has been checked against Waveshare's own driver code with fake GPIO/SPI. The first boot on real glass is next.
 
-![Desktop mode on a simulated 400x300 panel](docs/desktop-simulated.png)
+![The ghostpios shell on a simulated 400x300 panel](docs/shell-simulated.png)
 
 ## ghostpios: flash and go
 
 1. Get a `ghostpios-*.img.xz` (see **Building the image** below).
 2. Flash it with **Raspberry Pi Imager**: *Choose OS → Use custom*. **Set a username, Wi-Fi and SSH in Imager's OS customisation.** The panel is the only screen, so the first-boot setup on HDMI won't happen.
 3. Wire the panel (table below), put the card in, power on.
-4. If the image was built with `--panel`, the desktop appears by itself. If not, open `http://<hostname>.local:8080` on your phone, click **Try** until the panel says **IT WORKS**, then click **Use this panel**.
+4. If the image was built with `--panel`, the shell appears by itself. If not, open `http://<hostname>.local:8080` on your phone, click **Try** until the panel says **IT WORKS**, then click **Use this panel**.
 
 The first boot takes a few minutes, because Pi OS resizes the card and reboots before ghostink starts.
+
+There are two images: **shell** (Pi OS Lite plus the ghostpios shell, the small one) and **desktop** (Pi OS with desktop, mirrored). Shell is the default.
+
+## The shell
+
+ghostink draws every frame of the shell itself, in pure black and white, sized to the panel. Nothing animates, nothing blinks, so the panel only refreshes when something you did changed the picture. Most actions are a single fast partial refresh.
+
+Keys (a keyboard is all you need; no mouse):
+
+| Key | Does |
+|---|---|
+| **F1** (or Super / Menu) | the ghost menu: apps, exorcise, sleep, restart, shut down |
+| arrows + **Enter** | pick an icon on the home screen |
+| **Ctrl+Alt+T / N / F** | open Terminal / Notes / Files |
+| **Alt+1…9**, **Alt+Tab** | switch between open apps |
+| **Alt+0** or **Ctrl+Alt+H** | home |
+| **Alt+S** | split view (two apps side by side), **Alt+←/→** moves focus |
+| **Alt+W** | close the app |
+| **Ctrl+Alt+R** | exorcise: a full refresh that wipes the ghosting |
+| **Ctrl+Alt+S** | put the panel to sleep (any key wakes it) |
+
+The apps:
+
+- **Terminal**: a real login shell (bash, with the panel's size as its window size). `htop`, `vim` and friends work, in 1-bit.
+- **Notes**: one plain text file, `~/.local/share/ghostink/notes.txt`. Lines starting `[ ]` become checkboxes, **Alt+X** ticks them, and Ghostie counts what's left on the home screen.
+- **Files**: browse your home folder. Enter opens a folder, or opens a text file in the reader. Backspace goes up.
+- **Reader**: paged reading for `.txt` files, from `~/books` by default. Space / arrows turn pages.
+- **Stats**: CPU, memory, temperature, disk, IP address and uptime. Updates every 10 s.
+- **Ghostie**: lives on the home screen, gets sleepy when you leave, spooked when you exorcise.
+
+The bottom bar shows CPU and memory, and the **EXO** gauge, which fills as partial refreshes pile up. When it's full, the next refresh is a full one.
+
+When ghostink stops (shutdown, reboot, `systemctl stop ghostink`) it leaves a resting card on the panel. E-paper keeps it with the power off.
+
+![The card left on the panel at shutdown](docs/shell-resting.png)
 
 ## How desktop mode works
 
@@ -54,38 +90,44 @@ The first boot takes a few minutes, because Pi OS resizes the card and reboots b
 - The Pi desktop is designed for 800×480 or larger. On a 4.2" (400×300) panel the taskbar and menus fit, but most app windows are bigger than the screen. A 7.5" (800×480) panel is where it feels like a desktop.
 - Each mouse movement costs a partial refresh (about 0.3–0.6 s), so the pointer jumps rather than glides. Keyboard-driven use is much smoother.
 
+![Desktop mode on a simulated 400x300 panel](docs/desktop-simulated.png)
+
 ## Terminal mode
 
-A login shell (or any X program) on a hidden Xvfb screen, mirrored the same way. The keyboard is read directly (USB or Bluetooth, hot-plugged), and Ctrl+Alt+R forces a full refresh. This is the mode to use on Pi OS Lite and on small panels.
+A login shell (or any X program) on a hidden Xvfb screen, mirrored the same way. The keyboard is read directly (USB or Bluetooth, hot-plugged), and Ctrl+Alt+R forces a full refresh. Good for tiny panels, or for running one program of your own full screen (`session =` in the config).
 
 ![Terminal mode and the setup test card](docs/simulated.png)
 
 ## Install on an existing Pi OS
 
 ```sh
-sudo bash install.sh              # terminal mode (Pi OS Lite or desktop)
+sudo bash install.sh              # shell mode (Pi OS Lite or desktop)
+sudo bash install.sh --terminal   # terminal mode
 sudo bash install.sh --desktop    # desktop mode (Pi OS with desktop)
 sudo bash install.sh --normal     # back to the normal HDMI desktop
 sudo reboot
 ```
 
+Shell and terminal mode run as the `ghostink` system service, as your user. You can switch between those two with `mode =` in `ghostink.txt`, no reinstall needed. Switching to or from desktop mode goes through `install.sh`, because it changes what lightdm logs in to.
+
 Desktop mode relies on desktop auto-login, which is on by default in Pi OS. If you've turned it off: `sudo raspi-config` → System Options → Boot / Auto Login → Desktop Autologin.
 
 ## Building the image
 
-`image/build-ghostpios.sh` downloads the latest official Raspberry Pi OS (64-bit, with desktop), checks its checksum, and grows the root partition. It then installs the few extra packages inside the image, copies ghostink in, switches the auto-login session, turns on SPI, and writes `ghostpios-YYYY-MM-DD.img.xz` with a `.sha256`.
+`image/build-ghostpios.sh` downloads the latest official Raspberry Pi OS (64-bit: Lite for the shell image, with desktop for the desktop image), checks its checksum, and grows the root partition. It then installs the few extra packages inside the image, copies ghostink in, turns on SPI, sets it to start at boot (the service for shell mode, the auto-login session for desktop mode), and writes `ghostpios-YYYY-MM-DD-MODE.img.xz` with a `.sha256`.
 
 It has to run as root on arm64 Linux. Two easy places to do that:
 
 **On a Pi 4/5** running Pi OS. It needs about 10 GB free:
 ```sh
 sudo apt install -y parted xz-utils
-sudo bash image/build-ghostpios.sh --panel waveshare-4in2-v2
+sudo bash image/build-ghostpios.sh --panel waveshare-4in2-v2               # shell image
+sudo bash image/build-ghostpios.sh --mode desktop --panel waveshare-4in2-v2
 ```
 
-**On GitHub, with no Pi needed.** Push this folder to a public GitHub repo, open *Actions → Build ghostpios image → Run workflow*, and download the image from the run. The workflow uses GitHub's free arm64 runners, so nothing is emulated. Push a `v*` tag and it attaches the image to a release, which gives Hackaday readers a download link.
+**On GitHub, with no Pi needed.** Push this folder to a public GitHub repo, open *Actions → Build ghostpios image → Run workflow*, pick the mode, and download the image from the run. The workflow uses GitHub's free arm64 runners, so nothing is emulated. Push a `v*` tag and it builds both images and attaches them to a release, which gives Hackaday readers a download link.
 
-Options: `--panel NAME` preselects the panel (leave it out and the setup page appears on first boot). `--base FILE` starts from a Pi OS image you already have. `--out DIR` sets the output folder.
+Options: `--mode shell|desktop` (default shell). `--panel NAME` preselects the panel (leave it out and the setup page appears on first boot). `--base FILE` starts from a Pi OS image you already have. `--out DIR` sets the output folder.
 
 ## Wiring (Waveshare default)
 
@@ -122,8 +164,8 @@ Waveshare HATs already plug into these pins. You can move RST/DC/BUSY/PWR in the
 ## Refresh rules
 
 - **partial** (fast, little flash): the normal case
-- **full** (flash, clean): first frame, waking up, every `full_every` partials, more than `full_threshold` of the screen changed, or a manual request (`ghostink refresh`, Ctrl+Alt+R in terminal mode)
-- **clean-up**: one full refresh after `idle_cleanup_s` of quiet, which wipes the ghosts left by partials
+- **full** (flash, clean): first frame, waking up, every `full_every` partials, more than `full_threshold` of the screen changed, or a manual request (`ghostink refresh`, Ctrl+Alt+R)
+- **clean-up**: one full refresh after `idle_cleanup_s` of quiet, which wipes the ghosts left by partials. It's skipped if fewer than `cleanup_min_partials` partials happened, so a clock ticking once a minute doesn't flash the screen every minute.
 - **sleep**: after `sleep_after_s` of quiet. The picture stays on the glass and the power draw drops to zero.
 
 If the panel stops answering (a loose BUSY wire, say), ghostink exits with a clear message instead of hanging.
@@ -133,7 +175,7 @@ If the panel stops answering (a loose BUSY wire, say), ghostink exits with a cle
 All settings live in `ghostink.txt` on the boot partition, so you can edit them from any computer. `ghostink.txt.example` documents every key.
 
 ```ini
-mode = desktop            # or terminal
+mode = shell              # or terminal, desktop
 panel = waveshare-4in2-v2
 rotate = 0                # 0/90/180/270; portrait panels default to landscape
 full_every = 40
@@ -149,10 +191,10 @@ ghostink panels                    list panels
 ghostink testcard --panel NAME     draw the test card (first thing to try on new wiring)
 ghostink show photo.jpg            put an image up
 ghostink refresh                   full refresh of a running ghostink (bind it to a key)
-ghostink desktop | terminal        run a mode by hand
+ghostink shell | desktop | terminal   run a mode by hand
 ```
 
-Logs: `journalctl -u ghostink -f` (terminal mode), `~/.cache/ghostink/ghostink.log` (desktop mode).
+Logs: `~/.cache/ghostink/ghostink.log` in every mode, and `journalctl -u ghostink -f` for shell and terminal mode.
 
 ## Developing without a Pi
 
@@ -161,6 +203,7 @@ Logs: `journalctl -u ghostink -f` (terminal mode), `~/.cache/ghostink/ghostink.l
 ```sh
 mkdir -p ~/.config/ghostink
 printf 'panel = mock\nkeyboard = no\n' > ~/.config/ghostink/ghostink.txt
+python3 -m ghostink -v shell               # needs python3-pyte (+ fonts-terminus-otb for the real look)
 python3 -m ghostink -v terminal            # needs xvfb + xterm
 # or the desktop path, with any labwc config (needs labwc, wayvnc, wlr-randr):
 printf 'panel = mock\ndesktop_session = labwc\ndesktop_backends = headless\ndesktop_renderer = pixman\n' \
@@ -172,15 +215,17 @@ Tests:
 - `tests/test_panels.py`: profiles vs Waveshare's drivers
 - `tests/test_input_bridge.py`: keyboard → glass
 - `tests/test_wizard.py`: setup page, including a hung panel
-- `tests/test_setup_desktop.py`: the lightdm/config switch on fake Pi OS trees
+- `tests/test_setup_desktop.py`: the lightdm/service/config switches on fake Pi OS trees
+- `tests/test_shell.py`: a scripted session through every shell app, checking which refreshes it causes
 
 ## Not yet
 
 - Testing on real hardware (first up: a Pi 5 with a 4.2" V2)
-- Touch panels (Waveshare's touch HATs) as input devices
+- Touch panels (Waveshare's touch HATs) as input devices, and a pointer in the shell
+- Wi-Fi setup from the shell (for now: Imager's OS customisation, or `nmtui` in the terminal)
 - 4-gray mode for panels that support it
 - Panels from other makers (Pimoroni Inky, Adafruit bonnets, IT8951 boards). Each needs a small adapter that implements `show_full` / `show_partial` / `sleep`.
 
 ## Credits
 
-Panel drivers: Waveshare's [e-Paper](https://github.com/waveshareteam/e-Paper) Python library, unmodified and pinned to one commit. Release zips include it in `vendor/waveshare_epd/`. In a git checkout, `install.sh` and the image builder fetch it with `vendor/fetch-waveshare.sh` (or run that yourself before the tests). See the license header in each driver file. Built on Raspberry Pi OS, labwc, wlroots and wayvnc.
+Panel drivers: Waveshare's [e-Paper](https://github.com/waveshareteam/e-Paper) Python library, unmodified and pinned to one commit. Release zips include it in `vendor/waveshare_epd/`. In a git checkout, `install.sh` and the image builder fetch it with `vendor/fetch-waveshare.sh` (or run that yourself before the tests). See the license header in each driver file. Built on Raspberry Pi OS, labwc, wlroots, wayvnc and pyte. The shell's text is Terminus, a bitmap font by Dimitar Zhekov.

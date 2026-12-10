@@ -8,7 +8,9 @@ The rules, in order:
     partials, or more than `full_threshold` of the pixels changed
                                    -> full refresh (flash, clean)
   * anything else                  -> partial refresh (fast, leaves a little ghosting)
-  * quiet for idle_cleanup_s after partials -> one full refresh to wipe ghosts
+  * quiet for idle_cleanup_s after at least cleanup_min_partials partials
+                                   -> one full refresh to wipe ghosts (a lone
+                                      clock tick doesn't earn a flash)
   * quiet for sleep_after_s        -> panel to sleep
 """
 
@@ -68,6 +70,7 @@ class Mirror:
         self.rotate = rotate
         self.cfg = cfg
         self.full_request = threading.Event()
+        self.sleep_request = threading.Event()
         self.dither = cfg.dither_mode()
         self.shown = None
         self.partials = 0
@@ -75,6 +78,10 @@ class Mirror:
 
     def request_full(self):
         self.full_request.set()
+
+    def request_sleep(self):
+        """Sleep the panel now; the next change wakes it with a full refresh."""
+        self.sleep_request.set()
 
     def _guarded(self, fn, *args):
         guarded(fn, *args)
@@ -113,8 +120,13 @@ class Mirror:
 
             forced = self.full_request.is_set()
             due = first_change is not None and (now - last_change >= settle or now - first_change >= max_latency)
-            if self.shown is None and first_change is None and now - started >= STARTUP_GRACE_S:
-                forced = True  # the session never drew anything; show what there is
+            if self.shown is None and first_change is None and (
+                    now - started >= STARTUP_GRACE_S or getattr(self.source, "ready", False)):
+                forced = True  # nothing new drawn (or the source is ready now): show what there is
+            if self.sleep_request.is_set() and first_change is None and not forced:
+                self.sleep_request.clear()
+                if self.panel.awake:
+                    self._guarded(self.panel.sleep)
             if due or forced:
                 first_change = None
                 self.full_request.clear()
@@ -134,7 +146,7 @@ class Mirror:
 
             elif first_change is None and self.panel.awake and self.shown is not None:
                 quiet = now - last_push
-                if cfg.idle_cleanup_s and self.partials and quiet >= cfg.idle_cleanup_s:
+                if cfg.idle_cleanup_s and self.partials >= cfg.cleanup_min_partials and quiet >= cfg.idle_cleanup_s:
                     log.debug("idle: clearing ghosting")
                     self._push(self.shown, "full")
                     last_push = time.monotonic()

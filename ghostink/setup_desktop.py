@@ -3,11 +3,17 @@ normal desktop and ghostink desktop mode.
 
   python3 -m ghostink.setup_desktop enable  [--root /mnt/img] [--panel NAME]
   python3 -m ghostink.setup_desktop disable [--root /mnt/img]
+  python3 -m ghostink.setup_desktop console [--root /mnt/img] [--panel NAME] [--mode shell|terminal]
 
 `enable` points lightdm's auto-login at a "ghostink" session. That session
 runs the Pi's own labwc desktop on the panel instead of HDMI. The original
 session name is saved, so `disable` puts everything back. It also turns on
 SPI in config.txt and sets `mode = desktop` in ghostink.txt.
+
+`console` is for shell and terminal mode, which run as a system service
+instead of a desktop session: it undoes `enable` if it was on, turns on SPI,
+sets the mode in ghostink.txt, and enables ghostink.service (the unit file
+itself is copied by install.sh or the image builder).
 
 Everything is done with plain file edits under --root, so the same code
 works on a live Pi and on an image mounted on a build machine.
@@ -182,13 +188,62 @@ def disable(root):
     return [f"lightdm auto-logs in to {pi} again (the normal desktop)"]
 
 
+SERVICE = "etc/systemd/system/ghostink.service"
+SERVICE_LINK = "etc/systemd/system/multi-user.target.wants/ghostink.service"
+
+
+def desktop_enabled(root):
+    path = _p(root, LIGHTDM)
+    return os.path.exists(path) and lightdm_get(_read(path), "autologin-session") == "ghostink"
+
+
+def console(root, panel=None, mode="shell"):
+    report = []
+    if desktop_enabled(root):
+        if os.path.exists(_p(root, PI_SESSION)):
+            report += disable(root)
+        else:
+            report.append("warning: lightdm still logs in to ghostink and there's no saved session to put back")
+    boot = boot_dir(root)
+    report.append("SPI " + enable_spi(boot))
+    updates = {"mode": mode}
+    if panel:
+        updates["panel"] = panel
+    set_ghostink_txt(boot, updates)
+    report.append(f"{os.path.relpath(boot, root)}/ghostink.txt: " + ", ".join(f"{k} = {v}" for k, v in updates.items()))
+    if os.path.exists(_p(root, SERVICE)):
+        link = _p(root, SERVICE_LINK)
+        os.makedirs(os.path.dirname(link), exist_ok=True)
+        if os.path.lexists(link):
+            os.remove(link)
+        os.symlink("/" + SERVICE, link)
+        report.append("ghostink.service starts at boot")
+    else:
+        report.append(f"warning: no {SERVICE}; copy ghostink.service there first")
+    return report
+
+
+def stop_service_at_boot(root):
+    link = _p(root, SERVICE_LINK)
+    if os.path.lexists(link):
+        os.remove(link)
+        return ["ghostink.service no longer starts at boot"]
+    return []
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=["enable", "disable"])
+    ap.add_argument("action", choices=["enable", "disable", "console"])
     ap.add_argument("--root", default="/")
     ap.add_argument("--panel", default=None)
+    ap.add_argument("--mode", default="shell", choices=["shell", "terminal"])
     args = ap.parse_args(argv)
-    steps = enable(args.root, args.panel) if args.action == "enable" else disable(args.root)
+    if args.action == "enable":
+        steps = enable(args.root, args.panel) + stop_service_at_boot(args.root)
+    elif args.action == "disable":
+        steps = disable(args.root)
+    else:
+        steps = console(args.root, args.panel, args.mode)
     for s in steps:
         print("  -", s)
 

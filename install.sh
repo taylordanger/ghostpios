@@ -1,17 +1,21 @@
 #!/usr/bin/env bash
 # ghostink installer for Raspberry Pi OS (Bookworm or newer). Run from the unpacked folder.
 #
-#   sudo bash install.sh              terminal mode: a shell on the panel (works on Pi OS Lite)
+#   sudo bash install.sh              shell mode: the ghostpios e-paper desktop (works on Pi OS Lite)
+#   sudo bash install.sh --terminal   terminal mode: just a fullscreen shell on the panel
 #   sudo bash install.sh --desktop    desktop mode: the Pi desktop on the panel (needs Pi OS with desktop)
 #   sudo bash install.sh --normal     put the normal HDMI desktop back (keeps ghostink installed)
+#
+# Shell and terminal mode can be swapped later with `mode =` in ghostink.txt.
 set -euo pipefail
 
-MODE=terminal
+MODE=shell
 case "${1:-}" in
-  ""|--terminal) MODE=terminal ;;
+  ""|--shell) MODE=shell ;;
+  --terminal) MODE=terminal ;;
   --desktop) MODE=desktop ;;
   --normal) MODE=normal ;;
-  *) echo "usage: sudo bash install.sh [--terminal | --desktop | --normal]"; exit 1 ;;
+  *) echo "usage: sudo bash install.sh [--shell | --terminal | --desktop | --normal]"; exit 1 ;;
 esac
 
 if [[ $EUID -ne 0 ]]; then
@@ -39,9 +43,11 @@ fi
 
 echo "==> Installing packages"
 apt-get update
+# Everything shell and terminal mode need, so `mode =` can be switched without reinstalling.
 apt-get install -y --no-install-recommends \
-  xvfb xterm fonts-dejavu-core avahi-daemon \
-  python3-pil python3-numpy python3-xlib python3-evdev python3-spidev python3-gpiozero
+  python3-pil python3-numpy python3-evdev python3-spidev python3-gpiozero avahi-daemon \
+  python3-pyte fonts-terminus-otb fonts-dejavu-core ncurses-term \
+  xvfb xterm python3-xlib
 apt-get install -y --no-install-recommends python3-lgpio || echo "   (python3-lgpio not available, gpiozero will use its fallback)"
 if [[ $MODE == desktop ]]; then
   apt-get install -y --no-install-recommends wayvnc wlr-randr
@@ -62,34 +68,27 @@ cat > /usr/local/bin/ghostink <<EOF
 PYTHONPATH=$PREFIX exec python3 -m ghostink "\$@"
 EOF
 chmod 755 /usr/local/bin/ghostink
+install -m 755 "$SRC/ghostink-launch" /usr/local/bin/ghostink-launch
+install -m 644 "$SRC/ghostink.service" /etc/systemd/system/ghostink.service
+install -d /etc/ghostink
+echo "$TARGET_USER" > /etc/ghostink/user
 
 echo "==> Giving $TARGET_USER access to SPI, GPIO and keyboards"
 for g in spi gpio input video render; do
   if getent group "$g" >/dev/null; then usermod -aG "$g" "$TARGET_USER"; fi
 done
 
+if command -v raspi-config >/dev/null; then
+  raspi-config nonint do_spi 0 || true
+fi
 if [[ $MODE == desktop ]]; then
   echo "==> Switching the desktop to the panel"
   PYTHONPATH="$PREFIX" python3 -m ghostink.setup_desktop enable
-  if systemctl is-enabled ghostink.service >/dev/null 2>&1; then
-    systemctl disable ghostink.service
-  fi
 else
-  echo "==> Enabling SPI"
-  if command -v raspi-config >/dev/null; then
-    raspi-config nonint do_spi 0
-  else
-    echo "   raspi-config not found: add dtparam=spi=on to config.txt yourself"
-  fi
-  BOOT=/boot/firmware; [[ -d $BOOT ]] || BOOT=/boot
-  if [[ ! -e "$BOOT/ghostink.txt" ]]; then
-    cp "$SRC/ghostink.txt.example" "$BOOT/ghostink.txt"
-  fi
-  echo "==> Installing the service"
-  sed "s/@USER@/$TARGET_USER/" "$SRC/ghostink.service" > /etc/systemd/system/ghostink.service
-  systemctl daemon-reload
-  systemctl enable ghostink.service
+  echo "==> Setting up $MODE mode"
+  PYTHONPATH="$PREFIX" python3 -m ghostink.setup_desktop console --mode "$MODE"
 fi
+systemctl daemon-reload
 
 HOST="$(hostname)"
 cat <<EOF
@@ -109,5 +108,8 @@ Log:         ~/.cache/ghostink/ghostink.log
 Normal HDMI desktop again:   sudo bash install.sh --normal
 EOF
 else
-  echo "Log:   journalctl -u ghostink -f"
+  echo "Log:   journalctl -u ghostink -f     (or ~/.cache/ghostink/ghostink.log)"
+  if [[ $MODE == shell ]]; then
+    echo "Keys:  F1 = ghost menu, Ctrl+Alt+T terminal, Ctrl+Alt+R exorcise (full refresh)"
+  fi
 fi

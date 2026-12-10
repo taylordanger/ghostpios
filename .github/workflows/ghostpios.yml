@@ -3,6 +3,11 @@ name: Build ghostpios image
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: "shell = the ghostpios e-paper desktop (Pi OS Lite). desktop = the Pi desktop mirrored."
+        type: choice
+        options: [shell, desktop]
+        default: shell
       panel:
         description: "Preselect a panel (blank = setup page on first boot), e.g. waveshare-4in2-v2"
         required: false
@@ -14,6 +19,10 @@ jobs:
   build:
     # Free arm64 runner for public repos, so the image is built natively with no emulation.
     runs-on: ubuntu-24.04-arm
+    strategy:
+      # A tag builds both images for the release; a manual run builds the one you pick.
+      matrix:
+        mode: ${{ github.event_name == 'push' && fromJSON('["shell","desktop"]') || fromJSON(format('["{0}"]', inputs.mode)) }}
     timeout-minutes: 90
     permissions:
       contents: write
@@ -24,12 +33,12 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y parted xz-utils e2fsprogs
 
       - name: Build image
-        run: sudo bash image/build-ghostpios.sh --out out ${{ inputs.panel && format('--panel {0}', inputs.panel) || '' }}
+        run: sudo bash image/build-ghostpios.sh --mode ${{ matrix.mode }} --out out ${{ inputs.panel && format('--panel {0}', inputs.panel) || '' }}
 
       - name: Upload image
         uses: actions/upload-artifact@v4
         with:
-          name: ghostpios
+          name: ghostpios-${{ matrix.mode }}
           path: out/*
           compression-level: 0
 
