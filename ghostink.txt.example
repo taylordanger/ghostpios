@@ -80,8 +80,9 @@
 #buttons = menu:5 prev:6 next:13 select:19
 
 # Ghostie's art: a folder of PNGs named after moods (happy_1.png, hungry_1.png,
-# sad_1.png, sleepy_1.png, spooked_1.png, eating_1.png...). Blank = the
-# built-in ghost, or ~/.local/share/ghostink/sprites/ghostie if it's there.
+# sad_1.png, sleepy_1.png, spooked_1.png, eating_1.png...). Blank = yours from
+# ~/.local/share/ghostink/sprites/ghostie if it's there, else the Ghostie OS
+# frames that come with ghostink. builtin = the original 16x20 pixel ghost.
 #pet_sprites =
 
 # Desktop mode

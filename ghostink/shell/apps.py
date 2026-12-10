@@ -512,6 +512,7 @@ class GhostieApp(App):
         return self.ACTIONS
 
     def _do(self):
+        self.shell.ghost_frame += 1
         if self.menu == "feed":
             self.said, self.menu, self.sel = self.pet.feed(self.sel), "main", 0
         elif self.menu == "seek":
@@ -557,10 +558,13 @@ class GhostieApp(App):
                 return True
         return False
 
+    def _face(self):
+        return "hiding" if self.menu == "seek" else self.shell._ghost_mood()
+
     def tick(self, now):
-        mood = self.pet.mood()
-        if mood != getattr(self, "_mood", None):     # e.g. done eating
-            self._mood = mood
+        face = (self._face(), self.shell.ghost_frame)
+        if face != getattr(self, "_shown", None):     # e.g. done eating
+            self._shown = face
             return True
         return False
 
@@ -569,9 +573,10 @@ class GhostieApp(App):
         from .pet import draw_ghost
         x0, y0, x1, y1 = box
         st = self.pet.state
-        mood = self.pet.mood()
-        draw_ghost(img, self.shell.sprites, mood, x0 + 4, y0 + 4, scale=3)
-        tx = x0 + 64
+        mood = self._face()
+        self._shown = (mood, self.shell.ghost_frame)
+        draw_ghost(img, self.shell.sprites, mood, x0 + 10, y0 + 4, scale=3, n=self.shell.ghost_frame)
+        tx = x0 + 84
         d.text((tx, y0 + 2), st.name.upper(), font=F12B, fill=B)
         age = self.pet.age_days()
         d.text((tx, y0 + 16), f"haunting for {age} day{'s' if age != 1 else ''}", font=F12, fill=B)

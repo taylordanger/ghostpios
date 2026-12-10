@@ -75,7 +75,7 @@ class Config:
     battery_i2c_bus: int = 1
     battery_address: int = 0     # INA219 address if not 0x42/0x43
     buttons: str = ""            # e.g. "menu:5 prev:6 next:13 select:19", or waveshare-2in7
-    pet_sprites: str = ""        # folder of Ghostie frames (happy_1.png, hungry_1.png, ...); "" = the usual places
+    pet_sprites: str = ""        # folder of Ghostie frames (happy_1.png, ...); "" = yours or the shipped ones; builtin
 
     # Simulated panel, for developing on a desktop.
     mock_dir: str = "/tmp/ghostink-mock"

@@ -6,13 +6,17 @@ reboots and over time the Pi spends switched off:
   joy     0 gloomy .. 100 delighted; fades when you're away, grows while you
           use the Pi, and with petting, play and snacks
 
-Moods, most pressing first: spooked (just exorcised), hungry, sleepy (late at
-night), sad (joy low), happy (joy high), content.
+Moods, most pressing first: glitched then spooked (just exorcised), mischievous
+(won at hide and seek), hungry, sleepy (late at night), sad (joy low), happy
+(joy high), content. The shell adds worried (battery low) and hiding (mid-game).
 
-Art: put PNG frames named <mood>_<n>.png (happy_1.png, hungry_1.png, ...) in
-~/.local/share/ghostink/sprites/ghostie (or point pet_sprites at a folder).
-Any size or colour; they're scaled and dithered to 1-bit. Missing moods fall
-back to the nearest one, and with no folder at all the built-in ghost is used.
+Art: the Ghostie OS frames ship in sprites/ghostie. Your own go in
+~/.local/share/ghostink/sprites/ghostie (or point pet_sprites at a folder):
+PNGs named <mood>_<n>.png, all the same size, Ghostie standing at the bottom
+middle with about a fifth of the height free above its head. Any colours; dark
+lines turn black, mid tones a checker, light fill white, with an outline round
+the shape. Missing moods borrow the nearest one; pet_sprites = builtin brings
+back the 16x20 pixel ghost.
 """
 
 import glob
@@ -24,7 +28,7 @@ import re
 import time
 from dataclasses import asdict, dataclass, field
 
-from PIL import Image
+from PIL import Image, ImageChops, ImageFilter
 
 from . import gfx
 
@@ -38,11 +42,18 @@ HUNGER_PER_H = 4.0
 JOY_FADE_PER_H = 2.0
 JOY_USE_PER_MIN = 0.3
 ABSENT_AFTER_H = 12
-MOODS = ("spooked", "hungry", "sleepy", "sad", "happy", "content", "eating")
-FALLBACK = {"content": "happy", "eating": "happy", "sad": "sleepy", "spooked": "happy", "hungry": "sad"}
+MOODS = ("glitched", "spooked", "mischievous", "worried", "hungry", "sleepy", "sad", "happy", "content",
+         "eating", "hiding")
+ALIASES = {"idle": "happy", "blink": "content", "surprised": "spooked", "back": "hiding", "turn": "hiding",
+           "sweat": "worried"}
+FALLBACK = {"content": "happy", "eating": "hungry", "sad": "sleepy", "spooked": "happy", "hungry": "sad",
+            "glitched": "spooked", "mischievous": "happy", "worried": "sad", "hiding": "content"}
+BUILTIN = {"glitched": "spooked", "worried": "sad", "mischievous": "happy", "hiding": "sleepy", "content": "happy"}
+FRAME_TO_BODY = 1.2           # a frame is Ghostie plus a fifth of headroom
 
 SNACKS = [
     # name, hunger, joy, what Ghostie says
+    ("Ghost cookie", -35, 10, ["*crumbs everywhere*", "Ghost cookies are", "the best cookies."]),
     ("Ectoplasm", -45, 4, ["Mm. Gloopy.", "Tastes like", "a cold spot."]),
     ("Candle wax", -30, 8, ["Vanilla! The", "good candles!", "*crunch*"]),
     ("Cobweb candy", -15, 18, ["SUGAR. COBWEBS.", "I can see", "through time."]),
@@ -77,6 +88,7 @@ class Pet:
         self.state = self._load()
         self.saved = 0.0
         self.hidden = None              # where Ghostie hid, during hide and seek
+        self.mischief_until = 0.0       # after a BOO
 
     # -- keeping ---------------------------------------------------------------------
     def _load(self):
@@ -138,8 +150,12 @@ class Pet:
     def mood(self):
         st = self.state
         now = self.clock()
+        if now - st.last_exorcised < 15:
+            return "glitched"
         if now - st.last_exorcised < 120:
             return "spooked"
+        if now < self.mischief_until:
+            return "mischievous"
         if now - st.last_fed < 8:
             return "eating"
         if st.hunger >= 70:
@@ -166,7 +182,7 @@ class Pet:
                                   ["*stomach growls*", "...ectoplasm?", "Please?"]])
         if m == "sad":
             return ["It's been so", "lonely in here.", "Pet me sometime?"]
-        if m == "spooked":
+        if m in ("spooked", "glitched"):
             return ["HEY. I live here.", "You can't just", "exorcise me."]
         if m == "eating":
             return ["*nom nom nom*", "", "(don't watch)"]
@@ -229,6 +245,7 @@ class Pet:
             self.save(force=True)
             return True, ["You found me!", "Again? Again!", ""]
         st.joy = min(100.0, st.joy + 6)
+        self.mischief_until = self.clock() + 30
         self.save(force=True)
         return False, ["BOO!", "Got you. I was", "behind you."]
 
@@ -238,12 +255,42 @@ def _pick(n, options):
 
 
 # --- art ---------------------------------------------------------------------------------
+_checkers = {}
+
+
+def _checker(size):
+    """Black on every other pixel: how mid tones come out."""
+    if size not in _checkers:
+        w, h = size
+        _checkers[size] = Image.frombytes("L", size, bytes(0 if (x + y) % 2 == 0 else 255
+                                                            for y in range(h) for x in range(w)))
+    return _checkers[size]
+
+
+def to_mono(src, w, h):
+    """A colour frame as 1-bit art: (picture, mask). Dark lines black, mid tones a
+    checker, light fill white, and a black outline round the shape so it reads on
+    any background."""
+    bg = Image.new("RGBA", src.size, (255, 255, 255, 255))
+    bg.alpha_composite(src)
+    gray = bg.convert("L").filter(ImageFilter.MinFilter(3)).resize((w, h), Image.LANCZOS)
+    dark = gray.point(lambda v: 0 if v < 115 else 255)
+    mid = ImageChops.lighter(gray.point(lambda v: 0 if 115 <= v < 175 else 255), _checker((w, h)))
+    mask = src.getchannel("A").resize((w, h), Image.BOX).point(lambda a: 255 if a > 110 else 0)
+    edge = ImageChops.invert(ImageChops.subtract(mask, mask.filter(ImageFilter.MinFilter(3))))
+    mono = ImageChops.darker(ImageChops.darker(dark, mid), edge)
+    return mono.point(lambda v: 255 if v > 127 else 0).convert("1"), mask.convert("1")
+
+
 class Sprites:
     """Frames per mood from a folder of PNGs, made 1-bit at the size asked for."""
 
     def __init__(self, folder=None):
         self.frames = {}
         self.cache = {}
+        self.folder = None
+        if str(folder or "").lower() in ("builtin", "none", "off", "no"):
+            return
         dirs = [folder] if folder else SPRITE_DIRS
         for d in dirs:
             if d and os.path.isdir(d):
@@ -253,11 +300,14 @@ class Sprites:
                     break
 
     def _load(self, d):
-        for path in sorted(glob.glob(os.path.join(d, "*.png"))):
-            m = re.fullmatch(r"([a-z]+)_?(\d*)\.png", os.path.basename(path).lower())
-            if m and m.group(1) in MOODS:
+        for path in sorted(glob.glob(os.path.join(d, "*.png")), key=_natural):
+            m = re.fullmatch(r"([a-z]+)[_-]?(\d*)\.png", os.path.basename(path).lower())
+            if not m:
+                continue
+            mood = ALIASES.get(m.group(1), m.group(1))
+            if mood in MOODS:
                 try:
-                    self.frames.setdefault(m.group(1), []).append(Image.open(path).convert("RGBA"))
+                    self.frames.setdefault(mood, []).append(Image.open(path).convert("RGBA"))
                 except OSError:
                     continue
 
@@ -269,29 +319,33 @@ class Sprites:
         while mood not in self.frames and mood in FALLBACK and mood not in seen:
             seen.add(mood)
             mood = FALLBACK[mood]
-        frames = self.frames.get(mood) or next(iter(self.frames.values()))
+        frames = self.frames.get(mood) or self.frames.get("happy") or next(iter(self.frames.values()))
         return frames[n % len(frames)]
 
-    def draw(self, img, mood, x, y, h, n=0):
-        """Paste a frame `h` pixels tall with its top-left at (x, y). Returns its width."""
+    def draw(self, img, mood, cx, bottom, h, n=0, invert=False):
+        """Ghostie `h` pixels tall, standing on `bottom`, centred on `cx`. Returns the
+        frame's width."""
         src = self.frame(mood, n)
         key = (id(src), h)
         if key not in self.cache:
-            w = max(1, round(src.width * h / src.height))
-            bg = Image.new("RGBA", src.size, (255, 255, 255, 255))
-            bg.alpha_composite(src)
-            gray = bg.convert("L").resize((w, h), Image.LANCZOS)
-            mono = gray.convert("1")                       # Floyd-Steinberg dither
-            mask = src.getchannel("A").resize((w, h), Image.NEAREST).point(lambda a: 255 if a > 96 else 0)
-            self.cache[key] = (mono, mask)
+            fh = round(h * FRAME_TO_BODY)
+            fw = max(1, round(src.width * fh / src.height))
+            self.cache[key] = to_mono(src, fw, fh)
         mono, mask = self.cache[key]
-        img.paste(mono, (x, y), mask.convert("1"))
+        if invert:
+            mono = ImageChops.invert(mono.convert("L")).convert("1")
+        img.paste(mono, (round(cx - mono.width / 2), bottom - mono.height), mask)
         return mono.width
 
 
-def draw_ghost(img, sprites, mood, x, y, scale=2, n=0):
-    """Ghostie at (x, y): your sprite pack if there is one, else the built-in ghost."""
+def _natural(path):
+    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", os.path.basename(path).lower())]
+
+
+def draw_ghost(img, sprites, mood, x, y, scale=2, n=0, invert=False):
+    """Ghostie in the 16x20-pixel box at (x, y), times scale: your sprite pack if
+    there is one, else the built-in ghost."""
     if sprites:
-        return sprites.draw(img, mood, x, y, 20 * scale, n)
-    gfx.sprite(img, gfx.ghost_pose(mood), x, y, scale=scale)
+        return sprites.draw(img, mood, x + 8 * scale, y + 20 * scale, 20 * scale, n, invert)
+    gfx.sprite(img, gfx.ghost_pose(BUILTIN.get(mood, mood)), x, y, scale=scale, invert=invert)
     return 16 * scale

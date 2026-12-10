@@ -111,6 +111,8 @@ class Shell:
         # Ghostie
         self.pet = Pet()
         self.sprites = Sprites(str(getattr(cfg, "pet_sprites", "") or "") or None)
+        self.ghost_frame = 0            # Ghostie's animation steps on once a minute, and when you play
+        self._ghost_shown = None
 
     # -- lifecycle ------------------------------------------------------------
     @staticmethod
@@ -213,9 +215,9 @@ class Shell:
         if minute != self.minute:
             self.minute = minute
             self.info.update()
-            mood = self.pet.mood()
+            self.ghost_frame += 1
             self.pet.advance(active_minutes=1 if now - self.last_input < 60 else 0)
-            if self.pet.mood() != mood or self.view == "home" or self.second:
+            if self.view == "home" or self.second:
                 self.dirty()
         if self.toast and now > self.toast_until:
             self.toast = None
@@ -229,6 +231,11 @@ class Shell:
         if not self.sleepy and now - self.last_input > SLEEPY_AFTER_S and self.view == "home":
             self.sleepy = True
             self.dirty()
+        if self.view == "home" or self.second:
+            face = self._ghost_mood()
+            if face != self._ghost_shown:          # e.g. the shock of an exorcism wearing off
+                self._ghost_shown = face
+                self.dirty()
         shown = self._visible() + ([self.s2_app] if self._s2_live() else [])
         for app in shown:
             try:
@@ -917,7 +924,7 @@ class Shell:
         gfx.big_text(img, (mid, BAR + 18), time.strftime("%H:%M"), scale=4 if cx1 > 250 else 3)
         d.text((mid, BAR + 78), time.strftime("%A %d %B").upper()[:34], font=F12B, fill=B, anchor="ma")
         # Ghostie
-        draw_ghost(img, self.sprites, self._ghost_mood(), W - 76, BAR + 12, scale=3)
+        draw_ghost(img, self.sprites, self._ghost_mood(), W - 76, BAR + 12, scale=3, n=self.ghost_frame)
         st = self.pet.state
         for row, (label, frac) in enumerate((("FULL", 1 - st.hunger / 100), ("JOY", st.joy / 100))):
             yy = BAR + 76 + row * 11
@@ -1004,7 +1011,11 @@ class Shell:
         if self.menu:
             return "spooked"
         mood = self.pet.mood()
-        if mood in ("hungry", "sad", "eating", "spooked"):
+        if mood in ("glitched", "spooked", "mischievous", "eating"):
+            return mood
+        if self.battery.warned:
+            return "worried"
+        if mood in ("hungry", "sad"):
             return mood
         return "sleepy" if self.sleepy else mood
 
@@ -1044,7 +1055,7 @@ class Shell:
         host = socket.gethostname()
         d.text(((x0 + x1) // 2, 116), f"{host} · {self.info.ip or 'offline'}"[:36], font=F12, fill=B, anchor="ma")
         gx, gy = self.W - 64, self.BOTTOM - 92
-        draw_ghost(img, self.sprites, self._ghost_mood(), gx, gy, scale=2)
+        draw_ghost(img, self.sprites, self._ghost_mood(), gx + 2, gy, scale=2, n=self.ghost_frame)
         gfx.checker(img, (gx + 6, gy + 46, gx + 32, gy + 49))
         gfx.dialogue(img, d, (150, self.BOTTOM - 90, self.W - 74, self.BOTTOM - 34), "GHOSTIE", self._home_lines())
 
@@ -1136,7 +1147,7 @@ class Shell:
         d.rectangle([cx - 116, cy - 84, cx + 116, cy + 84], fill=B)
         d.rectangle([cx - 112, cy - 80, cx + 112, cy + 80], outline=Wt, width=2)
         d.rectangle([cx - 108, cy - 76, cx + 108, cy + 76], outline=Wt, width=1)
-        sprite(img, ghost_pose("spooked"), cx - 16, cy - 68, scale=2, invert=True)
+        draw_ghost(img, self.sprites, "glitched", cx - 16, cy - 68, scale=2, n=self.ghost_frame, invert=True)
         gfx.big_text(img, (cx, cy - 18), "EXORCISING", scale=2, invert=True)
         bx = cx - (16 * 9) // 2
         for i in range(16):
@@ -1148,7 +1159,7 @@ class Shell:
         d.text((cx, cy + 50), "full refresh: ghosts out", font=F12, fill=Wt, anchor="ma")
 
 
-def rest_card(size, second=False, battery=False):
+def rest_card(size, second=False, battery=False, sprites=None):
     """What stays on the panel after shutdown: e-paper keeps it with the power off."""
     W, H = size
     img = gfx.starfield(size, seed=11)
@@ -1179,9 +1190,12 @@ def rest_card(size, second=False, battery=False):
     scale = 2 if small else 3
     gx = x0 + 18
     gy = y0 + (bh - 20 * scale) // 2 + 4
-    sprite(img, ghost_pose("sleepy"), gx, gy, scale=scale)
-    d.text((gx + 16 * scale + 2, gy - 6), "z", font=F12B, fill=B)
-    d.text((gx + 16 * scale + 9, gy - 15), "Z", font=F14B, fill=B)
+    if sprites:
+        draw_ghost(img, sprites, "sleepy", gx + 4, gy, scale=scale)   # its own z's
+    else:
+        sprite(img, ghost_pose("sleepy"), gx, gy, scale=scale)
+        d.text((gx + 16 * scale + 2, gy - 6), "z", font=F12B, fill=B)
+        d.text((gx + 16 * scale + 9, gy - 15), "Z", font=F14B, fill=B)
     tx = gx + 16 * scale + 22
     cx = (tx + x0 + bw - 12) // 2
     gap = 2 if small else 8

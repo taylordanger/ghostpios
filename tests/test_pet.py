@@ -65,8 +65,10 @@ check("petting brings joy", abs(p.state.joy - min(100, joy + 12)) < 0.01)
 again = p.pet()
 check("...but not every second", "petted" in " ".join(again).lower())
 said = p.exorcised()
-check("an exorcism spooks Ghostie for a bit", p.mood() == "spooked" and p.state.exorcisms == 1 and said)
-clock.t += 130
+check("an exorcism glitches Ghostie", p.mood() == "glitched" and p.state.exorcisms == 1 and said)
+clock.t += 20
+check("...then it's just spooked", p.mood() == "spooked")
+clock.t += 110
 hour[0] = 2
 check("late at night: sleepy", p.mood() == "sleepy")
 hour[0] = 14
@@ -81,6 +83,9 @@ found, _ = p.seek(spot)
 p.hide()
 miss, said = p.seek((p.hidden + 1) % 3)
 check("hide and seek: find Ghostie, or get BOO'd", found and not miss and "BOO" in said[0] and p.state.wins == 1)
+check("...and it's smug about it", p.mood() == "mischievous")
+clock.t += 31
+check("...for half a minute", p.mood() != "mischievous")
 
 p.save(force=True)
 clock.hours(72)
@@ -103,10 +108,32 @@ sp = petmod.Sprites(pack)
 check("a sprite pack loads", bool(sp) and set(sp.frames) == {"happy", "hungry"})
 check("missing moods fall back", sp.frame("content") is sp.frames["happy"][0])
 img = Image.new("1", (100, 100), 1)
-w = sp.draw(img, "hungry", 10, 10, 60)
+w = sp.draw(img, "hungry", 50, 95, 60)
 dark = sum(1 for x in range(100) for y in range(100) if img.getpixel((x, y)) == 0)
-check("frames are scaled and dithered to 1-bit", w == 48 and dark > 1000 and img.getpixel((2, 2)) == 1)
+check("frames are scaled to 1-bit, standing on the line", w == 58 and dark > 1500 and img.getpixel((2, 2))
+      and img.getpixel((50, 88)) == 0 and img.getpixel((50, 92)) and img.getpixel((50, 97)))
+img = Image.new("1", (100, 100), 1)
+sp.draw(img, "happy", 50, 95, 60)
+column = [img.getpixel((50, y)) != 0 for y in range(20, 100)]
+check("light fill stays white inside a black outline",
+      column[:8] == [True] * 8 and not any(column[8:11]) and all(column[12:65]) and not column[68])
 check("no pack: the built-in ghost", not petmod.Sprites(os.path.join(home, "none")))
+alias = os.path.join(home, "alias")
+os.makedirs(alias)
+Image.open(os.path.join(pack, "happy_1.png")).save(os.path.join(alias, "blink_1.png"))
+Image.open(os.path.join(pack, "happy_1.png")).save(os.path.join(alias, "surprised-2.png"))
+check("sheet names work too (blink, surprised)", set(petmod.Sprites(alias).frames) == {"content", "spooked"})
+check("pet_sprites = builtin: the pixel ghost", not petmod.Sprites("builtin"))
+
+shipped = petmod.Sprites()
+check("Ghostie OS frames ship with ghostink", shipped and set(shipped.frames) == set(petmod.MOODS)
+      and len(shipped.frames["happy"]) == 5 and shipped.folder.endswith(os.path.join("sprites", "ghostie")))
+sizes = {f.size for fr in shipped.frames.values() for f in fr}
+check("...all one size, so frames don't jump", len(sizes) == 1)
+img = Image.new("1", (400, 120), 1)
+for i, m in enumerate(petmod.MOODS):
+    petmod.draw_ghost(img, shipped, m, 4 + i * 36, 40, scale=2)
+img.convert("L").save("/tmp/pet-moods.png")
 
 # In the shell.
 petmod.STATE_PATH = os.path.join(home, "shell-ghostie.json")
@@ -148,7 +175,20 @@ check("...then closes the app", g not in s.apps)
 s.exorcise()
 s.exorcise_until = time.monotonic() - 1
 s._tick()
-check("after an exorcism Ghostie complains", s.toast and s.pet.mood() == "spooked")
+check("after an exorcism Ghostie complains", s.toast and s.pet.mood() == "glitched")
+s.pet.state.last_exorcised = s.pet.state.last_fed = 0
+s.pet.state.hunger = 10
+s.battery.warned.add(20)
+check("low battery: Ghostie sweats", s._ghost_mood() == "worried")
+s.battery.warned.clear()
+s.open_app("ghostie")
+g = s.apps[s.active]
+g.sel = 2
+press("enter")
+check("while it hides, you see its back", g._face() == "hiding")
+frame = s.ghost_frame
+press("enter")
+check("playing moves the animation on", s.ghost_frame > frame)
 
 print("\nALL PASSED" if ok else "\nFAILURES")
 sys.exit(0 if ok else 1)

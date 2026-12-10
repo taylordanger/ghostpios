@@ -19,10 +19,19 @@ import time
 from PIL import Image, ImageDraw
 
 from . import gfx
-from .gfx import B, F12, F12B, Wt, ghost_pose, sprite
+from .gfx import B, F12, F12B, Wt
 from .keys import Keyboard
+from .pet import Sprites, draw_ghost
 
 log = logging.getLogger("ghostink.firstboot")
+_SPRITES = []
+
+
+def _sprites():
+    """Ghostie's frames, the ones that ship (nobody has a home folder yet)."""
+    if not _SPRITES:
+        _SPRITES.append(Sprites())
+    return _SPRITES[0]
 
 NAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 RESERVED = {"root", "daemon", "bin", "sys", "sync", "games", "man", "lp", "mail", "news", "uucp",
@@ -219,7 +228,7 @@ class FirstBoot:
         else:
             top = y0 + 14
             if not small:
-                sprite(img, ghost_pose("happy" if self.state == "form" else "sleepy"), cx, top, scale=2)
+                draw_ghost(img, _sprites(), "happy" if self.state == "form" else "sleepy", cx, top, scale=2)
                 tx = cx + 42
                 d.text((tx, top + 2), "Boo! I'm Ghostie. Nobody lives", font=F12, fill=B)
                 d.text((tx, top + 15), "here yet. Who are you?", font=F12, fill=B)
@@ -263,7 +272,7 @@ class FirstBoot:
         small = self.H < 200
         top = y0 + (12 if small else 30)
         if not small:
-            sprite(img, ghost_pose("happy"), cx - 16, top, scale=2)
+            draw_ghost(img, _sprites(), "happy", cx - 16, top, scale=2)
             top += 50
         gfx.big_text(img, (cx, top), "WELCOME,", scale=2)
         name = self.values["name"].upper()

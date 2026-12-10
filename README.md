@@ -102,18 +102,22 @@ A click on the right half of the page turns forward, the left half goes back. Wi
 
 Ghostie lives on the home screen and it keeps count. Hunger creeps up about 4 points an hour, so two meals a day keep it civil. Joy fades while you're gone and comes back while you use the Pi, and faster when you pet it. Neither stops when the Pi is switched off: leave it in a drawer for a week and you'll hear about it.
 
-Moods, worst first: **spooked** (you just exorcised it), **hungry**, **sleepy** (11 pm to 6 am), **sad**, then **content** or **happy**. You can read them off its face on the home screen and the status screen.
+Moods, worst first: **glitched**, then **spooked** (you just exorcised it), **mischievous** (it just got you), **worried** (the battery's low), **hungry**, **sleepy** (11 pm to 6 am, or when you've gone quiet), **sad**, then **content** or **happy**. You can read them off its face on the home screen and the status screen, and it shifts to the next frame of its animation once a minute.
 
 Open the Ghostie app to look after it:
 
-- **Feed**: Ectoplasm (filling), Candle wax, Cobweb candy, Moonbeam (barely food, pure joy). It refuses when it's full.
+- **Feed**: Ghost cookie, Ectoplasm (filling), Candle wax, Cobweb candy, Moonbeam (barely food, pure joy). It refuses when it's full.
 - **Pet**: works. Works less if you do it every few seconds.
 - **Play**: hide and seek. It hides behind the curtain, in the wardrobe or in the mirror. Guess wrong and it gets you.
 - **Talk**: it has opinions about e-paper, and about you.
 
 Its state lives in `~/.local/share/ghostink/ghostie.json`. Delete that and you get a new ghost (the old one will not know).
 
-**Your own art.** Ghostie is a 16×20 pixel sprite until you give it a better one. Put PNG frames named after moods (`happy_1.png`, `happy_2.png`, `hungry_1.png`, `sad_1.png`, `sleepy_1.png`, `spooked_1.png`, `eating_1.png`, `content_1.png`) in `~/.local/share/ghostink/sprites/ghostie/`, or point `pet_sprites` in `ghostink.txt` at a folder. Any size and colour, transparent backgrounds welcome: they're scaled and dithered to 1-bit. Missing moods borrow the nearest one.
+![Ghostie's moods on e-paper, left to right: glitched, spooked, mischievous, worried, hungry, sleepy, sad, happy, content, eating, hiding](docs/ghostie-moods.png)
+
+**The art** is Ghostie OS's: 38 frames cut from its sprite sheet, in colour, in `ghostink/shell/sprites/ghostie/`. On the panel dark lines go black, mid tones like the cookie and the tears become a checker, the pink goes white, and a black outline goes round the shape.
+
+To swap in your own, put PNGs named `<mood>_<n>.png` in `~/.local/share/ghostink/sprites/ghostie/`, or point `pet_sprites` in `ghostink.txt` at a folder. Moods: `happy`, `content`, `sleepy`, `hungry`, `sad`, `spooked`, `glitched`, `mischievous`, `worried`, `eating`, `hiding` (the sheet's names `idle`, `blink`, `surprised`, `sweat` and `back` work too). Make every frame the same size, with the ghost standing at the bottom middle and about a fifth of the height free above its head for z's and sparks. Missing moods borrow the nearest one. `pet_sprites = builtin` brings back the original 16×20 pixel ghost.
 
 ## Pocket mode
 
@@ -370,4 +374,4 @@ The board shows the logo and icon designs for GhostPiOS.
 
 ## Credits
 
-Panel drivers: Waveshare's [e-Paper](https://github.com/waveshareteam/e-Paper) Python library, unmodified and pinned to one commit. Release zips include it in `vendor/waveshare_epd/`. In a git checkout, `install.sh` and the image builder fetch it with `vendor/fetch-waveshare.sh` (or run that yourself before the tests). See the license header in each driver file. Built on Raspberry Pi OS, labwc, wlroots, wayvnc and pyte. The shell's text is Terminus, a bitmap font by Dimitar Zhekov.
+Panel drivers: Waveshare's [e-Paper](https://github.com/waveshareteam/e-Paper) Python library, unmodified and pinned to one commit. Release zips include it in `vendor/waveshare_epd/`. In a git checkout, `install.sh` and the image builder fetch it with `vendor/fetch-waveshare.sh` (or run that yourself before the tests). See the license header in each driver file. Built on Raspberry Pi OS, labwc, wlroots, wayvnc and pyte. The shell's text is Terminus, a bitmap font by Dimitar Zhekov. Ghostie's art is from Ghostie OS, by TheCatwoman.
