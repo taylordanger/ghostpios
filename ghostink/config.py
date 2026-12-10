@@ -1,0 +1,153 @@
+"""Config loading.
+
+Two files, simple `key = value` lines, `#` comments:
+
+  1. The boot partition file (/boot/firmware/ghostink.txt, or /boot/ghostink.txt
+     on older images). You can edit it from any computer before first boot.
+  2. The state file (~/.config/ghostink/ghostink.txt), written by the setup wizard.
+
+Values in the boot file win, so a hand-written config always beats the wizard.
+"""
+
+import os
+from dataclasses import dataclass, field, fields
+
+BOOT_PATHS = ["/boot/firmware/ghostink.txt", "/boot/ghostink.txt"]
+
+
+def state_path():
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    return os.path.join(base, "ghostink", "ghostink.txt")
+
+
+@dataclass
+class Config:
+    panel: str = ""              # profile name, e.g. waveshare-4in2-v2 (see `ghostink panels`)
+    mode: str = "terminal"       # terminal: a shell on a hidden X screen. desktop: the Pi desktop
+    rotate: int = -1             # 0/90/180/270; -1 = the panel profile's default
+    session: str = "xterm"       # "xterm" or any command line to run fullscreen
+    font_size: int = 12          # xterm font size in points
+    font: str = "DejaVu Sans Mono"
+
+    threshold: int = 128         # gray level below which a pixel is black
+    dither: str = "auto"         # off (crisp text) | bayer (ordered: icons, wallpaper) | fs (photos)
+                                 # auto = off in terminal mode, bayer in desktop mode
+
+    poll_ms: int = 100           # how often the framebuffer is checked
+    settle_ms: int = 120         # wait for the screen to stop changing this long before drawing...
+    max_latency_ms: int = 500    # ...but never wait longer than this
+    full_every: int = 40         # force a full (flashing) refresh after this many partials
+    full_threshold: float = 0.6  # if the changed area covers more than this fraction, refresh fully
+    idle_cleanup_s: int = 45     # after this much quiet, one full refresh to clear ghosting (0 = off)
+    sleep_after_s: int = 120     # put the panel to sleep after this much quiet (0 = never)
+
+    keyboard: bool = True        # forward USB/Bluetooth keyboards into the session
+    display: int = 7             # X display number used for the hidden screen
+    exit_card: bool = True       # leave a "stopped" card on the panel when ghostink exits
+
+    # Optional pin overrides (BCM numbers). Defaults are Waveshare's HAT wiring.
+    rst_pin: int = -1
+    dc_pin: int = -1
+    busy_pin: int = -1
+    pwr_pin: int = -1
+
+    # Simulated panel, for developing on a desktop.
+    mock_dir: str = "/tmp/ghostink-mock"
+    mock_size: str = "400x300"
+
+    wizard_port: int = 8080
+
+    # Desktop mode
+    desktop_session: str = ""    # command that starts the desktop; "" = the Pi's own labwc session
+    desktop_backends: str = "headless,libinput"  # wlroots backends: invisible screen + real keyboard/mouse
+    desktop_renderer: str = ""   # WLR_RENDERER override, e.g. pixman (no GPU)
+    vnc_port: int = 5910         # local-only port ghostink reads the desktop from
+    desktop_tweaks: bool = True  # turn off cursor blinking/animations for the desktop user
+
+    sources: list = field(default_factory=list)  # which files were read (for logs)
+
+    def dither_mode(self):
+        d = self.dither.lower()
+        if d == "auto":
+            return "bayer" if self.mode == "desktop" else "off"
+        if d in ("yes", "on", "true", "fs", "floyd"):
+            return "fs"
+        if d in ("bayer", "ordered"):
+            return "bayer"
+        return "off"
+
+    def pin_overrides(self):
+        names = {"rst_pin": "RST_PIN", "dc_pin": "DC_PIN", "busy_pin": "BUSY_PIN", "pwr_pin": "PWR_PIN"}
+        return {names[k]: getattr(self, k) for k in names if getattr(self, k) >= 0}
+
+
+_TRUE = {"1", "yes", "true", "on"}
+_FALSE = {"0", "no", "false", "off"}
+
+
+def parse_text(text):
+    out = {}
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        out[key.strip().lower().replace("-", "_")] = value.strip().strip('"').strip("'")
+    return out
+
+
+def _coerce(cfg, key, value):
+    types = {f.name: f.type for f in fields(Config)}
+    if key not in types or key == "sources":
+        return False
+    current = getattr(cfg, key)
+    if isinstance(current, bool):
+        low = value.lower()
+        if low in _TRUE:
+            setattr(cfg, key, True)
+        elif low in _FALSE:
+            setattr(cfg, key, False)
+        else:
+            raise ValueError(f"{key}: expected yes/no, got {value!r}")
+    elif isinstance(current, int):
+        setattr(cfg, key, int(value))
+    elif isinstance(current, float):
+        setattr(cfg, key, float(value))
+    else:
+        setattr(cfg, key, value)
+    return True
+
+
+def load(paths=None):
+    """Read the state file, then the boot file on top of it."""
+    cfg = Config()
+    if paths is None:
+        paths = [state_path()] + [p for p in BOOT_PATHS if os.path.exists(p)][:1]
+    for path in paths:
+        if not os.path.exists(path):
+            continue
+        with open(path, encoding="utf-8") as fh:
+            values = parse_text(fh.read())
+        unknown = [k for k, v in values.items() if not _coerce(cfg, k, v)]
+        cfg.sources.append(path)
+        for k in unknown:
+            print(f"ghostink: ignoring unknown setting {k!r} in {path}")
+    return cfg
+
+
+def save_state(updates):
+    """Merge `updates` into the wizard's state file."""
+    path = state_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    existing = {}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as fh:
+            existing = parse_text(fh.read())
+    existing.update({k: str(v) for k, v in updates.items()})
+    lines = ["# Written by the ghostink setup wizard. Settings in", "# /boot/firmware/ghostink.txt override these.", ""]
+    lines += [f"{k} = {v}" for k, v in existing.items()]
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    os.replace(tmp, path)
+    return path

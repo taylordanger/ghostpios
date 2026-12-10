@@ -1,0 +1,145 @@
+"""Watch the hidden screen and decide when and how to redraw the panel.
+
+The rules, in order:
+  * nothing changed                -> do nothing
+  * still changing (typing, a progress bar) -> wait until it settles for
+    settle_ms, but never longer than max_latency_ms
+  * first frame, panel waking up, a manual request, every `full_every`
+    partials, or more than `full_threshold` of the pixels changed
+                                   -> full refresh (flash, clean)
+  * anything else                  -> partial refresh (fast, leaves a little ghosting)
+  * quiet for idle_cleanup_s after partials -> one full refresh to wipe ghosts
+  * quiet for sleep_after_s        -> panel to sleep
+"""
+
+import logging
+import os
+import threading
+import time
+
+import numpy as np
+
+from .panels.base import gray_to_mono, to_native
+
+log = logging.getLogger("ghostink.mirror")
+
+PANEL_TIMEOUT_S = 60
+STARTUP_GRACE_S = 4  # wait this long for the session to draw before the first refresh
+
+
+def guarded(fn, *args, timeout=PANEL_TIMEOUT_S):
+    """Panel calls can block forever if BUSY never releases (wrong panel, loose
+    wire). Run them on a helper thread; if one hangs, exit with status 3 so
+    systemd restarts us and the journal says why."""
+    done, err = threading.Event(), []
+
+    def target():
+        try:
+            fn(*args)
+        except BaseException as exc:  # noqa: BLE001
+            err.append(exc)
+        finally:
+            done.set()
+
+    threading.Thread(target=target, daemon=True).start()
+    if not done.wait(timeout):
+        log.error("panel stopped responding for %ss (BUSY stuck?). Check the wiring and "
+                  "the panel setting, then restart.", timeout)
+        logging.shutdown()
+        os._exit(3)
+    if err:
+        raise err[0]
+
+
+def decide(changed_frac, partials_since_full, panel_awake, supports_partial, cfg, forced=False):
+    if forced or not panel_awake or not supports_partial:
+        return "full"
+    if partials_since_full >= cfg.full_every:
+        return "full"
+    if changed_frac > cfg.full_threshold:
+        return "full"
+    return "partial"
+
+
+class Mirror:
+    def __init__(self, source, panel, rotate, cfg):
+        self.source = source
+        self.panel = panel
+        self.rotate = rotate
+        self.cfg = cfg
+        self.full_request = threading.Event()
+        self.dither = cfg.dither_mode()
+        self.shown = None
+        self.partials = 0
+        self.stats = {"full": 0, "partial": 0}
+
+    def request_full(self):
+        self.full_request.set()
+
+    def _guarded(self, fn, *args):
+        guarded(fn, *args)
+
+    def _push(self, mono, kind):
+        buf = self.panel.encode(to_native(mono, self.rotate))
+        t0 = time.monotonic()
+        if kind == "full":
+            self._guarded(self.panel.show_full, buf)
+            self.partials = 0
+        else:
+            self._guarded(self.panel.show_partial, buf)
+            self.partials += 1
+        self.stats[kind] += 1
+        self.shown = mono
+        log.debug("%s refresh in %.2fs", kind, time.monotonic() - t0)
+
+    def run(self, stop):
+        cfg = self.cfg
+        poll = cfg.poll_ms / 1000
+        settle = cfg.settle_ms / 1000
+        max_latency = cfg.max_latency_ms / 1000
+        started = time.monotonic()
+        last_raw = self.source.raw()  # the empty screen: wait for the session to draw on it
+        first_change = last_change = None
+        last_push = started
+
+        while not stop.is_set():
+            now = time.monotonic()
+            raw = self.source.raw()
+            if not np.array_equal(raw, last_raw):
+                last_raw = raw
+                last_change = now
+                if first_change is None:
+                    first_change = now
+
+            forced = self.full_request.is_set()
+            due = first_change is not None and (now - last_change >= settle or now - first_change >= max_latency)
+            if self.shown is None and first_change is None and now - started >= STARTUP_GRACE_S:
+                forced = True  # the session never drew anything; show what there is
+            if due or forced:
+                first_change = None
+                self.full_request.clear()
+                mono = gray_to_mono(self.source.gray(last_raw), cfg.threshold, self.dither)
+                if self.shown is None or forced:
+                    kind = "full"
+                else:
+                    diff = mono != self.shown
+                    changed = int(diff.sum())
+                    kind = None
+                    if changed:
+                        kind = decide(changed / diff.size, self.partials, self.panel.awake,
+                                      self.panel.supports_partial, cfg)
+                if kind:
+                    self._push(mono, kind)
+                    last_push = time.monotonic()
+
+            elif first_change is None and self.panel.awake and self.shown is not None:
+                quiet = now - last_push
+                if cfg.idle_cleanup_s and self.partials and quiet >= cfg.idle_cleanup_s:
+                    log.debug("idle: clearing ghosting")
+                    self._push(self.shown, "full")
+                    last_push = time.monotonic()
+                elif cfg.sleep_after_s and quiet >= cfg.sleep_after_s:
+                    log.debug("idle: panel to sleep")
+                    self._guarded(self.panel.sleep)
+
+            stop.wait(poll)

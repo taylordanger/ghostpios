@@ -1,0 +1,186 @@
+# ghostink / ghostpios
+
+Wire an e-paper panel to a Raspberry Pi's pins, flash **ghostpios**, and boot. The Raspberry Pi desktop shows up on the panel. Keyboards and mice plug in like normal.
+
+If you'd rather keep your existing install, **ghostink** is the piece that does the work. It installs on Raspberry Pi OS and runs in one of two modes:
+
+- **desktop**: the real Pi desktop (labwc, with the usual taskbar and menus) on the panel
+- **terminal**: a full-screen login shell on the panel. This also works on Pi OS Lite and on panels as small as 1.54".
+
+The name is a pun on e-paper ghosting. ghostink manages the ghosting for you.
+
+> **Status: v0.2, not yet tested on real hardware.** Everything below runs end to end on a development machine with a simulated panel:
+> - headless labwc desktop → wayvnc → ghostink, and the terminal mode
+> - the setup page, and the image builder (against a stand-in Pi OS image)
+>
+> Every panel profile has been checked against Waveshare's own driver code with fake GPIO/SPI. The first boot on real glass is next.
+
+![Desktop mode on a simulated 400x300 panel](docs/desktop-simulated.png)
+
+## ghostpios: flash and go
+
+1. Get a `ghostpios-*.img.xz` (see **Building the image** below).
+2. Flash it with **Raspberry Pi Imager**: *Choose OS → Use custom*. **Set a username, Wi-Fi and SSH in Imager's OS customisation.** The panel is the only screen, so the first-boot setup on HDMI won't happen.
+3. Wire the panel (table below), put the card in, power on.
+4. If the image was built with `--panel`, the desktop appears by itself. If not, open `http://<hostname>.local:8080` on your phone, click **Try** until the panel says **IT WORKS**, then click **Use this panel**.
+
+The first boot takes a few minutes, because Pi OS resizes the card and reboots before ghostink starts.
+
+## How desktop mode works
+
+```
+ USB / BT keyboard + mouse
+        │ libinput (straight to the desktop)
+        ▼
+ ┌────────────── labwc (the Pi's own desktop session) ──────────────┐
+ │  wlroots "headless" screen, sized to the panel, e.g. 400x300     │
+ │  taskbar, menus, apps: unchanged Raspberry Pi desktop            │
+ └──────────────────────────────┬───────────────────────────────────┘
+                                │ wayvnc on 127.0.0.1 (no password,
+                                │ no remote input, never leaves the Pi)
+                                ▼
+                  ghostink: VNC → 1-bit → decide → panel
+                  partial / full / clean-up / sleep
+```
+
+- lightdm auto-logs in to a **ghostink** session instead of the normal one. That session starts the Pi's own labwc desktop with two wlroots backends: *headless*, an invisible screen in memory, and *libinput*, the real keyboard, mouse and touch devices. `wlr-randr` sizes the invisible screen to the panel.
+- A private **wayvnc**, bound to localhost, exposes the pixels. It already sends only the areas that changed. ghostink reads them, converts them to 1-bit and picks a refresh. The pointer is drawn into the picture, so you can see where it is.
+- **Ordered (Bayer) dithering** gives grays a fixed pattern, so icons and shading read as gray. A change only alters the pixels it touches, which keeps partial refreshes small. Near-white and near-black snap to solid, so text and light backgrounds stay clean.
+- Blinking cursors and animations are switched off for the desktop user, because on e-paper every blink would cost a refresh.
+
+`sudo bash install.sh --normal` (or `python3 -m ghostink.setup_desktop disable`) switches lightdm back to the normal desktop.
+
+**Expectations, honestly:**
+- The Pi desktop is designed for 800×480 or larger. On a 4.2" (400×300) panel the taskbar and menus fit, but most app windows are bigger than the screen. A 7.5" (800×480) panel is where it feels like a desktop.
+- Each mouse movement costs a partial refresh (about 0.3–0.6 s), so the pointer jumps rather than glides. Keyboard-driven use is much smoother.
+
+## Terminal mode
+
+A login shell (or any X program) on a hidden Xvfb screen, mirrored the same way. The keyboard is read directly (USB or Bluetooth, hot-plugged), and Ctrl+Alt+R forces a full refresh. This is the mode to use on Pi OS Lite and on small panels.
+
+![Terminal mode and the setup test card](docs/simulated.png)
+
+## Install on an existing Pi OS
+
+```sh
+sudo bash install.sh              # terminal mode (Pi OS Lite or desktop)
+sudo bash install.sh --desktop    # desktop mode (Pi OS with desktop)
+sudo bash install.sh --normal     # back to the normal HDMI desktop
+sudo reboot
+```
+
+Desktop mode relies on desktop auto-login, which is on by default in Pi OS. If you've turned it off: `sudo raspi-config` → System Options → Boot / Auto Login → Desktop Autologin.
+
+## Building the image
+
+`image/build-ghostpios.sh` downloads the latest official Raspberry Pi OS (64-bit, with desktop), checks its checksum, and grows the root partition. It then installs the few extra packages inside the image, copies ghostink in, switches the auto-login session, turns on SPI, and writes `ghostpios-YYYY-MM-DD.img.xz` with a `.sha256`.
+
+It has to run as root on arm64 Linux. Two easy places to do that:
+
+**On a Pi 4/5** running Pi OS. It needs about 10 GB free:
+```sh
+sudo apt install -y parted xz-utils
+sudo bash image/build-ghostpios.sh --panel waveshare-4in2-v2
+```
+
+**On GitHub, with no Pi needed.** Push this folder to a public GitHub repo, open *Actions → Build ghostpios image → Run workflow*, and download the image from the run. The workflow uses GitHub's free arm64 runners, so nothing is emulated. Push a `v*` tag and it attaches the image to a release, which gives Hackaday readers a download link.
+
+Options: `--panel NAME` preselects the panel (leave it out and the setup page appears on first boot). `--base FILE` starts from a Pi OS image you already have. `--out DIR` sets the output folder.
+
+## Wiring (Waveshare default)
+
+| Panel | Pi GPIO (BCM) | Header pin |
+|---|---|---|
+| VCC | 3.3 V | 1 |
+| GND | GND | 6 |
+| DIN | GPIO 10 (MOSI) | 19 |
+| CLK | GPIO 11 (SCLK) | 23 |
+| CS | GPIO 8 (CE0) | 24 |
+| DC | GPIO 25 | 22 |
+| RST | GPIO 17 | 11 |
+| BUSY | GPIO 24 | 18 |
+| PWR | GPIO 18 | 12 (newer modules only) |
+
+Waveshare HATs already plug into these pins. You can move RST/DC/BUSY/PWR in the config. CS has to stay on CE0.
+
+## Supported panels
+
+| `panel =` | Size | Partial refresh |
+|---|---|---|
+| `waveshare-4in2-v2` | 400×300 | yes |
+| `waveshare-4in2` (V1) | 400×300 | no (full only) |
+| `waveshare-2in9-v2` / `-v3` | 296×128 | yes |
+| `waveshare-2in13-v4` / `-v3` | 250×122 | yes |
+| `waveshare-1in54-v2` | 200×200 | yes |
+| `waveshare-2in7-v2` | 264×176 | yes |
+| `waveshare-4in26` | 800×480 | yes |
+| `waveshare-7in5-v2` | 800×480 | yes |
+| `mock` | any | writes PNGs (for development) |
+
+**Adding a panel** takes one entry in `ghostink/panels/waveshare.py`: which method does a full refresh, which does a partial, and anything special about entering partial mode. Copy that sequence from Waveshare's example for the model, then run `python3 tests/test_panels.py`.
+
+## Refresh rules
+
+- **partial** (fast, little flash): the normal case
+- **full** (flash, clean): first frame, waking up, every `full_every` partials, more than `full_threshold` of the screen changed, or a manual request (`ghostink refresh`, Ctrl+Alt+R in terminal mode)
+- **clean-up**: one full refresh after `idle_cleanup_s` of quiet, which wipes the ghosts left by partials
+- **sleep**: after `sleep_after_s` of quiet. The picture stays on the glass and the power draw drops to zero.
+
+If the panel stops answering (a loose BUSY wire, say), ghostink exits with a clear message instead of hanging.
+
+## Config
+
+All settings live in `ghostink.txt` on the boot partition, so you can edit them from any computer. `ghostink.txt.example` documents every key.
+
+```ini
+mode = desktop            # or terminal
+panel = waveshare-4in2-v2
+rotate = 0                # 0/90/180/270; portrait panels default to landscape
+full_every = 40
+idle_cleanup_s = 45
+sleep_after_s = 120
+dither = auto             # off / bayer / fs
+```
+
+## Commands
+
+```
+ghostink panels                    list panels
+ghostink testcard --panel NAME     draw the test card (first thing to try on new wiring)
+ghostink show photo.jpg            put an image up
+ghostink refresh                   full refresh of a running ghostink (bind it to a key)
+ghostink desktop | terminal        run a mode by hand
+```
+
+Logs: `journalctl -u ghostink -f` (terminal mode), `~/.cache/ghostink/ghostink.log` (desktop mode).
+
+## Developing without a Pi
+
+`panel = mock` writes every frame to `/tmp/ghostink-mock/` as a PNG, logs whether each refresh was full or partial, and takes as long as real glass would. On any Linux box:
+
+```sh
+mkdir -p ~/.config/ghostink
+printf 'panel = mock\nkeyboard = no\n' > ~/.config/ghostink/ghostink.txt
+python3 -m ghostink -v terminal            # needs xvfb + xterm
+# or the desktop path, with any labwc config (needs labwc, wayvnc, wlr-randr):
+printf 'panel = mock\ndesktop_session = labwc\ndesktop_backends = headless\ndesktop_renderer = pixman\n' \
+  > ~/.config/ghostink/ghostink.txt
+python3 -m ghostink -v desktop
+```
+
+Tests:
+- `tests/test_panels.py`: profiles vs Waveshare's drivers
+- `tests/test_input_bridge.py`: keyboard → glass
+- `tests/test_wizard.py`: setup page, including a hung panel
+- `tests/test_setup_desktop.py`: the lightdm/config switch on fake Pi OS trees
+
+## Not yet
+
+- Testing on real hardware (first up: a Pi 5 with a 4.2" V2)
+- Touch panels (Waveshare's touch HATs) as input devices
+- 4-gray mode for panels that support it
+- Panels from other makers (Pimoroni Inky, Adafruit bonnets, IT8951 boards). Each needs a small adapter that implements `show_full` / `show_partial` / `sleep`.
+
+## Credits
+
+Panel drivers: Waveshare's [e-Paper](https://github.com/waveshareteam/e-Paper) Python library, unmodified and pinned to one commit. Release zips include it in `vendor/waveshare_epd/`. In a git checkout, `install.sh` and the image builder fetch it with `vendor/fetch-waveshare.sh` (or run that yourself before the tests). See the license header in each driver file. Built on Raspberry Pi OS, labwc, wlroots and wayvnc.

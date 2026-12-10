@@ -1,0 +1,247 @@
+"""ghostink command line.
+
+  ghostink run                 the appliance: wizard if needed, then terminal or desktop (config `mode`)
+  ghostink desktop             the Pi desktop on the panel
+  ghostink terminal            a shell on the panel
+  ghostink refresh             full refresh of a running ghostink (bind it to a key)
+  ghostink wizard              re-run panel setup (stop the service first)
+  ghostink panels              list supported panels
+  ghostink testcard --panel X  draw the test card on panel X
+  ghostink show IMAGE          put an image file on the configured panel
+"""
+
+import argparse
+import logging
+import shutil
+import signal
+import sys
+import tempfile
+import threading
+
+from . import __version__
+from . import config as configmod
+from .cards import exit_card, test_card
+from .panels import catalog, image_to_buffer, logical_size, make_panel, rotation_for
+
+log = logging.getLogger("ghostink")
+
+
+def _rotation(cfg, panel, override=None):
+    if override not in (None, "-1"):
+        return int(override) % 360
+    return rotation_for(cfg, panel)
+
+
+def cmd_panels(args):
+    for name, label in catalog():
+        print(f"{name:22s} {label}")
+
+
+def cmd_testcard(args):
+    cfg = configmod.load()
+    panel = make_panel(cfg, args.panel)
+    rotate = _rotation(cfg, panel, args.rotate)
+    size = logical_size(panel.native_size, rotate)
+    panel.show_full(image_to_buffer(test_card(size, panel.label, cfg.wizard_port), panel, rotate))
+    panel.sleep()
+    print(f"test card sent to {panel.name} ({size[0]}x{size[1]}, rotate {rotate})")
+
+
+def cmd_show(args):
+    from PIL import Image
+
+    cfg = configmod.load()
+    panel = make_panel(cfg)
+    rotate = _rotation(cfg, panel)
+    size = logical_size(panel.native_size, rotate)
+    img = Image.open(args.image).convert("L")
+    img.thumbnail(size)
+    canvas = Image.new("L", size, 255)
+    canvas.paste(img, ((size[0] - img.width) // 2, (size[1] - img.height) // 2))
+    panel.show_full(image_to_buffer(canvas, panel, rotate, cfg.threshold, dither="off" if args.no_dither else "fs"))
+    panel.sleep()
+
+
+def cmd_wizard(args):
+    from .wizard import Wizard
+
+    cfg = configmod.load()
+    choice = Wizard(cfg).serve()
+    print(f"panel set to {choice}")
+
+
+def _pidfile():
+    import os
+    base = os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()
+    return os.path.join(base, f"ghostink-{os.getuid()}.pid")
+
+
+def cmd_refresh(args):
+    """Ask a running ghostink for a full refresh (bind this to a key)."""
+    import os
+    try:
+        with open(_pidfile()) as fh:
+            os.kill(int(fh.read().strip()), signal.SIGUSR1)
+    except (OSError, ValueError):
+        sys.exit("ghostink doesn't seem to be running")
+
+
+class TerminalBackend:
+    """A login shell (or any X program) on a hidden Xvfb screen."""
+
+    def __init__(self, cfg, size, stop):
+        self.cfg, self.size, self.stop_event = cfg, size, stop
+        self.fbdir = tempfile.mkdtemp(prefix="ghostink-fb-")
+        self.xvfb = self.source = self.session = None
+
+    def start(self):
+        from .xserver import FrameSource, FullscreenWM, Session, start_xvfb
+        self.xvfb, fbpath = start_xvfb(self.cfg.display, self.size, self.fbdir)
+        self.source = FrameSource(fbpath)
+        FullscreenWM(self.cfg.display, self.size, self.stop_event).start()
+        self.session = Session(self.cfg, self.stop_event)
+        self.session.start()
+        return self.source
+
+    def attach(self, mirror):
+        if self.cfg.keyboard:
+            from .inputbridge import InputBridge
+            InputBridge(self.cfg.display, self.stop_event, on_refresh=mirror.request_full).start()
+
+    def alive(self):
+        return self.xvfb is not None and self.xvfb.poll() is None
+
+    def stop(self):
+        if self.session:
+            self.session.terminate()
+        if self.source:
+            self.source.close()
+        if self.xvfb:
+            self.xvfb.terminate()
+            try:
+                self.xvfb.wait(5)
+            except Exception:  # noqa: BLE001
+                self.xvfb.kill()
+        shutil.rmtree(self.fbdir, ignore_errors=True)
+
+
+class DesktopBackend:
+    """The Pi's own desktop on a headless labwc screen, read through wayvnc.
+    Keyboards and mice go straight to the desktop, so there's no input bridge."""
+
+    def __init__(self, cfg, size, stop):
+        from .desktop import Desktop
+        self.desktop = Desktop(cfg, size)
+
+    def start(self):
+        return self.desktop.start()
+
+    def attach(self, mirror):
+        pass
+
+    def alive(self):
+        return self.desktop.alive()
+
+    def stop(self):
+        self.desktop.stop()
+
+
+def cmd_run(args, mode=None):
+    import os
+    from .mirror import Mirror, guarded
+
+    cfg = configmod.load()
+    mode = mode or cfg.mode
+    if not cfg.panel:
+        from .wizard import Wizard
+        Wizard(cfg).serve()
+        cfg = configmod.load()
+    cfg.mode = mode
+
+    panel = make_panel(cfg)
+    rotate = rotation_for(cfg, panel)
+    size = logical_size(panel.native_size, rotate)
+    log.info("ghostink %s (%s mode): %s, screen %dx%d, rotate %d (config: %s)", __version__, mode,
+             panel.label, size[0], size[1], rotate, ", ".join(cfg.sources) or "defaults")
+
+    stop = threading.Event()
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, lambda *_: stop.set())
+
+    backend = (DesktopBackend if mode == "desktop" else TerminalBackend)(cfg, size, stop)
+    try:
+        source = backend.start()
+        mirror = Mirror(source, panel, rotate, cfg)
+        signal.signal(signal.SIGUSR1, lambda *_: mirror.request_full())
+        with open(_pidfile(), "w") as fh:
+            fh.write(str(os.getpid()))
+        backend.attach(mirror)
+
+        def watchdog():
+            while not stop.wait(1):
+                if not backend.alive():
+                    log.error("the %s session ended; stopping", mode)
+                    stop.set()
+        threading.Thread(target=watchdog, daemon=True).start()
+
+        mirror.run(stop)
+        log.info("stopping (%d full, %d partial refreshes)", mirror.stats["full"], mirror.stats["partial"])
+    finally:
+        stop.set()
+        backend.stop()
+        if cfg.exit_card:
+            try:
+                guarded(panel.show_full, image_to_buffer(exit_card(size), panel, rotate), timeout=30)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("could not draw exit card: %s", exc)
+        try:
+            guarded(panel.sleep, timeout=10)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            os.remove(_pidfile())
+        except OSError:
+            pass
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="ghostink", description="A Linux session on a wired-up e-paper panel.")
+    p.add_argument("-v", "--verbose", action="store_true", help="log every refresh")
+    p.add_argument("--version", action="version", version=f"ghostink {__version__}")
+    sub = p.add_subparsers(dest="cmd")
+    sub.add_parser("run", help="run the appliance (default; mode from config)")
+    sub.add_parser("desktop", help="run the Pi desktop on the panel")
+    sub.add_parser("terminal", help="run a shell on the panel")
+    sub.add_parser("refresh", help="ask the running ghostink for a full refresh")
+    sub.add_parser("wizard", help="pick the panel from a web page")
+    sub.add_parser("panels", help="list supported panels")
+    t = sub.add_parser("testcard", help="draw the test card")
+    t.add_argument("--panel", required=True)
+    t.add_argument("--rotate", default=None)
+    s = sub.add_parser("show", help="show an image file")
+    s.add_argument("image")
+    s.add_argument("--no-dither", action="store_true")
+    args = p.parse_args(argv)
+
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
+                        format="%(name)s: %(message)s", stream=sys.stdout)
+    if args.cmd in (None, "run", "desktop", "terminal"):
+        # Under lightdm there's no journal to read, so keep a small log file too.
+        import os
+        from logging.handlers import RotatingFileHandler
+        try:
+            logdir = os.path.expanduser("~/.cache/ghostink")
+            os.makedirs(logdir, exist_ok=True)
+            fh = RotatingFileHandler(os.path.join(logdir, "ghostink.log"), maxBytes=256_000, backupCount=1)
+            fh.setFormatter(logging.Formatter("%(asctime)s %(name)s: %(message)s"))
+            logging.getLogger().addHandler(fh)
+        except OSError:
+            pass
+    {"run": cmd_run, None: cmd_run, "wizard": cmd_wizard, "panels": cmd_panels,
+     "testcard": cmd_testcard, "show": cmd_show, "refresh": cmd_refresh,
+     "desktop": lambda a: cmd_run(a, mode="desktop"),
+     "terminal": lambda a: cmd_run(a, mode="terminal")}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    main()

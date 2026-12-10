@@ -1,0 +1,40 @@
+name: Build ghostpios image
+
+on:
+  workflow_dispatch:
+    inputs:
+      panel:
+        description: "Preselect a panel (blank = setup page on first boot), e.g. waveshare-4in2-v2"
+        required: false
+        default: ""
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    # Free arm64 runner for public repos, so the image is built natively with no emulation.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build tools
+        run: sudo apt-get update && sudo apt-get install -y parted xz-utils e2fsprogs
+
+      - name: Build image
+        run: sudo bash image/build-ghostpios.sh --out out ${{ inputs.panel && format('--panel {0}', inputs.panel) || '' }}
+
+      - name: Upload image
+        uses: actions/upload-artifact@v4
+        with:
+          name: ghostpios
+          path: out/*
+          compression-level: 0
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*

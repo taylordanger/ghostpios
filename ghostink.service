@@ -1,0 +1,17 @@
+[Unit]
+Description=ghostink: Linux session on an e-paper panel
+After=systemd-user-sessions.service avahi-daemon.service
+
+[Service]
+User=@USER@
+WorkingDirectory=~
+Environment=PYTHONPATH=/opt/ghostink
+ExecStart=/usr/bin/python3 -m ghostink run
+Restart=always
+RestartSec=3
+# SIGTERM lets ghostink draw its exit card and put the panel to sleep.
+KillMode=mixed
+TimeoutStopSec=40
+
+[Install]
+WantedBy=multi-user.target

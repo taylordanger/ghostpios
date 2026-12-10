@@ -1,0 +1,50 @@
+# ghostink config. Lives on the boot partition, so you can edit it from any
+# computer before the Pi ever boots. Lines starting with # are ignored.
+
+# terminal = a shell on the panel. desktop = the Raspberry Pi desktop on the panel
+# (needs Pi OS with desktop; ghostpios images are set to desktop already).
+#mode = terminal
+
+# Which panel is wired up. Leave it commented out and the setup page at
+# http://<hostname>.local:8080 will help you find it.
+# Run `ghostink panels` for the full list.
+#panel = waveshare-4in2-v2
+#panel = waveshare-2in9-v2
+
+# Turn the picture: 0, 90, 180 or 270. Leave unset for the panel's default
+# (portrait panels like the 2.9" default to landscape).
+#rotate = 270
+
+# What to run on the screen. "xterm" is a login shell; anything else is a
+# command line, e.g.  session = /home/pi/my-dashboard.py
+#session = xterm
+#font_size = 12
+
+# Refresh tuning
+#full_every = 40         # full (flashing) refresh after this many fast ones
+#full_threshold = 0.6    # ...or when more than this much of the screen changed
+#idle_cleanup_s = 45     # one full refresh after this much quiet, to clear ghosting (0 = off)
+#sleep_after_s = 120     # panel sleeps after this much quiet (0 = never)
+#settle_ms = 120         # wait for the screen to stop changing before drawing
+#max_latency_ms = 500    # but never wait longer than this
+#dither = auto           # off = crisp text, bayer = patterned grays, fs = photos
+                         # auto = off in terminal mode, bayer in desktop mode
+#threshold = 128
+
+# Keyboards (USB or Bluetooth) typed into the session. Ctrl+Alt+R = full refresh.
+#keyboard = yes
+
+# Custom wiring (BCM numbers). Defaults are Waveshare's: RST 17, DC 25,
+# BUSY 24, PWR 18. CS must stay on GPIO 8 (CE0).
+#rst_pin = 17
+#dc_pin = 25
+#busy_pin = 24
+#pwr_pin = 18
+
+# Desktop mode
+#desktop_session =       # blank = the Pi's own labwc desktop
+#desktop_tweaks = yes    # switch off blinking cursors and animations
+#vnc_port = 5910         # private, localhost-only
+
+#exit_card = yes         # leave a "stopped" card on the panel at shutdown
+#wizard_port = 8080

@@ -1,0 +1,4 @@
+Waveshare e-Paper Python drivers, unmodified, from https://github.com/waveshareteam/e-Paper
+(RaspberryPi_JetsonNano/python/lib/waveshare_epd) at commit d28b3c4cfc78eef1c6cd6e6e3013654e449d2864.
+In a git checkout this folder starts empty: run ../fetch-waveshare.sh (install.sh and the image builder do it for you).
+License: see the permission notice at the top of each driver file.
