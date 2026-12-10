@@ -123,6 +123,7 @@ wait()
 reader = shell.apps[shell.active]
 alt(50)                                      # alt+M in the library: nothing to open yet
 check("alt+M in the library asks for a book first", shell.spread_app is None and shell.toast)
+shell.toast = None                           # (keep the pictures below clean)
 kb.press(K.ENTER)                            # open the-haunting.txt
 wait()
 alt(50)                                      # alt+M on the reader: book

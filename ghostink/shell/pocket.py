@@ -442,7 +442,11 @@ class BatteryWatch:
                              (10, [f"{round(r.percent)}%. The lights", "are flickering...", "Charge me soon."])):
             if level and r.percent <= level and level not in self.warned:
                 self.warned.add(level)
-                self.shell.say(lines, 30)
+                alert = getattr(self.shell, "alert", None)
+                if alert:
+                    alert("warning", "Battery low", lines, 60)
+                else:
+                    self.shell.say(lines, 30)
         if cut > 0 and r.percent <= cut:
             self.low_count += 1
             if self.low_count >= 2:

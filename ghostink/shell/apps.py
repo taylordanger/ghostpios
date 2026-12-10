@@ -490,6 +490,8 @@ class GhostieApp(App):
         self.sel = 0
         self.said = None
         self.talk_i = 0
+        self._cols = 4
+        self._boxes = []
 
     @property
     def pet(self):
@@ -508,7 +510,7 @@ class GhostieApp(App):
             return [n for n, *_ in SNACKS]
         if self.menu == "seek":
             from .pet import HIDING_SPOTS
-            return [f"the {s}" for s in HIDING_SPOTS]
+            return HIDING_SPOTS
         return self.ACTIONS
 
     def _do(self):
@@ -521,7 +523,7 @@ class GhostieApp(App):
         else:
             what = self.ACTIONS[self.sel]
             if what == "Feed":
-                self.menu, self.sel, self.said = "feed", 0, ["What's on the", "menu tonight?", ""]
+                self.menu, self.sel, self.said = "feed", 0, None
             elif what == "Pet":
                 self.said = self.pet.pet()
             elif what == "Play":
@@ -533,11 +535,16 @@ class GhostieApp(App):
         self.shell.dirty()
 
     def key(self, ev):
-        items = self._items()
-        if ev.name in ("up", "left"):
-            self.sel = (self.sel - 1) % len(items)
-        elif ev.name in ("down", "right", "tab"):
-            self.sel = (self.sel + 1) % len(items)
+        n = len(self._items())
+        cols = max(1, min(self._cols, n))
+        if ev.name == "left":
+            self.sel = (self.sel - 1) % n
+        elif ev.name in ("right", "tab"):
+            self.sel = (self.sel + 1) % n
+        elif ev.name == "up":
+            self.sel = (self.sel - cols) % n if cols < n else (self.sel - 1) % n
+        elif ev.name == "down":
+            self.sel = (self.sel + cols) % n if cols < n else (self.sel + 1) % n
         elif ev.name in ("enter", "space"):
             self._do()
         elif ev.name in ("esc", "backspace") and self.menu != "main":
@@ -550,7 +557,7 @@ class GhostieApp(App):
     def mouse(self, kind, x, y, button=""):
         if kind != "down" or button != "left":
             return False
-        for i, box in enumerate(getattr(self, "_boxes", [])):
+        for i, box in enumerate(self._boxes):
             if box[0] <= x <= box[2] and box[1] <= y <= box[3]:
                 if i == self.sel:
                     self._do()
@@ -568,43 +575,98 @@ class GhostieApp(App):
             return True
         return False
 
+    def _meters(self, img, d, x, y, x1):
+        from .gfx import HEART_S, HEART_S_EMPTY, OS_ICONS
+        st = self.pet.state
+        n = max(3, min(10, (x1 - x - 50) // 8))
+        full = round(n * max(0.0, min(1.0, 1 - st.hunger / 100)))
+        joy = round(n * max(0.0, min(1.0, st.joy / 100)))
+        sprite(img, OS_ICONS["burger"], x, y, scale=1)
+        d.text((x + 20, y + 2), "FOOD", font=F12B, fill=B)
+        segments(d, x + 52, y + 4, n, full, w=6, h=8, gap=2)
+        sprite(img, OS_ICONS["heart"], x, y + 18, scale=1)
+        d.text((x + 20, y + 20), "JOY", font=F12B, fill=B)
+        for i in range(n):
+            sprite(img, HEART_S if i < joy else HEART_S_EMPTY, x + 52 + i * 8, y + 23, scale=1)
+
+    def _button(self, img, d, r, label, sel, focused):
+        from .gfx import bevel
+        if sel and focused:
+            d.rectangle(r, fill=B)
+            d.text(((r[0] + r[2]) // 2, r[1] + 2), label, font=F12B, fill=Wt, anchor="ma")
+        else:
+            bevel(d, r)
+            if sel:
+                d.rectangle([r[0] + 2, r[1] + 2, r[2] - 3, r[3] - 3], outline=B)
+            d.text(((r[0] + r[2]) // 2, r[1] + 2), label, font=F12B if sel else F12, fill=B, anchor="ma")
+
+    def _card(self, img, d, r, name, icon, count, sel, focused):
+        """An inventory slot, like the Ghostie OS sheet's: icon, name, how many eaten."""
+        from .gfx import OS_ICONS, bevel
+        inv = sel and focused
+        if inv:
+            d.rectangle(r, fill=B)
+        else:
+            bevel(d, r)
+            if sel:
+                d.rectangle([r[0] + 2, r[1] + 2, r[2] - 3, r[3] - 3], outline=B)
+        rows = OS_ICONS[icon]
+        sprite(img, rows, r[0] + 4 + (20 - len(rows[0])) // 2, r[1] + (r[3] - r[1] + 1 - len(rows)) // 2,
+               scale=1, invert=inv)
+        ink = Wt if inv else B
+        label = name
+        while d.textlength(label, font=F12) > r[2] - r[0] - 30:
+            label = label[:-1]
+        d.text((r[0] + 27, r[1] + 3), label, font=F12, fill=ink)
+        d.text((r[0] + 27, r[1] + 16), f"x{count:02d}", font=F12, fill=ink)
+
     def draw(self, img, d, box, focused):
-        from .gfx import dialogue
-        from .pet import draw_ghost
+        from .gfx import checker, dialogue
+        from .pet import SNACKS, draw_ghost
         x0, y0, x1, y1 = box
         st = self.pet.state
         mood = self._face()
         self._shown = (mood, self.shell.ghost_frame)
         draw_ghost(img, self.shell.sprites, mood, x0 + 10, y0 + 4, scale=3, n=self.shell.ghost_frame)
         tx = x0 + 84
-        d.text((tx, y0 + 2), st.name.upper(), font=F12B, fill=B)
+        d.text((tx, y0 + 1), st.name.upper(), font=F12B, fill=B)
+        d.text((tx + int(d.textlength(st.name.upper(), font=F12B)) + 8, y0 + 1), mood, font=F12, fill=B)
         age = self.pet.age_days()
-        d.text((tx, y0 + 16), f"haunting for {age} day{'s' if age != 1 else ''}", font=F12, fill=B)
-        d.text((tx, y0 + 30), mood, font=F12, fill=B)
-        for row, (label, frac) in enumerate((("FULL", 1 - st.hunger / 100), ("JOY", st.joy / 100))):
-            y = y0 + 46 + row * 13
-            d.text((tx, y), label, font=F12B, fill=B)
-            segments(d, tx + 32, y + 2, 10, round(10 * max(0, min(1, frac))), w=5, h=8)
-        items = self._items()
-        by = y0 + 80
+        d.text((tx, y0 + 14), f"haunting for {age} day{'s' if age != 1 else ''}", font=F12, fill=B)
+        self._meters(img, d, tx, y0 + 30, x1)
+        top = y0 + 72
+        width = x1 - x0
         self._boxes = []
-        cols = 2 if self.menu == "main" else 1
-        cw = (x1 - x0) // cols
+        items = self._items()
+        if self.menu == "feed":
+            cols = 3 if width >= 330 else 2
+            cw, ch = (width - (cols - 1) * 5) // cols, 34
+            slots = cols * ((len(items) + cols - 1) // cols)
+            for i in range(slots):
+                cx, cy = x0 + (i % cols) * (cw + 5), top + (i // cols) * (ch + 5)
+                r = (cx, cy, cx + cw - 1, cy + ch - 1)
+                if i >= len(items):                       # an empty slot
+                    checker(img, (r[0], r[1], r[2] + 1, r[1] + 1))
+                    checker(img, (r[0], r[3], r[2] + 1, r[3] + 1))
+                    checker(img, (r[0], r[1], r[0] + 1, r[3] + 1))
+                    checker(img, (r[2], r[1], r[2] + 1, r[3] + 1))
+                    continue
+                name, *_, icon = SNACKS[i]
+                self._card(img, d, r, name, icon, self.pet.fed_count(name), i == self.sel, focused)
+                self._boxes.append((r[0] - x0, r[1] - y0, r[2] - x0, r[3] - y0))
+            self._cols = cols
+            return
+        cols = len(items) if width >= 60 * len(items) else 2
+        bw = (width - (cols - 1) * 5) // cols
         for i, name in enumerate(items):
-            cx = x0 + (i % cols) * cw
-            cy = by + (i // cols) * 15
-            r = (cx, cy - 1, cx + cw - 6, cy + 12)
+            bx, by = x0 + (i % cols) * (bw + 5), top + (i // cols) * 21
+            r = (bx, by, bx + bw - 1, by + 16)
+            self._button(img, d, r, name.upper(), i == self.sel, focused)
             self._boxes.append((r[0] - x0, r[1] - y0, r[2] - x0, r[3] - y0))
-            sel = i == self.sel
-            if sel:
-                d.rectangle(r, fill=B if focused else Wt, outline=B)
-                sprite(img, CURSOR, cx + 2, cy + 3, scale=1, invert=focused)
-            d.text((cx + 11, cy), name, font=F12, fill=Wt if (sel and focused) else B)
-        rows_used = (len(items) + cols - 1) // cols
-        dy = by + rows_used * 15 + 6
+        self._cols = cols
+        dy = top + ((len(items) + cols - 1) // cols) * 21 + 6
         if self.said and dy + 50 <= y1:
-            bw = min(x1 - x0, 220)
-            dialogue(img, d, (x0, dy, x0 + bw, min(y1, dy + 56)), st.name.upper(), self.said)
+            dialogue(img, d, (x0, dy, x0 + min(width, 230), min(y1, dy + 56)), st.name.upper(), self.said)
 
 
 # --- apps & settings ------------------------------------------------------------

@@ -43,7 +43,7 @@ There are two images: **shell** (Pi OS Lite plus the ghostpios shell, the small 
 
 ghostink draws every frame of the shell itself, in pure black and white, sized to the panel. Nothing animates, nothing blinks, so the panel only refreshes when something you did changed the picture. Most actions are a single fast partial refresh.
 
-A keyboard is all you need. A mouse works too: click icons, tabs, menu items and a window's **[x]**; right-click outside a window for the ghost menu; the wheel scrolls lists and turns reader pages. In lists, click once to pick and again to open (e-paper is too slow for double-clicks). The pointer hides while you type. Each move costs a quick partial refresh, so it hops rather than glides; `mouse_speed` in `ghostink.txt` sets how far.
+A keyboard is all you need. A mouse works too: click icons, tabs and menu items, a window's **[x]** to close it or **[_]** to tuck it away and go home; right-click outside a window for the ghost menu; the wheel scrolls lists and turns reader pages. In lists, click once to pick and again to open (e-paper is too slow for double-clicks). The pointer hides while you type. Each move costs a quick partial refresh, so it hops rather than glides; `mouse_speed` in `ghostink.txt` sets how far.
 
 ### Keyboard shortcuts
 
@@ -106,7 +106,7 @@ Moods, worst first: **glitched**, then **spooked** (you just exorcised it), **mi
 
 Open the Ghostie app to look after it:
 
-- **Feed**: Ghost cookie, Ectoplasm (filling), Candle wax, Cobweb candy, Moonbeam (barely food, pure joy). It refuses when it's full.
+- **Feed**: an inventory of Ghost cookie, Ectoplasm (filling), Candle wax, Battery can and Moonbeam (barely food, pure joy), each with how many it's eaten. It refuses when it's full.
 - **Pet**: works. Works less if you do it every few seconds.
 - **Play**: hide and seek. It hides behind the curtain, in the wardrobe or in the mirror. Guess wrong and it gets you.
 - **Talk**: it has opinions about e-paper, and about you.
@@ -156,7 +156,11 @@ buttons = menu:5 prev:6 next:13 select:19
 
 Also: `home`, `exorcise`, `sleep`, `book`, `tab`. Pick your own hold with a slash: `select:19/sleep`. The four keys on Waveshare's 2.7" HAT are `buttons = waveshare-2in7`. Pins that a panel is using are refused.
 
-The bottom bar shows CPU and memory, and the **EXO** gauge, which fills as partial refreshes pile up. When it's full, the next refresh is a full one.
+The look comes from the Ghostie OS sprite sheet, cut down to 1-bit: black title bars with caution tape on the window you're in, bevelled buttons and tabs, and its icons on the desktop.
+
+- **Top bar**: where you are, then Ghostie's joy in hearts (click them to visit), the battery if there is one, temperature, network, the time, and **≡** for the ghost menu.
+- **Bottom bar**: a status prompt (`> READY_`, `> ASLEEP_`, `> LOW BATT_`), CPU and memory, uptime, and the **EXO** gauge, which fills as partial refreshes pile up. When it's full, the next refresh is a full one.
+- **Alerts**: low battery, About, confirmations and errors come up as Ghostie OS alert panels. Any key or click puts them away.
 
 When ghostink stops (shutdown, reboot, `systemctl stop ghostink`) it leaves a resting card on the panel. E-paper keeps it with the power off.
 
@@ -374,4 +378,4 @@ The board shows the logo and icon designs for GhostPiOS.
 
 ## Credits
 
-Panel drivers: Waveshare's [e-Paper](https://github.com/waveshareteam/e-Paper) Python library, unmodified and pinned to one commit. Release zips include it in `vendor/waveshare_epd/`. In a git checkout, `install.sh` and the image builder fetch it with `vendor/fetch-waveshare.sh` (or run that yourself before the tests). See the license header in each driver file. Built on Raspberry Pi OS, labwc, wlroots, wayvnc and pyte. The shell's text is Terminus, a bitmap font by Dimitar Zhekov. Ghostie's art is from Ghostie OS, by TheCatwoman.
+Panel drivers: Waveshare's [e-Paper](https://github.com/waveshareteam/e-Paper) Python library, unmodified and pinned to one commit. Release zips include it in `vendor/waveshare_epd/`. In a git checkout, `install.sh` and the image builder fetch it with `vendor/fetch-waveshare.sh` (or run that yourself before the tests). See the license header in each driver file. Built on Raspberry Pi OS, labwc, wlroots, wayvnc and pyte. The shell's text is Terminus, a bitmap font by Dimitar Zhekov. Ghostie, its icons and the window styling come from Ghostie OS, by TheCatwoman.

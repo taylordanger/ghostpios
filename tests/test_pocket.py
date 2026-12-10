@@ -235,16 +235,22 @@ from ghostink.shell.ui import Shell, rest_card  # noqa: E402
 s = Shell(cfg(panel="mock"), (400, 300))
 s.battery.reading = pocket.Reading(42, False, "test")
 s.render()
-crop = s.img.crop((290, 0, 312, 15))
-check("the top bar shows the battery",
-      sum(1 for x in range(crop.width) for y in range(crop.height) if crop.getpixel((x, y)) == 0) > 20)
+bar = s.img.crop((0, 0, 400, 15))
+s.battery.reading = None
+s.render()
+without = s.img.crop((0, 0, 400, 15))
+s.battery.reading = pocket.Reading(42, False, "test")
+lit = sum(1 for x in range(400) for y in range(15) if bar.getpixel((x, y)) != 0)
+lit0 = sum(1 for x in range(400) for y in range(15) if without.getpixel((x, y)) != 0)
+check("the top bar shows the battery", lit > lit0 + 30)
 s.img.convert("L").resize((800, 600), 0).save("/tmp/pocket-bar.png")
 calls = []
 s._power = lambda what: calls.append(what)
 import time  # noqa: E402
 s.battery_shutdown()
 time.sleep(4.5)
-check("battery shutdown says goodbye, then powers off", s.toast and calls == ["poweroff"])
+check("battery shutdown says goodbye, then powers off", s.notice and s.notice[0] == "failure"
+      and calls == ["poweroff"])
 rest_card((400, 300), battery=True).save("/tmp/pocket-lights-out.png")
 
 print("\nALL PASSED" if ok else "\nFAILURES")

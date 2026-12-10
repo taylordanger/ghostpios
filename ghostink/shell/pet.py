@@ -52,12 +52,12 @@ BUILTIN = {"glitched": "spooked", "worried": "sad", "mischievous": "happy", "hid
 FRAME_TO_BODY = 1.2           # a frame is Ghostie plus a fifth of headroom
 
 SNACKS = [
-    # name, hunger, joy, what Ghostie says
-    ("Ghost cookie", -35, 10, ["*crumbs everywhere*", "Ghost cookies are", "the best cookies."]),
-    ("Ectoplasm", -45, 4, ["Mm. Gloopy.", "Tastes like", "a cold spot."]),
-    ("Candle wax", -30, 8, ["Vanilla! The", "good candles!", "*crunch*"]),
-    ("Cobweb candy", -15, 18, ["SUGAR. COBWEBS.", "I can see", "through time."]),
-    ("Moonbeam", -10, 22, ["A moonbeam!", "I feel so", "translucent."]),
+    # name, hunger, joy, what Ghostie says, its icon (gfx.OS_ICONS)
+    ("Ghost cookie", -35, 10, ["*crumbs everywhere*", "Ghost cookies are", "the best cookies."], "cookie"),
+    ("Ectoplasm", -45, 4, ["Mm. Gloopy.", "Tastes like", "a cold spot."], "ghost"),
+    ("Candle wax", -30, 8, ["Vanilla! The", "good candles!", "*crunch*"], "candle"),
+    ("Battery can", -15, 18, ["*ZAP*", "Ooh, tingly. Tastes", "like a 9-volt."], "bolt"),
+    ("Moonbeam", -10, 22, ["A moonbeam!", "I feel so", "translucent."], "moon"),
 ]
 HIDING_SPOTS = ["curtain", "wardrobe", "mirror"]
 
@@ -169,6 +169,9 @@ class Pet:
             return "happy"
         return "content"
 
+    def fed_count(self, name):
+        return self.state.extra.get("fed", {}).get(name, 0)
+
     def age_days(self):
         return int((self.clock() - self.state.born) // 86400)
 
@@ -192,7 +195,7 @@ class Pet:
 
     # -- things you do ----------------------------------------------------------------------
     def feed(self, i):
-        name, dh, dj, says = SNACKS[i]
+        name, dh, dj, says, _ = SNACKS[i]
         st = self.state
         self.advance()
         if st.hunger < 8:
@@ -203,6 +206,8 @@ class Pet:
         st.joy = min(100.0, st.joy + dj)
         st.last_fed = self.clock()
         st.feeds += 1
+        fed = st.extra.setdefault("fed", {})
+        fed[name] = fed.get(name, 0) + 1
         self.save(force=True)
         return says
 

@@ -31,7 +31,8 @@ from PIL import Image, ImageDraw
 
 from . import gfx
 from .apps import APP_TYPES, NotesApp, ReaderApp, TerminalApp
-from .gfx import B, CLOSE_BOX, CURSOR, F12, F12B, F14B, ICONS, MINI_GHOST, POINTER, Wt, ghost_pose, sprite
+from .gfx import (B, CURSOR, F12, F12B, F14B, HEART_S, HEART_S_EMPTY, ICONS, MENU_S, MINI_GHOST, POINTER,
+                  WIFI_S, Wt, ghost_pose, sprite)
 from . import pocket
 from .pet import Pet, Sprites, draw_ghost
 from .keys import DeviceEvent, Keyboard, MouseEvent
@@ -40,6 +41,8 @@ from .sysinfo import SysInfo
 log = logging.getLogger("ghostink.shell")
 
 BAR, STRIP, TABS = 16, 14, 16
+# The desktop's icons: the Ghostie OS set where it has one, the originals otherwise.
+HOME_ART = {"terminal": "terminal", "notes": "doc", "files": "folder", "settings": "gear", "ghostie": "ghost2"}
 HOME_ICONS = [("terminal", "Terminal"), ("notes", "Notes"), ("files", "Files"), ("reader", "Reader"),
               ("apps", "Apps"), ("settings", "Settings"), ("stats", "Stats"), ("ghostie", "Ghostie")]
 MENU = [("About ghostpios", "", "about"), None,
@@ -73,6 +76,7 @@ class Shell:
         self.home_sel = 0
         self.confirm = None
         self.toast, self.toast_until = None, 0
+        self.notice = None             # a Ghostie OS alert panel: (kind, title, lines, button, until)
         self.exorcise_until = 0
         self.last_input = time.monotonic()
         self.sleepy = False
@@ -222,6 +226,9 @@ class Shell:
         if self.toast and now > self.toast_until:
             self.toast = None
             self.dirty()
+        if self.notice and now > self.notice[4]:
+            self.notice = None
+            self.dirty()
         if self.exorcise_until and now > self.exorcise_until:
             self.exorcise_until = 0
             self.say(self.pet.exorcised(), 30)
@@ -353,6 +360,12 @@ class Shell:
         self.toast, self.toast_until = lines[:3], time.monotonic() + seconds
         self.dirty()
 
+    def alert(self, kind, title, lines, seconds=30, button="OK"):
+        """A system alert (warning, failure, error, info) over whatever is on screen.
+        Any key or click puts it away."""
+        self.notice = (kind, title, list(lines)[:3], button, time.monotonic() + seconds)
+        self.dirty()
+
     def open_app(self, kind, **kw):
         for i, app in enumerate(self.apps):
             if app.kind == kind and not kw:
@@ -477,9 +490,10 @@ class Shell:
             self.open_app(action[5:])
         elif action == "about":
             mice = [n for n, w in self.inputs.items() if "mouse" in w or "touch" in w]
-            self.say([f"ghostpios {self.version}  ip {self.info.ip or 'offline'}",
-                      ("mouse: " + mice[0])[:30] if mice else "mouse: none found",
-                      f"keyboards: {sum('keyboard' in w for w in self.inputs.values())}"], 15)
+            self.alert("info", f"ghostpios {self.version}".strip(),
+                       [f"ip {self.info.ip or 'offline'}",
+                        ("mouse: " + mice[0])[:28] if mice else "mouse: none found",
+                        f"keyboards: {sum('keyboard' in w for w in self.inputs.values())}"], 30)
         elif action == "exorcise":
             self.exorcise()
         elif action == "sleep":
@@ -495,26 +509,27 @@ class Shell:
         if self.exit_reason == "battery":
             return
         self.exit_reason = "battery"
-        self.say(["Battery's empty.", "Going dark before", "I fade for good..."], 60)
+        self.alert("failure", "Power failure", ["Battery's empty.", "Going dark before", "I fade for good..."],
+                   60, button=None)
 
         def later():
             time.sleep(4)
             self._power("poweroff")
         threading.Thread(target=later, daemon=True).start()
 
-    def _draw_battery(self, d, x_right, y, small=False):
+    def _draw_battery(self, d, x_right, y, small=False, ink=B):
         """Battery icon and percent, right-aligned at x_right. Returns its left edge."""
         r = self.battery.reading
         if r is None:
             return x_right
         x = x_right - 16
-        d.rectangle([x, y + 2, x + 13, y + 9], outline=B)
-        d.rectangle([x + 14, y + 4, x + 15, y + 7], fill=B)
-        fill = round(11 * r.percent / 100)
-        if fill:
-            d.rectangle([x + 1, y + 3, x + 1 + fill, y + 8], fill=B)
+        d.rectangle([x, y + 2, x + 13, y + 9], outline=ink)
+        d.rectangle([x + 14, y + 4, x + 15, y + 7], fill=ink)
+        cells = round(4 * r.percent / 100)
+        for i in range(cells):                   # four cells, like the Ghostie OS gauge
+            d.rectangle([x + 2 + i * 3, y + 4, x + 3 + i * 3, y + 7], fill=ink)
         text = ("+" if r.charging else "") + f"{round(r.percent)}%"
-        d.text((x - 3, y), text, font=F12, fill=B, anchor="ra")
+        d.text((x - 3, y), text, font=F12, fill=ink, anchor="ra")
         return x - 3 - int(d.textlength(text, font=F12))
 
     def _power(self, what):
@@ -525,7 +540,7 @@ class Shell:
                         return
                 except (OSError, subprocess.TimeoutExpired):
                     continue
-            self.say(["I'm not allowed", "to do that.", "(needs sudo)"])
+            self.alert("error", "Not allowed", ["I can't do that", "without sudo."])
         threading.Thread(target=go, daemon=True).start()
 
     def _visible(self):
@@ -546,6 +561,10 @@ class Shell:
             self.pointer_on = False
             self.dirty()
         c = ev.combo()
+        if self.notice and not self.confirm:
+            self.notice = None
+            self.dirty()
+            return
         if self.confirm:
             if ev.name == "enter":
                 action = self.confirm[1]
@@ -723,6 +742,10 @@ class Shell:
         if self._inside(pane["close"], x, y) and button == "left":
             self._remove(pane["app"])
             return
+        if self._inside(pane["min"], x, y) and button == "left":
+            self.screen_focus = 0
+            self.go_home()
+            return
         cb = pane["content"]
         if self._inside(cb, x, y):
             self.drag = (pane["app"], cb)
@@ -732,6 +755,9 @@ class Shell:
         if self.exorcise_until:
             return
         self.screen_focus = 0                   # clicking the main panel puts you there
+        if self.notice and not self.confirm:
+            self.notice = None
+            return
         if self.confirm:
             box = self.hits.get("confirm")
             if button == "left" and box and self._inside(box, x, y):
@@ -748,8 +774,11 @@ class Shell:
                     return
             self.menu = False
             return
-        if x < 20 and y < BAR:
+        if y < BAR and (x < 20 or self._inside(self.hits.get("menu_btn", (0, 0, -1, -1)), x, y)):
             self.menu, self.menu_sel = True, MENU_ROWS[0]
+            return
+        if y < BAR and self._inside(self.hits.get("hearts", (0, 0, -1, -1)), x, y):
+            self.open_app("ghostie")
             return
         if y < BAR and x < self.W // 2:          # the title: back to home
             self.go_home()
@@ -781,6 +810,9 @@ class Shell:
             self.focus = pane["slot"]
         if self._inside(pane["close"], x, y) and button == "left":
             self._remove(pane["app"])
+            return
+        if self._inside(pane["min"], x, y) and button == "left":
+            self.go_home()                      # [_]: tuck the windows away, back to the desktop
             return
         cb = pane["content"]
         if self._inside(cb, x, y):
@@ -842,12 +874,13 @@ class Shell:
             self._draw_hud(img, d)
             if self.menu:
                 self._draw_menu(img, d)
+            if self.notice and not self.confirm:
+                kind, title, lines, button, _ = self.notice
+                self.hits["notice"] = self._draw_alert(img, d, kind, title, lines, button)
             if self.confirm:
-                cx, cy = self.W // 2, self.H // 2
-                box = (cx - 110, cy - 28, cx + 110, cy + 28)
-                gfx.dialogue(img, d, box, "GHOSTIE",
-                             [self.confirm[0], "", "enter or click: yes  esc: no"])
-                self.hits["confirm"] = box
+                self.hits["confirm"] = self._draw_alert(img, d, "warning", self.confirm[0],
+                                                        ["Enter or YES: do it.", "Esc or a click", "elsewhere: don't."],
+                                                        "YES")
             if self.pointer_on and self.pscreen == 0:
                 sprite(img, POINTER, int(self.px), int(self.py), scale=1)
         with self.lock:
@@ -882,34 +915,26 @@ class Shell:
         W, H = self.W2, self.H2
         app = self.s2_app
         focused = self.screen_focus == 1
-        d.rectangle([0, 0, W - 1, BAR - 1], fill=Wt)
-        d.line([0, BAR - 1, W, BAR - 1], fill=B)
-        sprite(img, MINI_GHOST, 3, 1, scale=1)
-        d.text((24, 2), "Screen 2", font=F12B, fill=B)
+        self._black_bar(img, d, W)
+        d.text((24, 1), "Screen 2", font=F12B, fill=Wt)
         hint = ("esc: back" if app.esc_closes else "alt+W close") + "  alt+M: move back"
-        d.text((W - 4, 2), hint if focused else "alt+arrow: focus", font=F12, fill=B, anchor="ra")
+        d.text((W - 4, 1), hint if focused else "alt+arrow: focus", font=F12, fill=Wt, anchor="ra")
         box = (2, BAR + 3, W - 6, H - 6)
         title = app.name() if app.kind == "reader" else app.title
         content = gfx.window(img, d, box, title, active=focused)
         app.draw(img, d, content, focused and not self.menu)
-        cx, cy = box[2] - 17, box[1] + 7
-        d.rectangle([cx - 2, cy - 2, cx + 10, cy + 10], fill=Wt)
-        sprite(img, CLOSE_BOX, cx, cy, scale=1)
-        self.hits2["panes"] = [{"box": box, "content": content, "app": app, "slot": 0,
-                                "close": (cx - 3, cy - 3, cx + 11, cy + 11)}]
+        self.hits2["panes"] = [{"box": box, "content": content, "app": app, "slot": 0, **gfx.window_buttons(box)}]
 
     def _draw_status(self, img, d, size):
         """Screen 2 with nothing on it: clock, Ghostie, to-dos, how the Pi is doing."""
         W, H = size
         img.paste(self.bg2, (0, 0))
         small = W < 300 or H < 200
-        d.rectangle([0, 0, W - 1, BAR - 1], fill=Wt)
-        d.line([0, BAR - 1, W, BAR - 1], fill=B)
-        sprite(img, MINI_GHOST, 3, 1, scale=1)
+        self._black_bar(img, d, W)
         host = socket.gethostname()
-        d.text((24, 2), f"{host} · {self.info.ip or 'offline'}"[: (W - 90) // 6], font=F12B, fill=B)
+        d.text((24, 1), f"{host} · {self.info.ip or 'offline'}"[: (W - 90) // 6], font=F12B, fill=Wt)
         temp = self.info.temp
-        d.text((W - 4, 2), (f"{temp:.0f}°C" if temp is not None else ""), font=F12, fill=B, anchor="ra")
+        d.text((W - 4, 1), (f"{temp:.0f}°C" if temp is not None else ""), font=F12, fill=Wt, anchor="ra")
         todos = NotesApp.todo_list()
         if small:
             gfx.big_text(img, (W // 2, BAR + 8), time.strftime("%H:%M"), scale=3)
@@ -926,10 +951,13 @@ class Shell:
         # Ghostie
         draw_ghost(img, self.sprites, self._ghost_mood(), W - 76, BAR + 12, scale=3, n=self.ghost_frame)
         st = self.pet.state
-        for row, (label, frac) in enumerate((("FULL", 1 - st.hunger / 100), ("JOY", st.joy / 100))):
-            yy = BAR + 76 + row * 11
-            d.text((W - 92, yy - 2), label, font=F12, fill=B)
-            gfx.segments(d, W - 60, yy, 6, round(6 * max(0, min(1, frac))), w=4, h=6)
+        yy = BAR + 76
+        d.text((W - 92, yy - 2), "FOOD", font=F12, fill=B)
+        gfx.segments(d, W - 60, yy, 6, round(6 * max(0, min(1, 1 - st.hunger / 100))), w=6, h=7, gap=2)
+        d.text((W - 92, yy + 9), "JOY", font=F12, fill=B)
+        joy = round(6 * max(0, min(1, st.joy / 100)))
+        for i in range(6):
+            sprite(img, HEART_S if i < joy else HEART_S_EMPTY, W - 60 + i * 8, yy + 12, scale=1)
         # to-dos
         ty0, ty1 = BAR + 110, H - 34
         gfx.rpg_box(d, (8, ty0, W - 10, ty1))
@@ -949,25 +977,30 @@ class Shell:
             d.text((20, ty0 + 23), "Add [ ] lines in Notes.", font=F12, fill=B)
         # how the Pi is doing
         y = H - STRIP
-        d.rectangle([0, y, W - 1, H - 1], fill=Wt)
-        d.line([0, y, W, y], fill=B)
+        d.rectangle([0, y, W - 1, H - 1], fill=B)
+        d.line([0, y + 1, W, y + 1], fill=Wt)
         used, total = self.info.mem
         x = 4
         for name, frac in (("CPU", self.info.cpu), ("MEM", used / total)):
-            d.text((x, y + 1), name, font=F12B, fill=B)
+            d.text((x, y + 2), name, font=F12B, fill=Wt)
             x += 22
-            x += gfx.segments(d, x, y + 3, 8, max(1, round(frac * 8)), w=3, h=8) + 6
-        d.text((W - 4, y + 1), f"UP {self.info.uptime()}", font=F12, fill=B, anchor="ra")
-        self._draw_battery(d, W - 4 - int(d.textlength(f"UP {self.info.uptime()}", font=F12)) - 10, y + 1)
-    def _draw_menubar(self, img, d):
-        W = self.W
-        d.rectangle([0, 0, W - 1, BAR - 1], fill=Wt)
-        d.line([0, BAR - 1, W, BAR - 1], fill=B)
+            x += gfx.segments(d, x, y + 4, 8, max(1, round(frac * 8)), w=3, h=8, invert=True) + 6
+        d.text((W - 4, y + 2), f"UP {self.info.uptime()}", font=F12, fill=Wt, anchor="ra")
+        self._draw_battery(d, W - 4 - int(d.textlength(f"UP {self.info.uptime()}", font=F12)) - 10, y + 2, ink=Wt)
+
+    def _black_bar(self, img, d, W):
+        """The black top bar with Ghostie's head on the left."""
+        d.rectangle([0, 0, W - 1, BAR - 2], fill=B)
+        d.line([0, BAR - 1, W, BAR - 1], fill=Wt)
         d.line([0, BAR, W, BAR], fill=B)
+        sprite(img, MINI_GHOST, 3, 1, scale=1, invert=True)
+
+    def _draw_menubar(self, img, d):
+        """The Ghostie OS status bar: black, segmented, white text."""
+        W = self.W
+        self._black_bar(img, d, W)
         if self.menu:
-            d.rectangle([0, 0, 17, BAR - 2], fill=B)
-            sprite(img, MINI_GHOST, 3, 1, scale=1, invert=True)
-        else:
+            d.rectangle([0, 0, 17, BAR - 2], fill=Wt)
             sprite(img, MINI_GHOST, 3, 1, scale=1)
         if self.menu:
             title = "Menu   esc: close"
@@ -976,35 +1009,89 @@ class Shell:
             title = f"{app.title} · {app.name()}" if app.kind == "reader" else app.title.capitalize()
         else:
             title = "Home"
-        d.text((24, 2), title[:30], font=F12B, fill=B)
-        d.text((W - 4, 2), time.strftime("%H:%M"), font=F12B, fill=B, anchor="ra")
-        temp = self.info.temp
-        d.text((W - 44, 2), f"{temp:.0f}°" if temp is not None else "", font=F12, fill=B, anchor="ra")
-        for i, hgt in enumerate((3, 6, 9, 12)):
-            rx = W - 86 + i * 4
+        x = W - 2
+        # right to left: menu, time, network, temperature, battery, Ghostie's hearts
+        x -= 13
+        sprite(img, MENU_S, x + 2, 3, scale=1, invert=True)
+        self.hits["menu_btn"] = (x - 1, 0, W, BAR)
+        x = self._bar_sep(d, x - 3)
+        x -= int(d.textlength("00:00", font=F12B))
+        d.text((x, 1), time.strftime("%H:%M"), font=F12B, fill=Wt)
+        x = self._bar_sep(d, x - 4)
+        x -= 9
+        if self.info.ip:
+            sprite(img, WIFI_S, x, 4, scale=1, invert=True)
+        else:
+            d.text((x + 4, 1), "?", font=F12B, fill=Wt, anchor="ma")
+        x -= 13
+        for i, hgt in enumerate((3, 5, 7, 9)):
+            rx = x + i * 3
             if self.info.ip:
-                d.rectangle([rx, 13 - hgt, rx + 2, 13], fill=B)
+                d.rectangle([rx, 11 - hgt, rx + 1, 11], fill=Wt)
             else:
-                d.rectangle([rx, 13 - hgt, rx + 2, 13], outline=B)
-        self._draw_battery(d, W - 92, 2)
+                d.point((rx, 11), fill=Wt)
+        x = self._bar_sep(d, x - 4)
+        if W >= 340 and self.info.temp is not None:
+            t = f"{self.info.temp:.0f}°"
+            x -= int(d.textlength(t, font=F12))
+            d.text((x, 1), t, font=F12, fill=Wt)
+            x = self._bar_sep(d, x - 4)
+        if self.battery.reading is not None:
+            x = self._draw_battery(d, x, 1, ink=Wt)
+            x = self._bar_sep(d, x - 4)
+        if W >= 360:
+            hearts = max(0, min(5, round(self.pet.state.joy / 20)))
+            x -= 5 * 8 + 2
+            for i in range(5):
+                sprite(img, HEART_S if i < hearts else HEART_S_EMPTY, x + i * 8, 4, scale=1, invert=True)
+            self.hits["hearts"] = (x, 0, x + 42, BAR)
+            x = self._bar_sep(d, x - 4)
+        room = x - 28
+        while title and d.textlength(title, font=F12B) > room:
+            title = title[:-1]
+        d.text((24, 1), title, font=F12B, fill=Wt)
+
+    def _draw_alert(self, img, d, kind, title, lines, button):
+        """An alert panel in the middle of the screen. Returns its button's box."""
+        wdt = min(self.W - 20, 250)
+        hgt = 34 + 13 * len(lines) + (18 if button else 0)
+        x0, y0 = (self.W - wdt) // 2, max(BAR + 4, (self.H - hgt) // 2 - 6)
+        box = (x0, y0, x0 + wdt, y0 + hgt)
+        gfx.alert(img, d, box, kind, title, lines, button)
+        if not button:
+            return box
+        bw = int(d.textlength(button, font=F12B)) + 20
+        return (box[2] - 9 - bw, box[3] - 22, box[2] - 9, box[3] - 8)
+
+    def _bar_sep(self, d, x):
+        """A divider in the top bar; returns where the next segment ends."""
+        d.line([x, 2, x, BAR - 4], fill=Wt)
+        return x - 4
 
     def _draw_hud(self, img, d):
+        """The footer: a prompt, the slashes, CPU, memory, uptime and the exorcism meter."""
         W, y = self.W, self.H - STRIP
-        d.rectangle([0, y, W - 1, self.H - 1], fill=Wt)
-        d.line([0, y, W, y], fill=B)
-        used, total = self.info.mem
-        x = 4
-        for name, frac in (("CPU", self.info.cpu), ("MEM", used / total)):
-            d.text((x, y + 1), name, font=F12B, fill=B)
-            x += 22
-            x += gfx.segments(d, x, y + 3, 8, max(1, round(frac * 8)), w=3, h=8) + 6
+        d.rectangle([0, y, W - 1, self.H - 1], fill=B)
+        d.line([0, y + 1, W, y + 1], fill=Wt)
+        state = ("LOW BATT" if self.battery.warned else "ASLEEP" if self.sleepy and self.view == "home"
+                 else "READY")
+        d.text((3, y + 2), f"> {state}_", font=F12B, fill=Wt)
+        x = 3 + int(d.textlength(f"> {state}_", font=F12B)) + 6
         if W >= 360:
-            d.text((x, y + 1), f"UP {self.info.uptime()}", font=F12, fill=B)
+            x += gfx.slashes(d, x, y + 3, STRIP - 4, n=3, w=3, gap=2, slant=5, ink=Wt) + 4
+        used, total = self.info.mem
+        for name, frac in (("CPU", self.info.cpu), ("MEM", used / total)):
+            d.text((x, y + 2), name, font=F12, fill=Wt)
+            x += 21
+            x += gfx.segments(d, x, y + 4, 6, max(1, round(frac * 6)), w=3, h=8, invert=True) + 4
         m = self.mirror
         frac = (m.partials / self.cfg.full_every) if m else 0
         gx = W - 4 - 10 * 5
-        gfx.segments(d, gx, y + 3, 10, round(min(1, frac) * 10), w=4, h=8)
-        d.text((gx - 4, y + 1), "EXO", font=F12B, fill=B, anchor="ra")
+        gfx.segments(d, gx, y + 4, 10, round(min(1, frac) * 10), w=4, h=8, invert=True)
+        d.text((gx - 4, y + 2), "EXO", font=F12B, fill=Wt, anchor="ra")
+        up = f"UP {self.info.uptime()}"
+        if W >= 380 and x + d.textlength(up, font=F12) < gx - 30:
+            d.text((x + 2, y + 2), up, font=F12, fill=Wt)
 
     def _ghost_mood(self):
         """Ghostie's face: the pet's mood, unless something is happening right now."""
@@ -1038,11 +1125,12 @@ class Shell:
         for i, (kind, name) in enumerate(HOME_ICONS):
             col, row = i % 2, i // 2
             x, y = 14 + col * 62, 24 + row * pitch
-            rows = ICONS[kind]
-            d.rectangle([x - 3, y - 3, x + 34, y + 2 * len(rows) + 2], fill=Wt)
-            sprite(img, rows, x + (32 - 2 * len(rows[0])) // 2, y, scale=2)
+            rows = gfx.OS_ICONS[HOME_ART[kind]] if kind in HOME_ART else ICONS[kind]
+            ih = 34                                   # icons stand on a common line
+            d.rectangle([x - 3, y - 3, x + 35, y + ih + 2], fill=Wt)
+            sprite(img, rows, x + (32 - 2 * len(rows[0])) // 2, y + ih - 2 * len(rows), scale=2)
             sel = i == self.home_sel and not self.menu
-            box = gfx.tag(d, (x + 16, y + 2 * len(rows) + 7), name, F12B if sel else F12, inverse=sel)
+            box = gfx.tag(d, (x + 16, y + ih + 5), name, F12B if sel else F12, inverse=sel)
             if sel:
                 sprite(img, CURSOR, box[0] - 7, box[1] + 3, scale=1)
             icons.append(((x - 12, y - 4, x + 46, box[3] + 2), i))
@@ -1075,11 +1163,7 @@ class Shell:
             title = app.name() if app.kind == "reader" else app.title
             content = gfx.window(img, d, box, title, active=focused)
             app.draw(img, d, content, focused and not self.menu)
-            cx, cy = box[2] - 17, box[1] + 7
-            d.rectangle([cx - 2, cy - 2, cx + 10, cy + 10], fill=Wt)
-            sprite(img, CLOSE_BOX, cx, cy, scale=1)
-            panes.append({"box": box, "content": content, "app": app, "slot": n,
-                          "close": (cx - 3, cy - 3, cx + 11, cy + 11)})
+            panes.append({"box": box, "content": content, "app": app, "slot": n, **gfx.window_buttons(box)})
         self.hits["panes"] = panes
         tabs = []
         tgt = self._focused_app()
@@ -1104,7 +1188,7 @@ class Shell:
                 sprite(img, CURSOR, x + 2, y + 4, scale=1, invert=True)
                 d.text((x + 9, y + 2), text, font=F12B, fill=Wt)
             else:
-                d.rectangle([x, y + 2, x + wdt, self.BOTTOM - 2], outline=B)
+                gfx.bevel(d, (x, y + 2, x + wdt, self.BOTTOM - 2))
                 d.text((x + 9, y + 2), text, font=F12, fill=B)
             x += wdt + 4
         d.text((self.W - 4, y + 2), hint, font=F12, fill=B, anchor="ra")
@@ -1157,6 +1241,7 @@ class Shell:
             else:
                 d.rectangle([x, cy + 26, x + 6, cy + 36], outline=Wt)
         d.text((cx, cy + 50), "full refresh: ghosts out", font=F12, fill=Wt, anchor="ma")
+        gfx.hazard(img, (cx - 106, cy + 67, cx + 107, cy + 75), ink=Wt)       # caution tape
 
 
 def rest_card(size, second=False, battery=False, sprites=None):
@@ -1168,6 +1253,8 @@ def rest_card(size, second=False, battery=False, sprites=None):
         bw, bh = min(W - 24, 300), (96 if H < 200 else 128)
         x0, y0 = (W - bw) // 2, (H - bh) // 2 - 4
         gfx.rpg_box(d, (x0, y0, x0 + bw, y0 + bh))
+        for yy in (y0 + 6, y0 + bh - 12):                                    # caution tape
+            gfx.hazard(img, (x0 + 6, yy, x0 + bw - 5, yy + 6))
         gfx.tag(d, (x0 + 10, y0 - 6), " GHOSTPIOS ", F12B, anchor="la", inverse=True)
         cx = x0 + bw // 2
         _, th = gfx.big_text(img, (cx, y0 + (bh - 70) // 2), "LIGHTS OUT", scale=2)

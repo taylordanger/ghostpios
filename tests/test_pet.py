@@ -190,5 +190,33 @@ frame = s.ghost_frame
 press("enter")
 check("playing moves the animation on", s.ghost_frame > frame)
 
+# The Ghostie OS look: alerts, the top bar's buttons, a window's [_].
+s.run_action("about")
+s.render()
+check("About comes up as an info alert", s.notice and s.notice[0] == "info" and "notice" in s.hits)
+press("down")
+check("...and any key puts it away", s.notice is None)
+s.go_home()
+s.render()
+mb = s.hits["menu_btn"]
+s._click(mb[0] + 4, 5, "left")
+check("the top bar's menu button opens the ghost menu", s.menu)
+s.menu = False
+s.render()
+hx = s.hits["hearts"]
+s._click(hx[0] + 4, 5, "left")
+check("clicking Ghostie's hearts opens the Ghostie app", s.apps and s.apps[s.active].kind == "ghostie")
+s.render()
+mini = s.hits["panes"][0]["min"]
+s._click(mini[0] + 3, mini[1] + 3, "left")
+check("[_] tucks the window away and goes home", s.view == "home" and s.apps)
+s._power = lambda what: None
+s.run_action("poweroff")
+s.render()
+yes = s.hits["confirm"]
+check("Shut down asks in a warning alert with a YES button", s.confirm and yes[2] - yes[0] < 60)
+s._click(5, 150, "left")
+check("...a click elsewhere says no", s.confirm is None)
+
 print("\nALL PASSED" if ok else "\nFAILURES")
 sys.exit(0 if ok else 1)

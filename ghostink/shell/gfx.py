@@ -329,17 +329,6 @@ def rpg_box(d, box, shadow=True):
     return x0 + 8, y0 + 8, x1 - 8, y1 - 8
 
 
-def window(img, d, box, title, active=True):
-    """An app frame. Returns the content box."""
-    x0, y0, x1, y1 = box
-    rpg_box(d, box, shadow=active)
-    if active:
-        static(img, (x0 + 5, y0 + 5, x1 - 4, y0 + 18), seed=x0 * 7 + y0 + len(title))
-    d.line([x0 + 4, y0 + 19, x1 - 4, y0 + 19], fill=B)
-    tag(d, ((x0 + x1) // 2, y0 + 6), f" {title} ", F12B, inverse=active)
-    return (x0 + 8, y0 + 23, x1 - 8, y1 - 7)
-
-
 def dialogue(img, d, box, name, lines):
     x0, y0, x1, y1 = box
     rpg_box(d, box)
@@ -384,3 +373,601 @@ def wrap(text, width_px, f=F12):
                 line = word
         out.append(line)
     return out
+# Ghostie OS icons: cut from the Ghostie OS sprite sheet and reduced to 1-bit.
+OS_ICONS = {
+    "folder": [
+        "XXXXXX          ",
+        "XooooXX         ",
+        "XoooooXXXXXXX   ",
+        "XooooooooooooX  ",
+        "XooooooooooooXX ",
+        "XoooXXXXXXXXXXXX",
+        "XooXoooooooooooX",
+        "XooXoooooooooooX",
+        "XooXoooooooooooX",
+        "XoXooooooooooooX",
+        "XoXoooooooooooXX",
+        "XXoooooooooooXX ",
+        "XXXXXXXXXXXXXXX ",
+        " XXXXXXXXXXXXX  ",
+    ],
+    "doc": [
+        "XXXXXXX     ",
+        "XXooooXXX   ",
+        "XXooooXXX   ",
+        "XXooooXooXX ",
+        "XXooooXoooXX",
+        "XXooooXXXXXX",
+        "XXoooooooooX",
+        "XXoXXXXXXooX",
+        "XXoooooooooX",
+        "XXoXXXoXXooX",
+        "XXoooooooooX",
+        "XXoooXoooooX",
+        "XXoXXXXooooX",
+        "XXoooooooooX",
+        "XXoXXXXXXXXX",
+        " XXXXXXXXXXX",
+    ],
+    "file": [
+        "XXXXXXX     ",
+        "XoooooXX    ",
+        "XoooooXXX   ",
+        "XoooooXoXX  ",
+        "XoooooXooXX ",
+        "XoooooXXXXXX",
+        "XoooooooooXX",
+        "XooXXXXXXoXX",
+        "XooXoooooooX",
+        "XooooooooooX",
+        "XooXXXXXXooX",
+        "XooooooooooX",
+        "XooXXXXXXooX",
+        "XooooooooooX",
+        "XoooooooooXX",
+        "XXXXXXXXXXXX",
+    ],
+    "terminal": [
+        " XXXXXXXXXXXXXX ",
+        "XoooooooooooooXX",
+        "XoooooooooooooXX",
+        "XooXooooooooooXX",
+        "XoooXoooooooooXX",
+        "XooooXooooooooXX",
+        "XoooooXoooooooXX",
+        "XooooXXoooooooXX",
+        "XoooXXooooooooXX",
+        "XooXXoooXXXXooXX",
+        "XoooooooooooooXX",
+        "XoooooooooooooXX",
+        "XXXXXXXXXXXXXXXX",
+        " XXXXXXXXXXXXXX ",
+    ],
+    "gear": [
+        "      XXXX       ",
+        "   X XXooXX X    ",
+        "  XXXXXooXXXXX   ",
+        " XXoXXoooooXoXX  ",
+        "  XooooooooooXX  ",
+        "  XXoooXXXoooXX  ",
+        "XXXoooXXoXXooXXX ",
+        "XXoooXXoooXooooXX",
+        "XooooXXoooXooooXX",
+        "XXXoooXooXXooXXX ",
+        "  XXoooXXXoooXX  ",
+        "  XXoooooooooXX  ",
+        "  XooooooooXooX  ",
+        "  XXXXXooXXXXXX  ",
+        "   X  XXoXX XX   ",
+        "      XXXX       ",
+    ],
+    "ghost": [
+        "    XXXXXX    ",
+        "   XooooooX   ",
+        "  XooooooooX  ",
+        " XooooooooooX ",
+        " XooooooooooX ",
+        " XooooooooooXX",
+        " XoooooooooooX",
+        "XoooXooooXoooX",
+        "XoooooXXoooooX",
+        "XoooooXXXooooX",
+        "XooooXXXXooooX",
+        "XooooXoooooooX",
+        "XooooooooooooX",
+        "XooooooooooooX",
+        "XooooXoooooooX",
+        "XXXXXXXXXXXXXX",
+        " XXXXXXXXXXXX ",
+    ],
+    "ghost2": [
+        "     XXXXXX     ",
+        "    XooooooXX   ",
+        "  XXooooooooXX  ",
+        "  XooooooooooX  ",
+        " XXoooooooooooX ",
+        " XooooooooooooX ",
+        " XoooXoooooXooX ",
+        " XoooXoooooXooX ",
+        " XooooooXoooooX ",
+        " XooooooooooooX ",
+        " XXoooooooooooX ",
+        " XXoooooooooooX ",
+        " XXoooooooooooX ",
+        " XooooooooooooXX",
+        "XooooooooooooooX",
+        "XoXoXXoooooXooXX",
+        " XXXXXXooXXXXXXX",
+        "  XX  XXXXX  XX ",
+    ],
+    "signal": [
+        "             XX",
+        "             XX",
+        "             XX",
+        "          XX XX",
+        "          XX XX",
+        "       XX XX XX",
+        "       XX XX XX",
+        "    X  XX XX XX",
+        "   XX  XX XX XX",
+        "   XX  XX XX XX",
+        "XX XX  XX XX XX",
+        "XX XX  XX XX XX",
+        "XX XX  XX XX XX",
+    ],
+    "wifi": [
+        "    XXXXXXXXX    ",
+        "  XXXXXXXXXXXX   ",
+        " XXXXX     XXXXX ",
+        "XXXX  XXXXX  XXXX",
+        " X  XXXXXXX X XXX",
+        "   XXXXXXXXXXX   ",
+        "   XX       XX   ",
+        "   X  XXXXX      ",
+        "     XXXXXXX     ",
+        "     X           ",
+        "       XXX       ",
+        "       XXX       ",
+        "       XX        ",
+    ],
+    "heart": [
+        "  XXXXX  XXXXX  ",
+        " XX:::X XX:::XX ",
+        " X:::::XX::o::XX",
+        "XX:o:::::::::::X",
+        "XX:::::::::::::X",
+        "XX::::::::::::XX",
+        "XX::::::::::::XX",
+        " XX::::::::::XXX",
+        "  XX::::::::XXX ",
+        "   XX::::::XXX  ",
+        "    XX::::XXX   ",
+        "     XX::XXX    ",
+        "      X:XXX     ",
+        "       XXX      ",
+        "       XX       ",
+    ],
+    "burger": [
+        "    XXXXXXXX    ",
+        "   XooooooooXX  ",
+        "  XooooooooooXX ",
+        " XoooooXXoooooX ",
+        " XooooooooooXoXX",
+        "XXooooooooooooXX",
+        " XXoXXXXXXXXXXX ",
+        "XXXXXXXXXXXXXXX ",
+        "XXXoXXoooXXXXXXX",
+        "XXXXXXXooXXXXXXX",
+        " XXXXXXXXXXXXXX ",
+        "XXXXooooooooooXX",
+        "XXooooooooooooX ",
+        " XXXXXXXXXXXXXX ",
+        "  XXXXXXXXXXXX  ",
+    ],
+    "moon": [
+        "     XXX       ",
+        "   XXXX        ",
+        "  XooXX        ",
+        " XooXX         ",
+        " XoooX         ",
+        "XoooXX         ",
+        "XooooX         ",
+        "XooooX         ",
+        "XoooooX        ",
+        "XoooooXX      X",
+        "XoooooooX   XXX",
+        "XXoooooooXXXooX",
+        " XXooooooooooX ",
+        "  XXooooooooX  ",
+        "   XXXooooXX   ",
+        "     XXXXXX    ",
+    ],
+    "broom": [
+        "              XX ",
+        "             XXXX",
+        "            XXXX ",
+        "           XXXX  ",
+        "       XXXXXXX   ",
+        "     XXXoXXXX    ",
+        " XXXXoooXXXXX    ",
+        "XXXooooooXXXXX   ",
+        "XXXXooooooXXXX   ",
+        "XXXXoooooooXX    ",
+        "XXXXXooooooXX    ",
+        " XXXXXoooooXX    ",
+        "  XXXXXXoooX     ",
+        "   XXXXXXoXX     ",
+        "    XXXXXXX      ",
+        "     XXXXX       ",
+    ],
+    "candle": [
+        "    X    ",
+        "    XX   ",
+        "   XoX   ",
+        "   XooX  ",
+        "  XoooX  ",
+        "   XoXX  ",
+        "  XXXXX  ",
+        " XoooooX ",
+        "XXooooooX",
+        "XoooooooX",
+        "XoooXoooX",
+        "XoooXXooX",
+        "XoooooooX",
+        "XooooXooX",
+        "XooooXooX",
+        "XoooooooX",
+        "XXooooooX",
+        " XXXXXXXX",
+    ],
+    "bolt": [
+        "    XXXXX ",
+        "   XooooX ",
+        "   XoooX  ",
+        "  XooooX  ",
+        "  XoooX   ",
+        " XooooX   ",
+        " XooooXXXX",
+        "XXoooooooX",
+        "XXXoooooX ",
+        "XXXXXooX  ",
+        "    XoXX  ",
+        "   XXoX   ",
+        "   XXX    ",
+        "   XXX    ",
+        "  XXX     ",
+        "  XX      ",
+    ],
+    "warning": [
+        "       XXX       ",
+        "      XoooX      ",
+        "      XoooXX     ",
+        "     XoooooX     ",
+        "     XoXXXoXX    ",
+        "    XooXXXooX    ",
+        "   XXooXXXooXX   ",
+        "   XoooXXXoooX   ",
+        "  XooooXXXooooX  ",
+        "  XooooXXXooooX  ",
+        " XoooooooooooooX ",
+        "XXoooooXXXoooooX ",
+        "XooooooXXXooooooX",
+        "XoooooooXoooooooX",
+        "XXXXXXXXXXXXXXoXX",
+        " XXXXXXXXXXXXXXX ",
+    ],
+    "skull": [
+        "    XXXXXXX     ",
+        "   XoooooooXX   ",
+        "  XoooooooooXX  ",
+        " XoooooooooooXX ",
+        "XoooooooooooooXX",
+        "XoooooooooooooXX",
+        "XoooooooooooooXX",
+        "XooXXXooooXXooXX",
+        "XooXXXoooXXXXoXX",
+        "XooXXXooooXXoooX",
+        "XXoooooXooooooX ",
+        " XoooooXooooooX ",
+        " XXoooooooooXX  ",
+        "  XXoooooooXX   ",
+        "   XoooooooXX   ",
+        "   XoXXoXXoX    ",
+        "   XXXXoXXXX    ",
+        "    XXXXXXXX    ",
+    ],
+    "x": [
+        "      XXXXX     ",
+        "   XXXooooXXX   ",
+        "  XXooooooooXX  ",
+        " XXooooooooooXX ",
+        " XoooXooooXooXX ",
+        "XXXoXXXooXXXooXX",
+        "XXoooXXXXXXoooXX",
+        "XXooooXXXXooooXX",
+        "XXooooXXXXooooXX",
+        "XXoooXXXXXXoooXX",
+        "XXXoXXXooXXoooXX",
+        " XXooXoooooooXX ",
+        " XXXoooooooooXX ",
+        "  XXXXooooXXXX  ",
+        "   XXXXXXXXXX   ",
+        "     XXXXXX     ",
+    ],
+    "trash": [
+        "     XXXX     ",
+        "   XXooooX    ",
+        "XXXXXXXXXXXXXX",
+        "XXXXXXXXXXXXXX",
+        " XXooooooooXX ",
+        " XooooooooooX ",
+        " XooXoXXoXooX ",
+        " XooXoXXoXooX ",
+        " XooXoXXoXooX ",
+        " XooXoXXoXooX ",
+        " XooXoXXoXooX ",
+        " XooXoXXoXooX ",
+        " XooXoXXoXooX ",
+        " XooXoXXoXooX ",
+        " XoooooooooXX ",
+        " XXooooooooXX ",
+        "  XXXXXXXXXX  ",
+    ],
+    "search": [
+        "   XXXXXX      ",
+        " XXooooooX     ",
+        "XXooXXooooX    ",
+        "XooXXooooooX   ",
+        "XoXXoooooooX   ",
+        "XoXooooooooX   ",
+        "XoXooooooooX   ",
+        "XooooooooooX   ",
+        "XXooooooooXX   ",
+        " XXooooooXX    ",
+        "  XXooooXXXX   ",
+        "   XXXXXX XXX  ",
+        "           XXX ",
+        "            XXX",
+        "             XX",
+    ],
+    "database": [
+        "  XXXXXXXXX   ",
+        " XXoooooooXXX ",
+        "XoooooooooooXX",
+        "XoooooooooooXX",
+        "XXooooooooooXX",
+        "XXXXooooooXXXX",
+        "XooXXXXXXXXooX",
+        "XoooooooooooXX",
+        "XoooooooooooXX",
+        "XXoooooooooXXX",
+        "XoXXXXXXXXXooX",
+        "XooooXXXXooooX",
+        "XoooooooooooXX",
+        "XXooooooooooX ",
+        " XXXooooooXXX ",
+        "  XXXXXXXXX   ",
+    ],
+    "code": [
+        "          XX      ",
+        "     X   XX X     ",
+        "    XX   XX XX    ",
+        "   XX    X    X   ",
+        "  X      X     X  ",
+        " X      XX      X ",
+        "XX      X       XX",
+        " XX     X      XX ",
+        "  XX    X     XX  ",
+        "   XX  XX    XX   ",
+        "    XX X    XX    ",
+        "       X    X     ",
+        "      XX          ",
+    ],
+    "key": [
+        "         XXXXX   ",
+        "        XXoooXX  ",
+        "       XXoooooXX ",
+        "      XXooXXoooXX",
+        "      XooooooXooX",
+        "      XoooooXXooX",
+        "      XoooooooooX",
+        "      XXoooooooXX",
+        "     XXoooooooXX ",
+        "     XooXXoooXX  ",
+        "   XXooXX XXXX   ",
+        "  XXooXX         ",
+        "  XooXX          ",
+        "XXooooXX         ",
+        "XooooooX         ",
+        "XXXXoXXX         ",
+        "   XXXX          ",
+        "    X            ",
+    ],
+    "lock": [
+        "     XXXXX      ",
+        "   XXXooooXX    ",
+        "  XXooXXXoooX   ",
+        " XXooXXXXXXXoX  ",
+        " XooXXoooXXXXXX ",
+        "XXooXoXXXooXoXXX",
+        "XoXXooXoXooXXoXX",
+        "XoXXooXXXoooXoXX",
+        "XoXXooXoXXooXoXX",
+        "XXXXooXooXooXoXX",
+        "XXXXXoXooXoXooXX",
+        "XXXXXXXXXXXXoXX ",
+        " XXXXooooXooXXX ",
+        "  XXXXoooXXXXX  ",
+        "   XXXXXXXXX    ",
+        "    XXXXXX      ",
+    ],
+    "download": [
+        "      XX      ",
+        "      XXX     ",
+        "      XXX     ",
+        "      XXX     ",
+        "      XXX     ",
+        "      XXX     ",
+        "     XXXX     ",
+        "   XXXXXXXXX  ",
+        "   XXXXXXXX   ",
+        "    XXXXXX    ",
+        "     XXXX     ",
+        "      XX      ",
+        "X            X",
+        "XXXXXXX     XX",
+        "XXXXXXXXXXXXXX",
+    ],
+    "mail": [
+        " XXXXXXXXXXXXXX ",
+        "XXooooooooooooXX",
+        "XXXooooooooooXoX",
+        "XoXXooooooooXXoX",
+        "XooXXooooooXXooX",
+        "XoooXoooooXXoooX",
+        "XooooXoooXXooooX",
+        "XoooXXXoXXXXoooX",
+        "XooXoooXXooXXooX",
+        "XoXXooooooooXXoX",
+        "XXoooooooooooXXX",
+        "XXXXXXXXXXXXXXXX",
+        " XXXXXXXXXXXXXX ",
+    ],
+    "cookie": [
+        "     XXXXXX        ",
+        "    XX::::XX       ",
+        "  XX:oooooo:XX     ",
+        " XXooooooo:ooXX    ",
+        "XXoooooooo:oo:X    ",
+        "XXooooooooooooXX   ",
+        "X:ooXXooo::ooo:XX  ",
+        "X:ooo:ooXXoooooXX  ",
+        "X:ooooooooo:ooo:XX ",
+        "XXoooooooo::ooooXX ",
+        "XX:oooooooXooooooXX",
+        " XXXooooooXooo::oXX",
+        "  X:::oooooooo:oo:X",
+        "   X::::oooooooooXX",
+        "    XX:::::oooo::XX",
+        "     XXXX:::::::XX ",
+        "       XXXXXXXXXX  ",
+        "          XXXXXX   ",
+    ],
+}
+
+# Small pieces for the bars, drawn at 1x in the Ghostie OS style.
+HEART_S = [" XX XX ", "XXXXXXX", "XXXXXXX", " XXXXX ", "  XXX  ", "   X   "]
+HEART_S_EMPTY = [" XX XX ", "X  X  X", "X     X", " X   X ", "  X X  ", "   X   "]
+WIFI_S = ["  XXXXX  ", " X     X ", "X  XXX  X", "  X   X  ", "         ", "    X    "]
+MENU_S = ["XXXXXXXXX", "         ", "         ", "XXXXXXXXX", "         ", "         ", "XXXXXXXXX"]
+MIN_GLYPH = ["XXXXX"]
+X_GLYPH = ["X   X", " X X ", "  X  ", " X X ", "X   X"]
+LOCK_S = [" XXX ", "X   X", "X   X", "XXXXX", "XX XX", "XXXXX"]
+
+
+def hazard(img, box, ink=B, period=6, corner=None):
+    """Caution tape: diagonal stripes. corner="br"/"tl"/... keeps one triangle."""
+    x0, y0, x1, y1 = box
+    px = img.load()
+    w = x1 - x0
+    for y in range(max(0, y0), min(img.size[1], y1)):
+        for x in range(max(0, x0), min(img.size[0], x1)):
+            dx, dy = x - x0, y - y0
+            if corner == "br" and dx + dy < w - 1:
+                continue
+            if corner == "tl" and dx + dy > w - 1:
+                continue
+            if corner == "tr" and dx < dy:
+                continue
+            if corner == "bl" and dx > dy:
+                continue
+            if (x + y) % period < period // 2:
+                px[x, y] = ink
+
+
+def slashes(d, x, y, h, n=3, w=4, gap=3, slant=None, ink=B):
+    """The footer's diagonal slashes: n parallelograms leaning right."""
+    slant = h if slant is None else slant
+    for i in range(n):
+        bx = x + i * (w + gap)
+        d.polygon([(bx + slant, y), (bx + slant + w, y), (bx + w, y + h - 1), (bx, y + h - 1)], fill=ink)
+    return n * (w + gap) + slant
+
+
+def bevel(d, box, pressed=False):
+    """A chunky button: white face, black edge, hard shadow bottom-right."""
+    x0, y0, x1, y1 = box
+    d.rectangle([x0, y0, x1, y1], fill=Wt, outline=B)
+    if not pressed:
+        d.line([x0 + 1, y1 - 1, x1 - 1, y1 - 1], fill=B)
+        d.line([x1 - 1, y0 + 1, x1 - 1, y1 - 1], fill=B)
+
+
+def window_buttons(box):
+    """Where a window's [_] and [x] sit: {'min': box, 'close': box}."""
+    x0, y0, x1, y1 = box
+    close = (x1 - 18, y0 + 5, x1 - 6, y0 + 17)
+    mini = (close[0] - 14, y0 + 5, close[0] - 2, y0 + 17)
+    return {"min": mini, "close": close}
+
+
+def window(img, d, box, title, active=True):
+    """An app frame in the Ghostie OS style: double border, black title bar with
+    [_] and [x], caution tape on the active one. Returns the content box."""
+    x0, y0, x1, y1 = box
+    rpg_box(d, box, shadow=active)
+    btn = window_buttons(box)
+    bar = (x0 + 5, y0 + 5, x1 - 5, y0 + 18)
+    if active:
+        d.rectangle(bar, fill=B)
+        tw = int(d.textlength(title, font=F12B))
+        d.text((x0 + 10, y0 + 5), title, font=F12B, fill=Wt)
+        tape = (max(x0 + 18 + tw, btn["min"][0] - 40), y0 + 8, btn["min"][0] - 6, y0 + 16)
+        if tape[2] - tape[0] >= 12:
+            d.rectangle(tape, fill=Wt)
+            hazard(img, (tape[0] + 1, tape[1] + 1, tape[2], tape[3]))
+    else:
+        checker(img, (bar[0], bar[1], bar[2] + 1, bar[3] + 1))
+        l, t, r, b = d.textbbox((x0 + 10, y0 + 5), title, font=F12)
+        d.rectangle([l - 3, y0 + 5, r + 3, y0 + 18], fill=Wt)
+        d.text((x0 + 10, y0 + 5), title, font=F12, fill=B)
+    d.line([x0 + 4, y0 + 19, x1 - 4, y0 + 19], fill=B)
+    for name, glyph in (("min", MIN_GLYPH), ("close", X_GLYPH)):
+        bx0, by0, bx1, by1 = btn[name]
+        bevel(d, (bx0, by0, bx1, by1))
+        gy = by1 - 5 if name == "min" else by0 + 3
+        sprite(img, glyph, bx0 + 3, gy, scale=1)
+    return (x0 + 8, y0 + 23, x1 - 8, y1 - 7)
+
+
+ALERT_ICON = {"warning": "warning", "failure": "skull", "info": None, "error": "x"}
+
+
+def alert(img, d, box, kind, title, lines, button="OK"):
+    """A Ghostie OS alert panel: icon, title, message and a button."""
+    x0, y0, x1, y1 = box
+    d.rectangle([x0 + 3, y0 + 3, x1 + 3, y1 + 3], fill=B)          # hard shadow
+    d.rectangle([x0, y0, x1, y1], fill=B)
+    d.rectangle([x0 + 2, y0 + 2, x1 - 2, y1 - 2], outline=Wt)
+    if kind == "failure":
+        hazard(img, (x0 + 4, y0 + 4, x1 - 3, y0 + 8), ink=Wt)
+        hazard(img, (x0 + 4, y1 - 7, x1 - 3, y1 - 3), ink=Wt)
+    name = ALERT_ICON.get(kind)
+    ix, iy = x0 + 9, y0 + 11
+    if name:
+        sprite(img, OS_ICONS[name], ix, iy, scale=1, invert=True)
+    else:                                                         # info: an i in a ring
+        d.ellipse([ix, iy, ix + 15, iy + 15], outline=Wt)
+        d.rectangle([ix + 7, iy + 3, ix + 8, iy + 4], fill=Wt)
+        d.rectangle([ix + 7, iy + 6, ix + 8, iy + 12], fill=Wt)
+    tx = ix + 24
+    d.text((tx, y0 + 9), title.upper(), font=F12B, fill=Wt)
+    y = y0 + 24
+    for t in lines:
+        d.text((tx, y), t, font=F12, fill=Wt)
+        y += 13
+    if button:
+        bw = int(d.textlength(button, font=F12B)) + 20
+        bx1, by1 = x1 - 9, y1 - 8
+        bevel(d, (bx1 - bw, by1 - 14, bx1, by1))
+        d.text((bx1 - bw // 2 - 1, by1 - 13), button, font=F12B, fill=B, anchor="ma")
