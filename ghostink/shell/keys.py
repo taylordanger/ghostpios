@@ -69,6 +69,13 @@ class MouseEvent:
 
 
 @dataclass
+class DeviceEvent:
+    kind: str                 # added | removed
+    what: str                 # keyboard | mouse | touch | keyboard + mouse ...
+    name: str
+
+
+@dataclass
 class KeyEvent:
     code: int
     name: str          # "a", "enter", "f1", ... (the unshifted key)
@@ -111,6 +118,7 @@ class Keyboard:
         self.devices = {}
         self.abs_range = {}
         self.motion = {}
+        self.kinds = {}
         self.stop = threading.Event()
 
     # -- decoding -------------------------------------------------------
@@ -203,7 +211,9 @@ class Keyboard:
                 self.devices[path] = dev
                 what = " + ".join(w for w, on in (("keyboard", is_kbd), ("mouse", is_mouse),
                                                   ("touch", is_abs and not is_mouse)) if on)
+                self.kinds[path] = (what, dev.name)
                 log.info("%s connected: %s", what, dev.name)
+                self.events.put(DeviceEvent("added", what, dev.name))
             except OSError:
                 continue
 
@@ -272,6 +282,8 @@ class Keyboard:
                 except OSError:
                     log.info("disconnected: %s", dev.name)
                     self.devices.pop(path, None)
+                    what, name = self.kinds.pop(path, ("device", dev.name))
+                    self.events.put(DeviceEvent("removed", what, name))
                     self.held.clear()
 
 

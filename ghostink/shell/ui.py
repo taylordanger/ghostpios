@@ -31,7 +31,7 @@ from PIL import Image, ImageDraw
 from . import gfx
 from .apps import APP_TYPES, NotesApp, ReaderApp, TerminalApp
 from .gfx import B, CLOSE_BOX, CURSOR, F12, F12B, F14B, ICONS, MINI_GHOST, POINTER, Wt, ghost_pose, sprite
-from .keys import Keyboard, MouseEvent
+from .keys import DeviceEvent, Keyboard, MouseEvent
 from .sysinfo import SysInfo
 
 log = logging.getLogger("ghostink.shell")
@@ -85,6 +85,7 @@ class Shell:
         self.mouse_speed = float(getattr(cfg, "mouse_speed", 0.6) or 0.6)
         self.drag = None               # (app, content box) that got the button press
         self.hits = {}                 # clickable areas from the last render
+        self.inputs = {}               # name -> what, for About
 
     # -- lifecycle ------------------------------------------------------------
     def start(self, keyboard=True):
@@ -113,6 +114,16 @@ class Shell:
             except queue.Empty:
                 ev = None
             while ev is not None:
+                if isinstance(ev, DeviceEvent):
+                    try:
+                        self.on_device(ev)
+                    except Exception:  # noqa: BLE001
+                        log.exception("device event")
+                    try:
+                        ev = self.keyboard.events.get_nowait()
+                    except queue.Empty:
+                        ev = None
+                    continue
                 if self.frozen and not (isinstance(ev, MouseEvent) and ev.kind == "up"):
                     # first key, click or nudge wakes everything up
                     self.frozen, self.toast = False, None
@@ -182,6 +193,23 @@ class Shell:
             os.kill(os.getpid(), signal.SIGTERM)  # systemd starts the new version
 
     # -- actions ----------------------------------------------------------------
+    def on_device(self, ev):
+        pointer = "mouse" in ev.what or "touch" in ev.what
+        if ev.kind == "added":
+            self.inputs[ev.name] = ev.what
+            if pointer:
+                self.pointer_on = True
+                self.px, self.py = self.W / 2, self.H / 2
+                self.say(["Mouse found:", ev.name[:22], "Hello, little cursor."], 10)
+            elif "keyboard" in ev.what and len(self.inputs) > 1 and not self.toast:
+                self.say(["Keyboard found:", ev.name[:22]], 6)
+        else:
+            self.inputs.pop(ev.name, None)
+            if pointer:
+                self.pointer_on = False
+                self.say(["Mouse unplugged.", ev.name[:22]], 6)
+        self.dirty()
+
     def say(self, lines, seconds=20):
         self.toast, self.toast_until = lines[:3], time.monotonic() + seconds
         self.dirty()
@@ -293,7 +321,10 @@ class Shell:
         if action.startswith("open:"):
             self.open_app(action[5:])
         elif action == "about":
-            self.say([f"ghostpios {self.version}", self.panel_label[:22], f"ip {self.info.ip or 'offline'}"])
+            mice = [n for n, w in self.inputs.items() if "mouse" in w or "touch" in w]
+            self.say([f"ghostpios {self.version}  ip {self.info.ip or 'offline'}",
+                      ("mouse: " + mice[0])[:30] if mice else "mouse: none found",
+                      f"keyboards: {sum('keyboard' in w for w in self.inputs.values())}"], 15)
         elif action == "exorcise":
             self.exorcise()
         elif action == "sleep":
@@ -387,6 +418,10 @@ class Shell:
         targets = self._visible()
         if targets:
             target = targets[1] if (self.split and self.focus == 1 and len(targets) > 1) else targets[0]
+            if ev.name == "esc" and not ev.ctrl and not ev.alt and target.esc_closes:
+                self.toast = None
+                self._remove(target)               # back: close it, like a phone
+                return
             if target.key(ev):
                 self.dirty()
 
@@ -469,6 +504,9 @@ class Shell:
             return
         if x < 20 and y < BAR:
             self.menu, self.menu_sel = True, MENU_ROWS[0]
+            return
+        if y < BAR and x < self.W // 2:          # the title: back to home
+            self.go_home()
             return
         if self.view == "home" or not self.apps:
             for box, i in self.hits.get("icons", []):
@@ -569,7 +607,9 @@ class Shell:
             sprite(img, MINI_GHOST, 3, 1, scale=1, invert=True)
         else:
             sprite(img, MINI_GHOST, 3, 1, scale=1)
-        if self.view == "apps" and self.apps:
+        if self.menu:
+            title = "Menu   esc: close"
+        elif self.view == "apps" and self.apps:
             app = self.apps[self.active]
             title = f"{app.title} · {app.name()}" if app.kind == "reader" else app.title.capitalize()
         else:
@@ -664,6 +704,9 @@ class Shell:
                           "close": (cx - 3, cy - 3, cx + 11, cy + 11)})
         self.hits["panes"] = panes
         tabs = []
+        tgt = apps[self.focus] if self.split and self.focus < len(apps) else (apps[0] if apps else None)
+        hint = "esc: back" if (tgt is None or tgt.esc_closes) else "alt+W close  alt+0 home"
+        hint_w = int(d.textlength(hint, font=F12)) + 8
         y = self.BOTTOM - TABS
         d.rectangle([0, y, self.W - 1, self.BOTTOM - 1], fill=Wt)
         d.line([0, y, self.W, y], fill=B)
@@ -671,7 +714,7 @@ class Shell:
         for i, app in enumerate(self.apps):
             text = f"{i + 1} {app.title}"
             wdt = int(d.textlength(text, font=F12B)) + 14
-            if x + wdt > self.W - 60:
+            if x + wdt > self.W - hint_w:
                 break
             tabs.append(((x, y + 1, x + wdt, self.BOTTOM - 1), i))
             if i == self.active:
@@ -682,8 +725,11 @@ class Shell:
                 d.rectangle([x, y + 2, x + wdt, self.BOTTOM - 2], outline=B)
                 d.text((x + 9, y + 2), text, font=F12, fill=B)
             x += wdt + 4
-        d.text((self.W - 4, y + 2), "ALT+1-9", font=F12, fill=B, anchor="ra")
+        d.text((self.W - 4, y + 2), hint, font=F12, fill=B, anchor="ra")
         self.hits["tabs"] = tabs
+        if self.toast:                      # Ghostie talks over apps too, not just at home
+            bx1, by1 = self.W - 10, self.BOTTOM - TABS - 10
+            gfx.dialogue(img, d, (bx1 - 206, by1 - 56, bx1, by1), "GHOSTIE", self.toast)
 
     def _draw_menu(self, img, d):
         x0, y0, wdt = 2, BAR + 1, 196

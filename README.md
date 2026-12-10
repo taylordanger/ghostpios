@@ -44,6 +44,7 @@ Keys:
 | **Alt+1…9**, **Alt+Tab** | switch between open apps |
 | **Alt+0** or **Ctrl+Alt+H** | home |
 | **Alt+S** | split view (two apps side by side), **Alt+←/→** moves focus |
+| **Esc** | back: closes the shell's own apps (Apps, Files, Notes, Reader, Stats, Ghostie). In the terminal and in programs, Esc belongs to the program; use Alt+W there |
 | **Alt+W** | close the app |
 | **Ctrl+Alt+R** | exorcise: a full refresh that wipes the ghosting |
 | **Ctrl+Alt+S** | put the panel to sleep (any key wakes it) |
@@ -61,6 +62,8 @@ The apps:
   - *Raspberry Pi*: Settings, Wi-Fi & network (`nmtui`), **Update ghostpios** (pulls the latest from GitHub and restarts the shell), Update everything (`apt full-upgrade`).
   - *Programs*: every installed program with a menu entry. Text ones (htop...) open in a terminal window. **GUI ones open in a window too**: each gets its own invisible X screen the size of the window, dithered to 1-bit, with your keys and mouse passed in. Chromium at 400×300 in black and white is a sight, but it works.
   - *Add programs*: one-click `apt install` for Thonny, Chromium, Mousepad, a calculator, PCManFM and htop. Anything else: `sudo apt install` in the terminal, then it shows up here.
+
+Plug in a mouse or keyboard and Ghostie says so (F1 → About lists what's connected). The tab bar always shows how to get back out of the current window.
 
 The bottom bar shows CPU and memory, and the **EXO** gauge, which fills as partial refreshes pile up. When it's full, the next refresh is a full one.
 

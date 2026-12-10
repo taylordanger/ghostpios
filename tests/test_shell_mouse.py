@@ -234,6 +234,32 @@ click_at(*center(tabs[0][0]))
 check("clicking a tab switches to it", shell.active == 0)
 snap("06-tabs")
 
+# Plugging in a mouse: Ghostie says so, even over an app, and the pointer appears.
+from ghostink.shell.keys import DeviceEvent  # noqa: E402
+shell.pointer_on = False
+kb.events.put(DeviceEvent("added", "mouse", "Spooky Optical Mouse"))
+wait()
+check("a new mouse shows the pointer", shell.pointer_on)
+check("...and Ghostie announces it", shell.toast and "Spooky Optical Mouse" in shell.toast[1])
+snap("07-mouse-found")
+dialog_px = shell.img.getpixel((400 - 10 - 100, shell.BOTTOM - 16 - 10 - 30))
+check("messages show over apps, not just at home", dialog_px in (0, 1) and shell.toast is not None)
+
+# Esc backs out of the shell's own apps; terminals keep Esc for themselves.
+kb.press(30, (K.LEFTCTRL, K.LEFTALT))       # ctrl+alt+A
+wait()
+check("hint says esc: back", active().kind == "apps")
+n = len(shell.apps)
+kb.press(K.ESC)
+wait()
+check("Esc closes Apps", len(shell.apps) == n - 1 and all(a.kind != "apps" for a in shell.apps))
+kb.press(20, (K.LEFTCTRL, K.LEFTALT))       # ctrl+alt+T
+wait()
+n = len(shell.apps)
+kb.press(K.ESC)
+wait()
+check("Esc goes to the program in a terminal", len(shell.apps) == n and active().kind == "terminal")
+
 print("\nrefreshes:", mirror.stats)
 stop.set()
 for a in list(shell.apps):

@@ -44,6 +44,7 @@ def free_display(start=20):
 
 class XApp(App):
     kind = "x"
+    esc_closes = False
 
     def __init__(self, shell, command, title="program", ident=None, size=None):
         super().__init__(shell)

@@ -36,6 +36,7 @@ class App:
     title = "app"
     kind = "app"
     finished = False
+    esc_closes = True          # Esc = back. Terminals and GUI programs keep Esc for themselves.
 
     def __init__(self, shell):
         self.shell = shell
@@ -60,6 +61,11 @@ class App:
 
 
 # --- terminal -----------------------------------------------------------------
+# Programs that ignore the mono terminal type mark things with colour; any dark
+# background colour is drawn inverted so the highlight still shows.
+LIGHT_BG = {"default", "white", "brightwhite", "ffffff"}
+
+
 def _term_name():
     for base in ("/usr/share/terminfo", "/lib/terminfo", "/etc/terminfo"):
         if os.path.exists(os.path.join(base, "x", "xterm-mono")):
@@ -73,6 +79,7 @@ class TerminalApp(App):
     the window closes when it exits cleanly."""
     title = "terminal"
     kind = "terminal"
+    esc_closes = False
 
     def __init__(self, shell, cols=62, rows=17, command=None, title=None, kind=None):
         super().__init__(shell)
@@ -189,7 +196,7 @@ class TerminalApp(App):
                 run, attrs, start = "", None, 0
                 for x in range(self.cols + 1):
                     ch = line[x] if x < self.cols else None
-                    a = (ch.bold, ch.reverse) if ch is not None else None
+                    a = (ch.bold, ch.reverse != (ch.bg not in LIGHT_BG)) if ch is not None else None
                     if a != attrs or ch is None:
                         if run.strip() or (attrs and attrs[1]):
                             px = x0 + start * CELL_W
@@ -484,11 +491,13 @@ class ReaderApp(App):
     title = "reader"
     kind = "reader"
 
+    last_page = {}            # path -> page, so Esc and coming back doesn't lose your place
+
     def __init__(self, shell, path=None):
         super().__init__(shell)
         self.path = path or self._default()
         self.text = self._read(self.path)
-        self.page = 0
+        self.page = self.last_page.get(self.path, 0)
         self.pages = [[]]
         self.layout_for = None
 
@@ -517,6 +526,9 @@ class ReaderApp(App):
 
     def name(self):
         return os.path.basename(self.path) if self.path else "reader"
+
+    def close(self):
+        self.last_page[self.path] = self.page
 
     def key(self, ev):
         if ev.name in ("space", "pagedown", "right", "down", "enter"):
