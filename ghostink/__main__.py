@@ -219,7 +219,7 @@ class ShellBackend:
 
     def exit_card(self, size):
         from .shell.ui import rest_card
-        return rest_card(size)
+        return rest_card(size, battery=self.shell.exit_reason == "battery")
 
 
 def cmd_run(args, mode=None):

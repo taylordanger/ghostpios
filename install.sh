@@ -49,6 +49,8 @@ apt-get install -y --no-install-recommends \
   python3-pyte fonts-terminus-otb fonts-dejavu-core ncurses-term \
   xvfb xterm python3-xlib
 apt-get install -y --no-install-recommends python3-lgpio || echo "   (python3-lgpio not available, gpiozero will use its fallback)"
+apt-get install -y --no-install-recommends python3-smbus2 || apt-get install -y --no-install-recommends python3-smbus \
+  || echo "   (no smbus module: battery boards on I2C won't be read)"
 if [[ $MODE == desktop ]]; then
   apt-get install -y --no-install-recommends wayvnc wlr-randr
 fi
@@ -74,7 +76,7 @@ install -d /etc/ghostink
 echo "$TARGET_USER" > /etc/ghostink/user
 
 echo "==> Giving $TARGET_USER access to SPI, GPIO and keyboards"
-for g in spi gpio input video render; do
+for g in spi gpio i2c input video render; do
   if getent group "$g" >/dev/null; then usermod -aG "$g" "$TARGET_USER"; fi
 done
 

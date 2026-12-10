@@ -67,6 +67,23 @@ def ghost_pose(mood):
         for r in (5, 7):
             for c in (4, 5, 10, 11):
                 g[r][c] = "o"
+    elif mood == "sad":
+        for c in (4, 5, 10, 11):
+            g[5][c] = "o"                      # eyelids down
+        for r, c, v in ((9, 6, "o"), (9, 9, "o"), (9, 7, "X"), (9, 8, "X"),   # frown
+                        (10, 6, "X"), (10, 9, "X"), (10, 7, "o"), (10, 8, "o")):
+            g[r][c] = v
+    elif mood == "hungry":
+        for r in (9, 10, 11):                  # mouth wide open
+            for c in (6, 7, 8, 9):
+                g[r][c] = "X"
+        g[12][8] = "X"                         # a drip
+    elif mood == "eating":
+        for c in (4, 5, 10, 11):
+            g[6][c] = "o"
+            g[7][c] = "o"                      # eyes shut, happily
+        for r, c, v in ((9, 6, "o"), (9, 9, "o"), (10, 6, "X"), (10, 7, "X"), (10, 8, "X"), (10, 9, "X")):
+            g[r][c] = v
     return ["".join(r) for r in g]
 
 

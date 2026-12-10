@@ -108,8 +108,8 @@ for p in (a, b):
     p.show_full(image_to_buffer(Image.new("L", size, 255), p, 0))
 
 check("panel 1 holds the HAT pins", {17, 25, 18, 24} <= set(IN_USE))
-check("panel 2 holds its own pins", {27, 22, 6, 23} <= set(IN_USE))
-check("nothing else is held", set(IN_USE) == {17, 25, 18, 24, 27, 22, 6, 23})
+check("panel 2 holds its own pins", {27, 22, 26, 23} <= set(IN_USE))
+check("nothing else is held", set(IN_USE) == {17, 25, 18, 24, 27, 22, 26, 23})
 check("gpiozero is left as it was", gz.LED.__name__ == "LED" and gz.Button.__name__ == "Button")
 opens = {(bus, dev) for kind, bus, dev in [x for x in SPI_LOG if x[0] == "open"]}
 check("panel 1 on CE0, panel 2 on CE1", opens == {(0, 0), (0, 1)})

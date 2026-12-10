@@ -37,7 +37,7 @@ if ! pick_user; then
 fi
 
 # SPI + GPIO for the panel, input for keyboards.
-for g in spi gpio input video render; do
+for g in spi gpio i2c input video render; do
   if getent group "$g" >/dev/null && ! id -nG "$U" | tr ' ' '\n' | grep -qx "$g"; then
     usermod -aG "$g" "$U"
   fi

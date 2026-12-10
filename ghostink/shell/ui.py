@@ -32,6 +32,8 @@ from PIL import Image, ImageDraw
 from . import gfx
 from .apps import APP_TYPES, NotesApp, ReaderApp, TerminalApp
 from .gfx import B, CLOSE_BOX, CURSOR, F12, F12B, F14B, ICONS, MINI_GHOST, POINTER, Wt, ghost_pose, sprite
+from . import pocket
+from .pet import Pet, Sprites, draw_ghost
 from .keys import DeviceEvent, Keyboard, MouseEvent
 from .sysinfo import SysInfo
 
@@ -101,18 +103,45 @@ class Shell:
         self.side = "left" if str(getattr(cfg, "screen2_side", "right")).lower() == "left" else "right"
         self.pscreen = 0               # which screen the pointer is on
         self.hits2 = {}
+        # pocket mode: battery and buttons
+        self.battery = pocket.BatteryWatch(self, cfg)
+        self.buttons = pocket.Buttons(self.keyboard, str(getattr(cfg, "buttons", "") or ""),
+                                      taken=self._panel_pins(cfg))
+        self.exit_reason = None
+        # Ghostie
+        self.pet = Pet()
+        self.sprites = Sprites(str(getattr(cfg, "pet_sprites", "") or "") or None)
 
     # -- lifecycle ------------------------------------------------------------
-    def start(self, keyboard=True):
+    @staticmethod
+    def _panel_pins(cfg):
+        """GPIOs the panels (and SPI / I2C) use, which buttons mustn't take."""
+        pins = {2, 3, 8, 9, 10, 11}
+        for name, default in (("rst_pin", 17), ("dc_pin", 25), ("busy_pin", 24), ("pwr_pin", 18)):
+            v = getattr(cfg, name, -1)
+            pins.add(default if v is None or v < 0 else v)
+        if getattr(cfg, "panel2", ""):
+            pins |= {7, cfg.rst2, cfg.dc2, cfg.busy2, cfg.pwr2}
+        return pins
+
+    def start(self, keyboard=True, pocket_mode=None):
+        missed = self.pet.wake()
+        if missed:
+            self.say(missed, 120)
         self.render()
         if keyboard:
             self.keyboard.start()
+        if keyboard if pocket_mode is None else pocket_mode:
+            self.battery.start()
+            self.buttons.start()
         self.thread = threading.Thread(target=self._run, name="shell", daemon=True)
         self.thread.start()
 
     def stop(self):
         self.stop_event.set()
         self.keyboard.stop.set()
+        self.battery.stop()
+        self.buttons.stop()
         for app in self.apps:
             app.close()
 
@@ -184,12 +213,16 @@ class Shell:
         if minute != self.minute:
             self.minute = minute
             self.info.update()
-            self.dirty()
+            mood = self.pet.mood()
+            self.pet.advance(active_minutes=1 if now - self.last_input < 60 else 0)
+            if self.pet.mood() != mood or self.view == "home" or self.second:
+                self.dirty()
         if self.toast and now > self.toast_until:
             self.toast = None
             self.dirty()
         if self.exorcise_until and now > self.exorcise_until:
             self.exorcise_until = 0
+            self.say(self.pet.exorcised(), 30)
             self.render()
             for m in self._mirrors():
                 m.request_full()
@@ -255,12 +288,13 @@ class Shell:
             return
         if app.kind == "reader" and self.screen_focus == 0:
             on = self.spread_app is not app
+            if on and app.view != "book":
+                self.say(["Open a book first,", "then alt+M opens", "it across both."], 6)
+                return
             self.spread_app = app if on else None
             app.spread = on
-            if on:
-                if self.s2_app is app:
-                    self.s2_app = None
-                app.page -= app.page % 2
+            if on and self.s2_app is app:
+                self.s2_app = None
             self.dirty()
             return
         if self.screen_focus == 1:              # back to the main screen
@@ -448,6 +482,33 @@ class Shell:
             verb = "Restart" if action == "restart" else "Shut down"
             self.confirm = (f"{verb} the Pi?", lambda: self._power("reboot" if action == "restart" else "poweroff"))
         self.dirty()
+
+    def battery_shutdown(self):
+        """Called by the battery watch: power off cleanly while there's still charge."""
+        if self.exit_reason == "battery":
+            return
+        self.exit_reason = "battery"
+        self.say(["Battery's empty.", "Going dark before", "I fade for good..."], 60)
+
+        def later():
+            time.sleep(4)
+            self._power("poweroff")
+        threading.Thread(target=later, daemon=True).start()
+
+    def _draw_battery(self, d, x_right, y, small=False):
+        """Battery icon and percent, right-aligned at x_right. Returns its left edge."""
+        r = self.battery.reading
+        if r is None:
+            return x_right
+        x = x_right - 16
+        d.rectangle([x, y + 2, x + 13, y + 9], outline=B)
+        d.rectangle([x + 14, y + 4, x + 15, y + 7], fill=B)
+        fill = round(11 * r.percent / 100)
+        if fill:
+            d.rectangle([x + 1, y + 3, x + 1 + fill, y + 8], fill=B)
+        text = ("+" if r.charging else "") + f"{round(r.percent)}%"
+        d.text((x - 3, y), text, font=F12, fill=B, anchor="ra")
+        return x - 3 - int(d.textlength(text, font=F12))
 
     def _power(self, what):
         def go():
@@ -758,9 +819,8 @@ class Shell:
         if self.exorcise_until:
             self._draw_exorcise(img, d)
         elif self._spread_live() and not self.menu and not self.confirm:
-            p = self.spread_app.page
-            self.spread_app.draw_book_page(img, d, (self.W, self.H), p if self.side == "right" else p + 1,
-                                           "left" if self.side == "right" else "right")
+            self.spread_app.draw_book_page(img, d, (self.W, self.H), 0 if self.side == "right" else 1,
+                                           "left" if self.side == "right" else "right", (self.W2, self.H2))
             if self.toast:
                 gfx.dialogue(img, d, (self.W - 216, self.H - 72, self.W - 10, self.H - 16), "GHOSTIE", self.toast)
             if self.pointer_on and self.pscreen == 0:
@@ -798,9 +858,8 @@ class Shell:
         if self.exorcise_until:
             self._draw_exorcise(img, d, (W, H))
         elif self._spread_live():
-            p = self.spread_app.page
-            self.spread_app.draw_book_page(img, d, (W, H), p + 1 if self.side == "right" else p,
-                                           "right" if self.side == "right" else "left")
+            self.spread_app.draw_book_page(img, d, (W, H), 1 if self.side == "right" else 0,
+                                           "right" if self.side == "right" else "left", (self.W, self.H))
         elif self._s2_live() and not self.status_only:
             img.paste(self.bg2, (0, 0))
             self._draw_s2_window(img, d)
@@ -858,9 +917,12 @@ class Shell:
         gfx.big_text(img, (mid, BAR + 18), time.strftime("%H:%M"), scale=4 if cx1 > 250 else 3)
         d.text((mid, BAR + 78), time.strftime("%A %d %B").upper()[:34], font=F12B, fill=B, anchor="ma")
         # Ghostie
-        mood = "sleepy" if self.sleepy else "spooked" if self.menu else "happy"
-        sprite(img, ghost_pose(mood), W - 76, BAR + 16, scale=3)
-        gfx.checker(img, (W - 70, BAR + 82, W - 34, BAR + 85))
+        draw_ghost(img, self.sprites, self._ghost_mood(), W - 76, BAR + 12, scale=3)
+        st = self.pet.state
+        for row, (label, frac) in enumerate((("FULL", 1 - st.hunger / 100), ("JOY", st.joy / 100))):
+            yy = BAR + 76 + row * 11
+            d.text((W - 92, yy - 2), label, font=F12, fill=B)
+            gfx.segments(d, W - 60, yy, 6, round(6 * max(0, min(1, frac))), w=4, h=6)
         # to-dos
         ty0, ty1 = BAR + 110, H - 34
         gfx.rpg_box(d, (8, ty0, W - 10, ty1))
@@ -889,6 +951,7 @@ class Shell:
             x += 22
             x += gfx.segments(d, x, y + 3, 8, max(1, round(frac * 8)), w=3, h=8) + 6
         d.text((W - 4, y + 1), f"UP {self.info.uptime()}", font=F12, fill=B, anchor="ra")
+        self._draw_battery(d, W - 4 - int(d.textlength(f"UP {self.info.uptime()}", font=F12)) - 10, y + 1)
     def _draw_menubar(self, img, d):
         W = self.W
         d.rectangle([0, 0, W - 1, BAR - 1], fill=Wt)
@@ -916,6 +979,7 @@ class Shell:
                 d.rectangle([rx, 13 - hgt, rx + 2, 13], fill=B)
             else:
                 d.rectangle([rx, 13 - hgt, rx + 2, 13], outline=B)
+        self._draw_battery(d, W - 92, 2)
 
     def _draw_hud(self, img, d):
         W, y = self.W, self.H - STRIP
@@ -935,9 +999,21 @@ class Shell:
         gfx.segments(d, gx, y + 3, 10, round(min(1, frac) * 10), w=4, h=8)
         d.text((gx - 4, y + 1), "EXO", font=F12B, fill=B, anchor="ra")
 
+    def _ghost_mood(self):
+        """Ghostie's face: the pet's mood, unless something is happening right now."""
+        if self.menu:
+            return "spooked"
+        mood = self.pet.mood()
+        if mood in ("hungry", "sad", "eating", "spooked"):
+            return mood
+        return "sleepy" if self.sleepy else mood
+
     def _home_lines(self):
         if self.toast:
             return self.toast
+        worry = self.pet.lines()
+        if worry:
+            return worry
         h = int(time.strftime("%H"))
         greet = ("Up late? Me too." if h < 5 else "Boo! Good morning." if h < 12
                  else "Boo! Afternoon." if h < 18 else "Evening. Spooky.")
@@ -967,9 +1043,8 @@ class Shell:
         gfx.checker(img, (x0 + 12, 112, x1 - 11, 113))
         host = socket.gethostname()
         d.text(((x0 + x1) // 2, 116), f"{host} · {self.info.ip or 'offline'}"[:36], font=F12, fill=B, anchor="ma")
-        mood = "spooked" if self.menu else "sleepy" if self.sleepy else "happy"
         gx, gy = self.W - 64, self.BOTTOM - 92
-        sprite(img, ghost_pose(mood), gx, gy, scale=2)
+        draw_ghost(img, self.sprites, self._ghost_mood(), gx, gy, scale=2)
         gfx.checker(img, (gx + 6, gy + 46, gx + 32, gy + 49))
         gfx.dialogue(img, d, (150, self.BOTTOM - 90, self.W - 74, self.BOTTOM - 34), "GHOSTIE", self._home_lines())
 
@@ -998,6 +1073,8 @@ class Shell:
         tabs = []
         tgt = self._focused_app()
         hint = "esc: back" if (tgt is None or tgt.esc_closes) else "alt+W close  alt+0 home"
+        if tgt is not None and hasattr(tgt, "hint"):
+            hint = tgt.hint()
         if self.second and tgt is not None and tgt.kind == "reader" and tgt is not self.spread_app:
             hint = "alt+M: book  " + hint
         hint_w = int(d.textlength(hint, font=F12)) + 8
@@ -1071,11 +1148,22 @@ class Shell:
         d.text((cx, cy + 50), "full refresh: ghosts out", font=F12, fill=Wt, anchor="ma")
 
 
-def rest_card(size, second=False):
+def rest_card(size, second=False, battery=False):
     """What stays on the panel after shutdown: e-paper keeps it with the power off."""
     W, H = size
     img = gfx.starfield(size, seed=11)
     d = ImageDraw.Draw(img)
+    if battery and not second:
+        bw, bh = min(W - 24, 300), (96 if H < 200 else 128)
+        x0, y0 = (W - bw) // 2, (H - bh) // 2 - 4
+        gfx.rpg_box(d, (x0, y0, x0 + bw, y0 + bh))
+        gfx.tag(d, (x0 + 10, y0 - 6), " GHOSTPIOS ", F12B, anchor="la", inverse=True)
+        cx = x0 + bw // 2
+        _, th = gfx.big_text(img, (cx, y0 + (bh - 70) // 2), "LIGHTS OUT", scale=2)
+        ty = y0 + (bh - 70) // 2 + th + 8
+        d.text((cx, ty), "the battery ran dry", font=F12, fill=B, anchor="ma")
+        d.text((cx, ty + 15), "charge me to wake me", font=F12, fill=B, anchor="ma")
+        return img.convert("L")
     if second:
         bw, bh = min(W - 24, 260), (80 if H < 200 else 110)
         x0, y0 = (W - bw) // 2, (H - bh) // 2 - 4

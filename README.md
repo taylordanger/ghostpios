@@ -67,9 +67,9 @@ A keyboard is all you need. A mouse works too: click icons, tabs, menu items and
 - **Terminal**: a real login shell (bash, with the panel's size as its window size). `htop`, `vim` and friends work, in 1-bit.
 - **Notes**: one plain text file, `~/.local/share/ghostink/notes.txt`. Lines starting `[ ]` become checkboxes, **Alt+X** ticks them, and Ghostie counts what's left on the home screen.
 - **Files**: browse your home folder. Enter opens a folder, or opens a text file in the reader. Backspace goes up.
-- **Reader**: paged reading for `.txt` files, from `~/books` by default. Space / arrows turn pages.
+- **Reader**: EPUB and plain-text books from `~/books`. [More below](#the-reader).
 - **Stats**: CPU, memory, temperature, disk, IP address and uptime. Updates every 10 s.
-- **Ghostie**: lives on the home screen, gets sleepy when you leave, spooked when you exorcise.
+- **Ghostie**: your pet. Feed it, pet it, lose at hide and seek. [More below](#ghostie).
 - **Settings**: Raspberry Pi OS's own `raspi-config`, in a window: Wi-Fi country, SSH, interfaces, localisation, boot options, the lot.
 - **Apps**: everything else on the Pi.
   - *Raspberry Pi*: Settings, Wi-Fi & network (`nmtui`), **Update ghostpios** (pulls the latest from GitHub and restarts the shell), Update everything (`apt full-upgrade`).
@@ -77,6 +77,80 @@ A keyboard is all you need. A mouse works too: click icons, tabs, menu items and
   - *Add programs*: one-click `apt install` for Thonny, Chromium, Mousepad, a calculator, PCManFM and htop. Anything else: `sudo apt install` in the terminal, then it shows up here.
 
 Plug in a mouse or keyboard and Ghostie says so (F1 → About lists what's connected). The tab bar always shows how to get back out of the current window.
+
+### The reader
+
+Drop `.epub` or `.txt` files into `~/books` (over `scp`, a USB stick and Files, whatever gets them there). The library lists them, most recently read first.
+
+- **EPUB**: chapters, headings, scene breaks and verse come through. No DRM, no images; it's 1-bit and it's honest about it.
+- **Plain text**: Project Gutenberg-style `CHAPTER I` headings and Markdown `#` headings become chapters. Poetry keeps its line breaks.
+- Every book reopens where you left it, even if you change the font size or move it to a bigger panel. The footer shows the chapter, page and how far in you are.
+
+| Key | Does |
+|---|---|
+| Space, →, ↓, Enter | next page |
+| ←, ↑, Backspace | previous page |
+| `[` `]` | previous / next chapter |
+| **T** | table of contents |
+| **B** | bookmark this page (it gets a dog-ear) |
+| **M** | your bookmarks; **D** deletes one |
+| Esc | back to the library |
+
+A click on the right half of the page turns forward, the left half goes back. With [two panels](#two-panels), **Alt+M** opens the book across both.
+
+### Ghostie
+
+Ghostie lives on the home screen and it keeps count. Hunger creeps up about 4 points an hour, so two meals a day keep it civil. Joy fades while you're gone and comes back while you use the Pi, and faster when you pet it. Neither stops when the Pi is switched off: leave it in a drawer for a week and you'll hear about it.
+
+Moods, worst first: **spooked** (you just exorcised it), **hungry**, **sleepy** (11 pm to 6 am), **sad**, then **content** or **happy**. You can read them off its face on the home screen and the status screen.
+
+Open the Ghostie app to look after it:
+
+- **Feed**: Ectoplasm (filling), Candle wax, Cobweb candy, Moonbeam (barely food, pure joy). It refuses when it's full.
+- **Pet**: works. Works less if you do it every few seconds.
+- **Play**: hide and seek. It hides behind the curtain, in the wardrobe or in the mirror. Guess wrong and it gets you.
+- **Talk**: it has opinions about e-paper, and about you.
+
+Its state lives in `~/.local/share/ghostink/ghostie.json`. Delete that and you get a new ghost (the old one will not know).
+
+**Your own art.** Ghostie is a 16×20 pixel sprite until you give it a better one. Put PNG frames named after moods (`happy_1.png`, `happy_2.png`, `hungry_1.png`, `sad_1.png`, `sleepy_1.png`, `spooked_1.png`, `eating_1.png`, `content_1.png`) in `~/.local/share/ghostink/sprites/ghostie/`, or point `pet_sprites` in `ghostink.txt` at a folder. Any size and colour, transparent backgrounds welcome: they're scaled and dithered to 1-bit. Missing moods borrow the nearest one.
+
+## Pocket mode
+
+The haunted pocket computer: a battery, a few buttons, no keyboard.
+
+### Battery
+
+Shell mode finds these on its own (`battery = auto`) and puts a gauge in the top bar:
+
+| Board | How it's read |
+|---|---|
+| PiSugar 2 / 3 (with `pisugar-server`) | the server, on port 8423 |
+| PiSugar 3 (without the server) | I2C at 0x57 |
+| Geekworm X1200-series, other MAX17040/48 fuel gauges | I2C at 0x36; mains detection on GPIO 6 |
+| Waveshare UPS HAT (E) | I2C at 0x2D |
+| Waveshare UPS HATs built on an INA219, and similar boards | I2C at 0x42 or 0x43, judged by voltage |
+| Anything with a Linux battery driver | `/sys/class/power_supply` |
+
+At 20% Ghostie starts to worry, and again at 10%. At 5% on battery the shell says goodnight, leaves **LIGHTS OUT** on the panel and shuts the Pi down cleanly, before the battery pulls the plug mid-write. The thresholds are `battery_warn` and `battery_shutdown` (0 = never shut down). The image turns I2C on; on your own Pi OS, `install.sh` does.
+
+### Buttons
+
+Wire buttons from any free GPIO to ground and name them in `ghostink.txt`:
+
+```ini
+buttons = menu:5 prev:6 next:13 select:19
+```
+
+| Button | Press | Hold |
+|---|---|---|
+| `next` | next page, down | switch window |
+| `prev` | previous page, up | |
+| `select` | Enter | Esc |
+| `menu` | ghost menu (F1) | exorcise |
+| `back` | Esc | home |
+
+Also: `home`, `exorcise`, `sleep`, `book`, `tab`. Pick your own hold with a slash: `select:19/sleep`. The four keys on Waveshare's 2.7" HAT are `buttons = waveshare-2in7`. Pins that a panel is using are refused.
 
 The bottom bar shows CPU and memory, and the **EXO** gauge, which fills as partial refreshes pile up. When it's full, the next refresh is a full one.
 
@@ -177,7 +251,7 @@ The Pi's SPI bus has two chip selects, so both panels share power, ground, DIN a
 | DC | GPIO 22 | 15 |
 | RST | GPIO 27 | 13 |
 | BUSY | GPIO 23 | 16 |
-| PWR | GPIO 6 | 31 (newer modules only; or tie it to 3.3 V) |
+| PWR | GPIO 26 | 37 (newer modules only; or tie it to 3.3 V) |
 
 Check it before turning it on: `ghostink testcard --second --panel waveshare-4in2-v2` (use your panel's name). Then add to `ghostink.txt` and restart:
 
@@ -189,7 +263,7 @@ screen2 = monitor          # or: status, to keep it a status screen always
 
 ### Using two screens
 
-- With nothing on it, screen 2 is a **status screen**: big clock, Ghostie, your open to-dos from Notes, CPU, memory and uptime. It only refreshes when something on it changes, about once a minute.
+- With nothing on it, screen 2 is a **status screen**: big clock, Ghostie with its hunger and joy, your open to-dos from Notes, CPU, memory and uptime. It only refreshes when something on it changes, about once a minute.
 - **Alt+M** sends the focused app to the other screen and back. Apps open on whichever screen has the focus, and **Alt+←/→** moves the focus between screens.
 - **Alt+M in the Reader** opens the book across both panels: left page, right page, two pages per turn. Space or a click on the right-hand panel turns forward; a click on the left one goes back. Esc closes the book and keeps reading on one screen.
 - The mouse pointer crosses from one panel to the other at the edge where they meet.
@@ -276,6 +350,9 @@ Tests:
 - `tests/test_two_panels.py`: two panels through Waveshare's real `epdconfig` with fake GPIO/SPI: separate driver copies, pins and chip selects
 - `tests/test_dual_screen.py`: the shell on two simulated panels: status screen, moving apps, focus, the book, the pointer crossing over, exorcise and sleep on both
 - `tests/test_shell_mouse.py`: the mouse, Apps, Settings, and a real X11 program in a shell window getting keys and clicks
+- `tests/test_reader.py`: EPUB 3, EPUB 2 and Gutenberg-style text, contents, bookmarks, and reopening at the same place on a different panel
+- `tests/test_pocket.py`: every battery board against fake I2C chips, a fake `pisugar-server` and a fake sysfs; the warnings and the low-battery shutdown; buttons
+- `tests/test_pet.py`: Ghostie over days of fake time: hunger, moods, feeding, petting, hide and seek, exorcisms, absences, sprite packs
 
 ## Roadmap
 

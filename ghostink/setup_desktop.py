@@ -107,6 +107,20 @@ def enable_spi(boot):
     return "turned on"
 
 
+def enable_i2c(boot):
+    """For battery boards (pocket mode)."""
+    path = os.path.join(boot, "config.txt")
+    text = _read(path)
+    if re.search(r"^[ \t]*dtparam=i2c_arm=on[ \t]*$", text, re.M):
+        return "already on"
+    if re.search(r"^[ \t]*#[ \t]*dtparam=i2c_arm=on[ \t]*$", text, re.M):
+        text = re.sub(r"^[ \t]*#[ \t]*dtparam=i2c_arm=on[ \t]*$", "dtparam=i2c_arm=on", text, count=1, flags=re.M)
+    else:
+        text = text.rstrip("\n") + "\n\n[all]\ndtparam=i2c_arm=on\n"
+    _write(path, text)
+    return "turned on"
+
+
 def set_ghostink_txt(boot, updates):
     path = os.path.join(boot, "ghostink.txt")
     if os.path.exists(path):
@@ -206,6 +220,7 @@ def console(root, panel=None, mode="shell"):
             report.append("warning: lightdm still logs in to ghostink and there's no saved session to put back")
     boot = boot_dir(root)
     report.append("SPI " + enable_spi(boot))
+    report.append("I2C " + enable_i2c(boot))
     updates = {"mode": mode}
     if panel:
         updates["panel"] = panel

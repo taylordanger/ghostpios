@@ -63,9 +63,19 @@ class Config:
     rst2: int = 27               # header pin 13
     dc2: int = 22                # header pin 15
     busy2: int = 23              # header pin 16
-    pwr2: int = 6                # header pin 31 (or tie the panel's PWR to 3.3V)
+    pwr2: int = 26               # header pin 37 (or tie the panel's PWR to 3.3V)
     screen2: str = "monitor"     # monitor: status until you send an app there. status: always status
     screen2_side: str = "right"  # where it sits, for the mouse: right or left of the main panel
+
+    # Pocket mode (shell mode): battery boards and GPIO buttons.
+    battery: str = "auto"        # auto | none | sysfs | pisugar | max1704x | upshat-e | ina219
+    battery_warn: int = 20       # % where Ghostie starts to worry (and again at 10%)
+    battery_shutdown: int = 5    # % where the Pi shuts itself down cleanly; 0 = never
+    battery_ac_pin: int = 6      # X120x boards: GPIO that goes low when the adapter is unplugged
+    battery_i2c_bus: int = 1
+    battery_address: int = 0     # INA219 address if not 0x42/0x43
+    buttons: str = ""            # e.g. "menu:5 prev:6 next:13 select:19", or waveshare-2in7
+    pet_sprites: str = ""        # folder of Ghostie frames (happy_1.png, hungry_1.png, ...); "" = the usual places
 
     # Simulated panel, for developing on a desktop.
     mock_dir: str = "/tmp/ghostink-mock"
@@ -138,7 +148,8 @@ def _coerce(cfg, key, value):
         else:
             raise ValueError(f"{key}: expected yes/no, got {value!r}")
     elif isinstance(current, int):
-        setattr(cfg, key, int(value))
+        v = value.strip().lower()
+        setattr(cfg, key, int(v, 16) if v.startswith("0x") else int(v))   # 0x42 works too
     elif isinstance(current, float):
         setattr(cfg, key, float(value))
     else:

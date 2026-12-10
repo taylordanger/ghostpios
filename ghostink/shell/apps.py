@@ -23,8 +23,7 @@ import termios
 import threading
 import time
 
-from . import gfx
-from .gfx import B, CELL_H, CELL_W, CURSOR, F12, F12B, F14B, Wt, ghost_pose, segments, sprite, wrap
+from .gfx import B, CELL_H, CELL_W, CURSOR, F12, F12B, F14B, Wt, segments, sprite
 from .sysinfo import human
 
 log = logging.getLogger("ghostink.apps")
@@ -33,32 +32,8 @@ NOTES_PATH = os.path.expanduser("~/.local/share/ghostink/notes.txt")
 BOOKS_DIR = os.path.expanduser("~/books")
 
 
-class App:
-    title = "app"
-    kind = "app"
-    finished = False
-    esc_closes = True          # Esc = back. Terminals and GUI programs keep Esc for themselves.
-
-    def __init__(self, shell):
-        self.shell = shell
-
-    def draw(self, img, d, box, focused):
-        pass
-
-    def key(self, ev):
-        return False
-
-    def mouse(self, kind, x, y, button=""):
-        return False
-
-    def wheel(self, steps, x, y):
-        return False
-
-    def tick(self, now):
-        return False
-
-    def close(self):
-        pass
+from .appbase import App  # noqa: E402  (kept here: other modules import it from apps)
+from .reader import ReaderApp  # noqa: E402,F401
 
 
 # --- terminal -----------------------------------------------------------------
@@ -492,119 +467,6 @@ class FilesApp(App):
 TEXT_EXT = (".txt", ".md", ".py", ".sh", ".cfg", ".conf", ".ini", ".json", ".log", ".csv", ".yml", ".yaml", "")
 
 
-class ReaderApp(App):
-    """Paged text reader. Space / PgDn / right: next page. PgUp / left: back."""
-    title = "reader"
-    kind = "reader"
-
-    last_page = {}            # path -> page, so Esc and coming back doesn't lose your place
-
-    def __init__(self, shell, path=None):
-        super().__init__(shell)
-        self.path = path or self._default()
-        self.text = self._read(self.path)
-        self.page = self.last_page.get(self.path, 0)
-        self.pages = [[]]
-        self.layout_for = None
-        self.spread = False       # two-page spread across two panels: turn two at a time
-
-    @staticmethod
-    def _default():
-        if os.path.isdir(BOOKS_DIR):
-            for n in sorted(os.listdir(BOOKS_DIR)):
-                if n.lower().endswith((".txt", ".md")):
-                    return os.path.join(BOOKS_DIR, n)
-        return None
-
-    @staticmethod
-    def _read(path):
-        if not path:
-            return ("Nothing to read yet.\n\nPut .txt files in ~/books, or open one from Files.")
-        if not path.lower().endswith(TEXT_EXT):
-            return f"{os.path.basename(path)}\n\nI can only read plain text files for now."
-        try:
-            with open(path, "rb") as fh:
-                raw = fh.read(2_000_000)
-        except OSError as exc:
-            return f"Couldn't open {path}:\n{exc}"
-        if b"\0" in raw[:4096]:
-            return f"{os.path.basename(path)} looks like a binary file."
-        return raw.decode("utf-8", "replace").replace("\r\n", "\n").replace("\t", "    ")
-
-    def name(self):
-        return os.path.basename(self.path) if self.path else "reader"
-
-    def close(self):
-        self.last_page[self.path] = self.page
-
-    def _turn(self, n):
-        last = len(self.pages) - 1
-        if self.spread:
-            last -= last % 2                  # left page of the last spread
-        self.page = max(0, min(last, self.page + n * (2 if self.spread else 1)))
-
-    def key(self, ev):
-        if ev.name in ("space", "pagedown", "right", "down", "enter"):
-            self._turn(1)
-        elif ev.name in ("pageup", "left", "up", "backspace"):
-            self._turn(-1)
-        elif ev.name == "home":
-            self.page = 0
-        elif ev.name == "end":
-            self.page = len(self.pages) - 1
-        else:
-            return False
-        return True
-
-    def mouse(self, kind, x, y, button=""):
-        if kind != "down" or button != "left" or not self.layout_for:
-            return False
-        self._turn(1 if x > self.layout_for[0] // 2 else -1)    # right half: next page
-        return True
-
-    def wheel(self, steps, x, y):
-        self._turn(-steps)
-        return True
-
-    def _layout(self, w, h, footer=14):
-        if self.layout_for != (w, h):
-            lines = wrap(self.text, w)
-            per = max(1, (h - footer) // 13)
-            self.pages = [lines[i:i + per] for i in range(0, len(lines), per)] or [[]]
-            self.page = min(self.page, len(self.pages) - 1)
-            self.layout_for = (w, h)
-
-    def draw_book_page(self, img, d, size, n, side):
-        """One page of a two-page spread, filling a whole panel like a printed page."""
-        W, H = size
-        gfx.rpg_box(d, (4, 4, W - 6, H - 6))
-        x0, y0, x1, y1 = 18, 22, W - 20, H - 26
-        self._layout(x1 - x0, y1 - y0, footer=0)
-        title = os.path.splitext(self.name())[0]
-        if side == "left":
-            d.text((x0, 9), title[: (x1 - x0) // 6], font=F12B, fill=B)
-        else:
-            d.text((x1, 9), "esc: close book", font=F12, fill=B, anchor="ra")
-        if n < len(self.pages):
-            for i, ln in enumerate(self.pages[n]):
-                d.text((x0, y0 + i * 13), ln, font=F12, fill=B)
-            d.text(((x0 + x1) // 2, H - 22), f"- {n + 1} -", font=F12B, fill=B, anchor="ma")
-        else:
-            gfx.big_text(img, ((x0 + x1) // 2, (y0 + y1) // 2 - 18), "THE END", scale=2)
-        if side == "left" and len(self.pages) > 2:
-            segments(d, x0, H - 18, 20, round(20 * min(1, (n + 2) / len(self.pages))), w=4, h=5)
-
-    def draw(self, img, d, box, focused):
-        x0, y0, x1, y1 = box
-        self._layout(x1 - x0, y1 - y0)
-        for i, ln in enumerate(self.pages[self.page]):
-            d.text((x0, y0 + i * 13), ln, font=F12, fill=B)
-        n = len(self.pages)
-        d.text((x1, y1 - 12), f"{self.page + 1}/{n}", font=F12B, fill=B, anchor="ra")
-        if n > 1:
-            segments(d, x0, y1 - 9, min(20, n), round(min(20, n) * (self.page + 1) / n), w=4, h=5)
-
-
 # --- ghostie ------------------------------------------------------------------
 LINES = [
     ["Boo.", "Did I scare you?", "No? Rude."],
@@ -617,37 +479,127 @@ LINES = [
 
 
 class GhostieApp(App):
+    """Look after Ghostie: feed, pet, play hide and seek, or just chat."""
     title = "ghostie"
     kind = "ghostie"
+    ACTIONS = ["Feed", "Pet", "Play", "Talk"]
 
     def __init__(self, shell):
         super().__init__(shell)
-        self.i = 0
-        self.mood = "happy"
+        self.menu = "main"          # main | feed | seek
+        self.sel = 0
+        self.said = None
+        self.talk_i = 0
+
+    @property
+    def pet(self):
+        return self.shell.pet
+
+    @property
+    def esc_closes(self):
+        return self.menu == "main"
+
+    def hint(self):
+        return "enter: do  esc: back" if self.menu != "main" else "enter: do  esc: close"
+
+    def _items(self):
+        if self.menu == "feed":
+            from .pet import SNACKS
+            return [n for n, *_ in SNACKS]
+        if self.menu == "seek":
+            from .pet import HIDING_SPOTS
+            return [f"the {s}" for s in HIDING_SPOTS]
+        return self.ACTIONS
+
+    def _do(self):
+        if self.menu == "feed":
+            self.said, self.menu, self.sel = self.pet.feed(self.sel), "main", 0
+        elif self.menu == "seek":
+            _, self.said = self.pet.seek(self.sel)
+            self.menu, self.sel = "main", 2
+        else:
+            what = self.ACTIONS[self.sel]
+            if what == "Feed":
+                self.menu, self.sel, self.said = "feed", 0, ["What's on the", "menu tonight?", ""]
+            elif what == "Pet":
+                self.said = self.pet.pet()
+            elif what == "Play":
+                self.said = self.pet.hide()
+                self.menu, self.sel = "seek", 0
+            else:
+                self.said = LINES[self.talk_i % len(LINES)]
+                self.talk_i += 1
+        self.shell.dirty()
 
     def key(self, ev):
-        if ev.name in ("enter", "space", "right"):
-            self.i = (self.i + 1) % len(LINES)
-            self.mood = "spooked" if self.i % 3 == 0 else "happy"
-            return True
-        return False
+        items = self._items()
+        if ev.name in ("up", "left"):
+            self.sel = (self.sel - 1) % len(items)
+        elif ev.name in ("down", "right", "tab"):
+            self.sel = (self.sel + 1) % len(items)
+        elif ev.name in ("enter", "space"):
+            self._do()
+        elif ev.name in ("esc", "backspace") and self.menu != "main":
+            self.menu, self.sel, self.said = "main", 0, None
+            self.pet.hidden = None
+        else:
+            return False
+        return True
 
     def mouse(self, kind, x, y, button=""):
-        if kind == "down":
-            self.i = (self.i + 1) % len(LINES)
-            self.mood = "spooked" if self.i % 3 == 0 else "happy"
+        if kind != "down" or button != "left":
+            return False
+        for i, box in enumerate(getattr(self, "_boxes", [])):
+            if box[0] <= x <= box[2] and box[1] <= y <= box[3]:
+                if i == self.sel:
+                    self._do()
+                self.sel = i
+                return True
+        return False
+
+    def tick(self, now):
+        mood = self.pet.mood()
+        if mood != getattr(self, "_mood", None):     # e.g. done eating
+            self._mood = mood
             return True
         return False
 
     def draw(self, img, d, box, focused):
         from .gfx import dialogue
+        from .pet import draw_ghost
         x0, y0, x1, y1 = box
-        gx = (x0 + x1) // 2 - 24
-        sprite(img, ghost_pose(self.mood), gx, y0 + 6, scale=3)
-        bw = min(x1 - x0 - 4, 200)
-        bx = (x0 + x1) // 2 - bw // 2
-        dialogue(img, d, (bx, y0 + 80, bx + bw, y0 + 136), "GHOSTIE", LINES[self.i])
-        d.text(((x0 + x1) // 2, y0 + 148), "enter: next", font=F12, fill=B, anchor="ma")
+        st = self.pet.state
+        mood = self.pet.mood()
+        draw_ghost(img, self.shell.sprites, mood, x0 + 4, y0 + 4, scale=3)
+        tx = x0 + 64
+        d.text((tx, y0 + 2), st.name.upper(), font=F12B, fill=B)
+        age = self.pet.age_days()
+        d.text((tx, y0 + 16), f"haunting for {age} day{'s' if age != 1 else ''}", font=F12, fill=B)
+        d.text((tx, y0 + 30), mood, font=F12, fill=B)
+        for row, (label, frac) in enumerate((("FULL", 1 - st.hunger / 100), ("JOY", st.joy / 100))):
+            y = y0 + 46 + row * 13
+            d.text((tx, y), label, font=F12B, fill=B)
+            segments(d, tx + 32, y + 2, 10, round(10 * max(0, min(1, frac))), w=5, h=8)
+        items = self._items()
+        by = y0 + 80
+        self._boxes = []
+        cols = 2 if self.menu == "main" else 1
+        cw = (x1 - x0) // cols
+        for i, name in enumerate(items):
+            cx = x0 + (i % cols) * cw
+            cy = by + (i // cols) * 15
+            r = (cx, cy - 1, cx + cw - 6, cy + 12)
+            self._boxes.append((r[0] - x0, r[1] - y0, r[2] - x0, r[3] - y0))
+            sel = i == self.sel
+            if sel:
+                d.rectangle(r, fill=B if focused else Wt, outline=B)
+                sprite(img, CURSOR, cx + 2, cy + 3, scale=1, invert=focused)
+            d.text((cx + 11, cy), name, font=F12, fill=Wt if (sel and focused) else B)
+        rows_used = (len(items) + cols - 1) // cols
+        dy = by + rows_used * 15 + 6
+        if self.said and dy + 50 <= y1:
+            bw = min(x1 - x0, 220)
+            dialogue(img, d, (x0, dy, x0 + bw, min(y1, dy + 56)), st.name.upper(), self.said)
 
 
 # --- apps & settings ------------------------------------------------------------

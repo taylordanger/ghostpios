@@ -61,7 +61,28 @@
 #dc2 = 22                 # header pin 15
 #rst2 = 27                # header pin 13
 #busy2 = 23               # header pin 16
-#pwr2 = 6                 # header pin 31 (or tie the panel's PWR to 3.3V)
+#pwr2 = 26                # header pin 37 (or tie the panel's PWR to 3.3V)
+
+# Pocket mode (shell mode). Battery boards are found on their own: PiSugar,
+# Geekworm X120x (MAX17040), Waveshare UPS HATs (INA219 and the (E)), or any
+# board with a Linux battery driver.
+#battery = auto            # or: none, sysfs, pisugar, max1704x, upshat-e, ina219
+#battery_warn = 20         # Ghostie starts to worry (and again at 10)
+#battery_shutdown = 5      # clean shutdown on battery at this %; 0 = never
+#battery_ac_pin = 6        # X120x: the GPIO that drops when the charger is unplugged
+#battery_i2c_bus = 1
+#battery_address = 0       # INA219 board on an unusual address, e.g. 0x41
+
+# Buttons from GPIO to ground (BCM numbers). Names: next, prev, select, menu,
+# back, home, exorcise, sleep, book, tab. Holding one does something else;
+# choose it with a slash, e.g. select:19/sleep. Waveshare's 2.7" HAT keys:
+# buttons = waveshare-2in7
+#buttons = menu:5 prev:6 next:13 select:19
+
+# Ghostie's art: a folder of PNGs named after moods (happy_1.png, hungry_1.png,
+# sad_1.png, sleepy_1.png, spooked_1.png, eating_1.png...). Blank = the
+# built-in ghost, or ~/.local/share/ghostink/sprites/ghostie if it's there.
+#pet_sprites =
 
 # Desktop mode
 #desktop_session =       # blank = the Pi's own labwc desktop

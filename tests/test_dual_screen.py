@@ -121,6 +121,10 @@ wait()
 shell.open_app("reader")
 wait()
 reader = shell.apps[shell.active]
+alt(50)                                      # alt+M in the library: nothing to open yet
+check("alt+M in the library asks for a book first", shell.spread_app is None and shell.toast)
+kb.press(K.ENTER)                            # open the-haunting.txt
+wait()
 alt(50)                                      # alt+M on the reader: book
 snap("04-book")
 check("alt+M on the reader opens a book", shell.spread_app is reader and reader.spread)
