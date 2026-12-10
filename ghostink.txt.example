@@ -43,11 +43,25 @@
 #keyboard = yes
 
 # Custom wiring (BCM numbers). Defaults are Waveshare's: RST 17, DC 25,
-# BUSY 24, PWR 18. CS must stay on GPIO 8 (CE0).
+# BUSY 24, PWR 18, CS on CE0 (GPIO 8). cs = 1 moves it to CE1 (GPIO 7).
 #rst_pin = 17
 #dc_pin = 25
 #busy_pin = 24
 #pwr_pin = 18
+#cs = 0
+
+# A second panel (shell mode). It shares 3.3V, GND, DIN and CLK with the
+# first and gets its own CS, DC, RST, BUSY (and PWR). Try the wiring first:
+#   ghostink testcard --second --panel <name>
+#panel2 = waveshare-4in2-v2
+#screen2 = monitor        # status screen until you send an app there (alt+M); or: status
+#screen2_side = right     # where it sits, so the mouse crosses at the right edge
+#rotate2 = -1
+#cs2 = 1                  # CE1, GPIO 7, header pin 26
+#dc2 = 22                 # header pin 15
+#rst2 = 27                # header pin 13
+#busy2 = 23               # header pin 16
+#pwr2 = 6                 # header pin 31 (or tie the panel's PWR to 3.3V)
 
 # Desktop mode
 #desktop_session =       # blank = the Pi's own labwc desktop

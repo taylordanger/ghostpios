@@ -39,8 +39,19 @@ def cmd_panels(args):
 
 
 def cmd_testcard(args):
+    import dataclasses
     cfg = configmod.load()
-    panel = make_panel(cfg, args.panel)
+    slot = 0
+    if args.second:
+        # The second panel's wiring (CE1, GPIO 22/27/23/6 unless ghostink.txt says otherwise).
+        name = args.panel or cfg.panel2
+        if not name:
+            raise SystemExit("which panel is it? ghostink testcard --second --panel NAME")
+        cfg = dataclasses.replace(cfg, panel2=name).second()
+        slot = 1
+    elif not args.panel:
+        raise SystemExit("ghostink testcard --panel NAME   (ghostink panels lists them)")
+    panel = make_panel(cfg, args.panel or cfg.panel, slot=slot)
     rotate = _rotation(cfg, panel, args.rotate)
     size = logical_size(panel.native_size, rotate)
     panel.show_full(image_to_buffer(test_card(size, panel.label, cfg.wizard_port), panel, rotate))
@@ -157,11 +168,29 @@ class ShellBackend:
 
     def __init__(self, cfg, size, stop, panel=None):
         from .shell.ui import Shell
-        self.shell = Shell(cfg, size, version=__version__, panel_label=panel.label if panel else "")
+        self.cfg = cfg
+        self.cfg2 = cfg.second()
+        self.panel2 = self.mirror2 = self.thread2 = None
+        self.stop2 = threading.Event()
+        size2 = None
+        if self.cfg2:
+            self.panel2 = make_panel(self.cfg2, slot=1)
+            self.rotate2 = rotation_for(self.cfg2, self.panel2)
+            size2 = logical_size(self.panel2.native_size, self.rotate2)
+            log.info("second panel: %s, %dx%d, CE%d, %s of the main one (%s)", self.panel2.label, *size2,
+                     self.cfg2.cs, cfg.screen2_side, cfg.screen2)
+        self.size2 = size2
+        self.shell = Shell(cfg, size, version=__version__, panel_label=panel.label if panel else "", size2=size2)
 
     def start(self):
+        from .mirror import Mirror
         from .shell.ui import ShellSource
         self.shell.start()
+        if self.panel2:
+            self.mirror2 = Mirror(ShellSource(self.shell, 1), self.panel2, self.rotate2, self.cfg2)
+            self.shell.mirror2 = self.mirror2
+            self.thread2 = threading.Thread(target=self.mirror2.run, args=(self.stop2,), name="panel2", daemon=True)
+            self.thread2.start()
         return ShellSource(self.shell)
 
     def attach(self, mirror):
@@ -173,6 +202,20 @@ class ShellBackend:
 
     def stop(self):
         self.shell.stop()
+        if not self.panel2:
+            return
+        from .mirror import guarded
+        from .shell.ui import rest_card
+        self.stop2.set()
+        if self.thread2:
+            self.thread2.join(timeout=20)
+        try:
+            if self.cfg.exit_card:
+                card = rest_card(self.size2, second=True)
+                guarded(self.panel2.show_full, image_to_buffer(card, self.panel2, self.rotate2), timeout=30)
+            guarded(self.panel2.sleep, timeout=10)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("second panel: %s", exc)
 
     def exit_card(self, size):
         from .shell.ui import rest_card
@@ -255,7 +298,8 @@ def main(argv=None):
     sub.add_parser("wizard", help="pick the panel from a web page")
     sub.add_parser("panels", help="list supported panels")
     t = sub.add_parser("testcard", help="draw the test card")
-    t.add_argument("--panel", required=True)
+    t.add_argument("--panel")
+    t.add_argument("--second", action="store_true", help="the second panel's wiring (CE1 and its own pins)")
     t.add_argument("--rotate", default=None)
     s = sub.add_parser("show", help="show an image file")
     s.add_argument("image")

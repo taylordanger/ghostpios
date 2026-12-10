@@ -53,10 +53,25 @@ class Config:
     dc_pin: int = -1
     busy_pin: int = -1
     pwr_pin: int = -1
+    cs: int = 0                  # SPI chip select: 0 = CE0 (GPIO 8, the HAT default), 1 = CE1 (GPIO 7)
+
+    # A second panel (shell mode). Shares 3.3V, GND, DIN and CLK with the first;
+    # gets its own CS, DC, RST, BUSY (and PWR, if it has one).
+    panel2: str = ""             # "" = no second panel
+    rotate2: int = -1
+    cs2: int = 1                 # CE1, GPIO 7, header pin 26
+    rst2: int = 27               # header pin 13
+    dc2: int = 22                # header pin 15
+    busy2: int = 23              # header pin 16
+    pwr2: int = 6                # header pin 31 (or tie the panel's PWR to 3.3V)
+    screen2: str = "monitor"     # monitor: status until you send an app there. status: always status
+    screen2_side: str = "right"  # where it sits, for the mouse: right or left of the main panel
 
     # Simulated panel, for developing on a desktop.
     mock_dir: str = "/tmp/ghostink-mock"
     mock_size: str = "400x300"
+    mock_dir2: str = "/tmp/ghostink-mock2"
+    mock_size2: str = "400x300"
 
     wizard_port: int = 8080
 
@@ -78,6 +93,16 @@ class Config:
         if d in ("bayer", "ordered"):
             return "bayer"
         return "off"
+
+    def second(self):
+        """This config as seen by the second panel, or None if there isn't one."""
+        if not self.panel2:
+            return None
+        import dataclasses
+        return dataclasses.replace(self, panel=self.panel2, rotate=self.rotate2, cs=self.cs2,
+                                   rst_pin=self.rst2, dc_pin=self.dc2, busy_pin=self.busy2,
+                                   pwr_pin=self.pwr2, mock_dir=self.mock_dir2, mock_size=self.mock_size2,
+                                   sources=list(self.sources))
 
     def pin_overrides(self):
         names = {"rst_pin": "RST_PIN", "dc_pin": "DC_PIN", "busy_pin": "BUSY_PIN", "pwr_pin": "PWR_PIN"}

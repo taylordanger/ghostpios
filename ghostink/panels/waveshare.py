@@ -9,8 +9,10 @@ example script in waveshare_epd's examples folder.
 """
 
 import importlib
+import importlib.util
 import os
 import sys
+import threading
 from dataclasses import dataclass
 
 from .base import Panel, pack
@@ -84,15 +86,88 @@ def _ensure_rpi_gpio_importable():
         sys.modules["RPi.GPIO"] = rpi.GPIO
 
 
-def _repin(epdconfig, pins):
-    """Swap Waveshare's hard-coded BCM pins for custom ones.
+_LOAD_LOCK = threading.Lock()
 
-    epdconfig opens its GPIOs when it is imported, so close those and build a
-    fresh RaspberryPi implementation with the new class-level pin numbers.
-    CS cannot move: the driver uses hardware SPI0 CE0 (GPIO 8)."""
+
+class _NoPin:
+    """Stands in for gpiozero devices while epdconfig is imported, so importing
+    a second copy doesn't grab the default pins the first panel already holds."""
+    value = 0
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def on(self):
+        pass
+
+    off = close = on
+
+
+class _SpiOn:
+    """A spidev.SpiDev that opens our chip select, whatever the driver asks for
+    (Waveshare's code always opens bus 0, device 0)."""
+
+    def __init__(self, dev, bus, device):
+        object.__setattr__(self, "_dev", dev)
+        object.__setattr__(self, "_where", (bus, device))
+
+    def open(self, bus, device):
+        self._dev.open(*self._where)
+
+    def __getattr__(self, name):
+        return getattr(self._dev, name)
+
+    def __setattr__(self, name, value):
+        setattr(self._dev, name, value)
+
+
+def _driver_package(slot):
+    """The driver package for panel `slot`. Panel 0 uses waveshare_epd; each
+    further panel gets its own copy (waveshare_epd_2...), so its drivers import
+    their own epdconfig with their own pins and SPI device."""
+    if VENDOR not in sys.path:
+        sys.path.insert(0, VENDOR)
+    name = "waveshare_epd" if slot == 0 else f"waveshare_epd_{slot + 1}"
+    if name not in sys.modules:
+        if slot == 0:
+            importlib.import_module(name)
+        else:
+            pkg_dir = os.path.join(VENDOR, "waveshare_epd")
+            spec = importlib.util.spec_from_file_location(
+                name, os.path.join(pkg_dir, "__init__.py"), submodule_search_locations=[pkg_dir])
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules[name] = mod
+            spec.loader.exec_module(mod)
+    return name
+
+
+def _import_epdconfig(pkg):
+    full = pkg + ".epdconfig"
+    if full in sys.modules:
+        return sys.modules[full]
+    try:
+        import gpiozero
+    except ImportError:
+        gpiozero = None
+    saved = (gpiozero.LED, gpiozero.Button) if gpiozero else None
+    if gpiozero:
+        gpiozero.LED = gpiozero.Button = _NoPin
+    try:
+        return importlib.import_module(full)
+    finally:
+        if gpiozero:
+            gpiozero.LED, gpiozero.Button = saved
+
+
+def _repin(epdconfig, pins, spi=None):
+    """Point Waveshare's hard-coded BCM pins (and SPI device) at ours.
+
+    epdconfig builds its pin objects when it's imported, so close those and
+    build a fresh RaspberryPi implementation with the new class-level pin
+    numbers, then copy its methods over the module's functions."""
     impl = epdconfig.implementation
     if type(impl).__name__ != "RaspberryPi":
-        raise RuntimeError("pin overrides only work on a Raspberry Pi")
+        raise RuntimeError("custom pins and a second panel only work on a Raspberry Pi")
     for attr in ("GPIO_RST_PIN", "GPIO_DC_PIN", "GPIO_PWR_PIN", "GPIO_BUSY_PIN"):
         dev = getattr(impl, attr, None)
         if dev is not None:
@@ -101,13 +176,15 @@ def _repin(epdconfig, pins):
     for name, value in pins.items():
         setattr(cls, name, value)
     fresh = cls()
+    if spi is not None and hasattr(fresh, "SPI"):
+        fresh.SPI = _SpiOn(fresh.SPI, *spi)
     epdconfig.implementation = fresh
     for name in [x for x in dir(fresh) if not x.startswith("_")]:
         setattr(epdconfig, name, getattr(fresh, name))
 
 
 class WavesharePanel(Panel):
-    def __init__(self, name, profile, pins=None):
+    def __init__(self, name, profile, pins=None, cs=0, slot=0):
         self.name = name
         self.label = profile.label
         self.profile = profile
@@ -115,20 +192,24 @@ class WavesharePanel(Panel):
         self.default_rotate = profile.default_rotate
         self.supports_partial = profile.partial is not None
         self.pins = pins or {}
+        self.cs = cs
+        self.slot = slot
         self._epd = None
         self._mode = "off"   # off | full | partial
 
     def _load(self):
         if self._epd is not None:
             return
-        if VENDOR not in sys.path:
-            sys.path.insert(0, VENDOR)
-        _ensure_rpi_gpio_importable()
-        epdconfig = importlib.import_module("waveshare_epd.epdconfig")
-        if self.pins:
-            _repin(epdconfig, self.pins)
-        module = importlib.import_module("waveshare_epd." + self.profile.module)
-        self._epd = module.EPD()
+        with _LOAD_LOCK:                      # two panels may start at once
+            _ensure_rpi_gpio_importable()
+            pkg = _driver_package(self.slot)
+            epdconfig = _import_epdconfig(pkg)
+            if type(epdconfig.implementation).__name__ == "RaspberryPi":
+                _repin(epdconfig, self.pins, spi=(0, self.cs))
+            elif self.pins or self.cs or self.slot:
+                raise RuntimeError("custom pins and a second panel only work on a Raspberry Pi")
+            module = importlib.import_module(f"{pkg}.{self.profile.module}")
+            self._epd = module.EPD()
 
     def _call(self, spec, *extra):
         name, *args = spec

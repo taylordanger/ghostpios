@@ -23,6 +23,7 @@ import termios
 import threading
 import time
 
+from . import gfx
 from .gfx import B, CELL_H, CELL_W, CURSOR, F12, F12B, F14B, Wt, ghost_pose, segments, sprite, wrap
 from .sysinfo import human
 
@@ -245,11 +246,16 @@ class NotesApp(App):
 
     @staticmethod
     def open_todos():
+        return len(NotesApp.todo_list())
+
+    @staticmethod
+    def todo_list():
+        """Open to-dos, in order, without their checkboxes."""
         try:
             with open(NOTES_PATH, encoding="utf-8") as fh:
-                return sum(1 for ln in fh if ln.startswith("[ ]"))
+                return [ln[4:].rstrip("\n") for ln in fh if ln.startswith("[ ] ")]
         except OSError:
-            return 0
+            return []
 
     def _save(self):
         os.makedirs(os.path.dirname(NOTES_PATH), exist_ok=True)
@@ -500,6 +506,7 @@ class ReaderApp(App):
         self.page = self.last_page.get(self.path, 0)
         self.pages = [[]]
         self.layout_for = None
+        self.spread = False       # two-page spread across two panels: turn two at a time
 
     @staticmethod
     def _default():
@@ -530,11 +537,17 @@ class ReaderApp(App):
     def close(self):
         self.last_page[self.path] = self.page
 
+    def _turn(self, n):
+        last = len(self.pages) - 1
+        if self.spread:
+            last -= last % 2                  # left page of the last spread
+        self.page = max(0, min(last, self.page + n * (2 if self.spread else 1)))
+
     def key(self, ev):
         if ev.name in ("space", "pagedown", "right", "down", "enter"):
-            self.page = min(len(self.pages) - 1, self.page + 1)
+            self._turn(1)
         elif ev.name in ("pageup", "left", "up", "backspace"):
-            self.page = max(0, self.page - 1)
+            self._turn(-1)
         elif ev.name == "home":
             self.page = 0
         elif ev.name == "end":
@@ -546,22 +559,44 @@ class ReaderApp(App):
     def mouse(self, kind, x, y, button=""):
         if kind != "down" or button != "left" or not self.layout_for:
             return False
-        step = 1 if x > self.layout_for[0] // 2 else -1    # right half: next page
-        self.page = max(0, min(len(self.pages) - 1, self.page + step))
+        self._turn(1 if x > self.layout_for[0] // 2 else -1)    # right half: next page
         return True
 
     def wheel(self, steps, x, y):
-        self.page = max(0, min(len(self.pages) - 1, self.page - steps))
+        self._turn(-steps)
         return True
+
+    def _layout(self, w, h, footer=14):
+        if self.layout_for != (w, h):
+            lines = wrap(self.text, w)
+            per = max(1, (h - footer) // 13)
+            self.pages = [lines[i:i + per] for i in range(0, len(lines), per)] or [[]]
+            self.page = min(self.page, len(self.pages) - 1)
+            self.layout_for = (w, h)
+
+    def draw_book_page(self, img, d, size, n, side):
+        """One page of a two-page spread, filling a whole panel like a printed page."""
+        W, H = size
+        gfx.rpg_box(d, (4, 4, W - 6, H - 6))
+        x0, y0, x1, y1 = 18, 22, W - 20, H - 26
+        self._layout(x1 - x0, y1 - y0, footer=0)
+        title = os.path.splitext(self.name())[0]
+        if side == "left":
+            d.text((x0, 9), title[: (x1 - x0) // 6], font=F12B, fill=B)
+        else:
+            d.text((x1, 9), "esc: close book", font=F12, fill=B, anchor="ra")
+        if n < len(self.pages):
+            for i, ln in enumerate(self.pages[n]):
+                d.text((x0, y0 + i * 13), ln, font=F12, fill=B)
+            d.text(((x0 + x1) // 2, H - 22), f"- {n + 1} -", font=F12B, fill=B, anchor="ma")
+        else:
+            gfx.big_text(img, ((x0 + x1) // 2, (y0 + y1) // 2 - 18), "THE END", scale=2)
+        if side == "left" and len(self.pages) > 2:
+            segments(d, x0, H - 18, 20, round(20 * min(1, (n + 2) / len(self.pages))), w=4, h=5)
 
     def draw(self, img, d, box, focused):
         x0, y0, x1, y1 = box
-        if self.layout_for != (x1 - x0, y1 - y0):
-            lines = wrap(self.text, x1 - x0)
-            per = max(1, (y1 - y0 - 14) // 13)
-            self.pages = [lines[i:i + per] for i in range(0, len(lines), per)] or [[]]
-            self.page = min(self.page, len(self.pages) - 1)
-            self.layout_for = (x1 - x0, y1 - y0)
+        self._layout(x1 - x0, y1 - y0)
         for i, ln in enumerate(self.pages[self.page]):
             d.text((x0, y0 + i * 13), ln, font=F12, fill=B)
         n = len(self.pages)

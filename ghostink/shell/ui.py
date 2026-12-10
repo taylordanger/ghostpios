@@ -9,6 +9,7 @@ Keys
   ctrl+alt+A          apps                    alt+W     close app
   ctrl+alt+R          exorcise (full refresh) alt+S     split view, alt+arrows to move focus
   ctrl+alt+S          sleep the panel
+  alt+M               two panels: move the app to the other screen (the reader: open as a book)
 
 Mouse
   click an icon, tab, menu item or [x]; right-click outside a window: ghost menu.
@@ -52,7 +53,7 @@ EXORCISE_S = 1.6
 
 
 class Shell:
-    def __init__(self, cfg, size, version="", panel_label=""):
+    def __init__(self, cfg, size, version="", panel_label="", size2=None):
         self.cfg = cfg
         self.W, self.H = size
         self.TOP, self.BOTTOM = BAR + 2, self.H - STRIP
@@ -86,6 +87,20 @@ class Shell:
         self.drag = None               # (app, content box) that got the button press
         self.hits = {}                 # clickable areas from the last render
         self.inputs = {}               # name -> what, for About
+        # second panel
+        self.second = size2 is not None
+        self.W2, self.H2 = size2 or (0, 0)
+        self.img2 = Image.new("1", size2 or (1, 1), Wt)
+        self.frame_no2 = 0
+        self.bg2 = gfx.starfield(size2, seed=7) if size2 else None
+        self.mirror2 = None
+        self.s2_app = None             # the app shown on screen 2 (None: status)
+        self.spread_app = None         # a reader open as a two-page book
+        self.screen_focus = 0          # 0 main, 1 screen 2
+        self.status_only = str(getattr(cfg, "screen2", "monitor")).lower() == "status"
+        self.side = "left" if str(getattr(cfg, "screen2_side", "right")).lower() == "left" else "right"
+        self.pscreen = 0               # which screen the pointer is on
+        self.hits2 = {}
 
     # -- lifecycle ------------------------------------------------------------
     def start(self, keyboard=True):
@@ -147,7 +162,10 @@ class Shell:
                     ev = None
             if self.frozen:
                 continue
-            self._tick()
+            try:
+                self._tick()
+            except Exception:  # noqa: BLE001
+                log.exception("tick failed")
             if self._dirty.is_set():
                 self._dirty.clear()
                 try:
@@ -157,8 +175,8 @@ class Shell:
                 if self._freeze_after_render:
                     self._freeze_after_render = False
                     self.frozen = True
-                    if self.mirror:
-                        self.mirror.request_sleep()
+                    for m in self._mirrors():
+                        m.request_sleep()
 
     def _tick(self):
         now = time.monotonic()
@@ -173,14 +191,18 @@ class Shell:
         if self.exorcise_until and now > self.exorcise_until:
             self.exorcise_until = 0
             self.render()
-            if self.mirror:
-                self.mirror.request_full()
+            for m in self._mirrors():
+                m.request_full()
         if not self.sleepy and now - self.last_input > SLEEPY_AFTER_S and self.view == "home":
             self.sleepy = True
             self.dirty()
-        for app in self._visible():
-            if app.tick(now):
-                self.dirty()
+        shown = self._visible() + ([self.s2_app] if self._s2_live() else [])
+        for app in shown:
+            try:
+                if app.tick(now):
+                    self.dirty()
+            except Exception:  # noqa: BLE001  one app's trouble must not stop the shell
+                log.exception("%s tick failed", app.title)
         for app in [a for a in self.apps if a.finished]:
             self._remove(app)
         if os.path.exists(RESTART_FLAG) and not any(a.kind == "update-ghostpios" for a in self.apps):
@@ -193,6 +215,82 @@ class Shell:
             os.kill(os.getpid(), signal.SIGTERM)  # systemd starts the new version
 
     # -- actions ----------------------------------------------------------------
+    def _mirrors(self):
+        return [m for m in (self.mirror, self.mirror2) if m]
+
+    def _s2_live(self):
+        return self.second and self.s2_app is not None and self.s2_app in self.apps
+
+    def _spread_live(self):
+        return (self.second and self.spread_app is not None and self.view == "apps" and self.apps
+                and self.apps[self.active] is self.spread_app)
+
+    def _focused_app(self):
+        if self.screen_focus == 1 and self._s2_live():
+            return self.s2_app
+        targets = self._visible()
+        if not targets:
+            return None
+        return targets[1] if (self.split and self.focus == 1 and len(targets) > 1) else targets[0]
+
+    def _main_fallback(self):
+        """Keep the main screen on an app that isn't on screen 2 (or go home)."""
+        if self.view == "apps" and self.apps and self.apps[self.active] is self.s2_app:
+            for i, a in enumerate(self.apps):
+                if a is not self.s2_app:
+                    self.active = i
+                    return
+            self.view = "home"
+
+    def move_to_other(self):
+        """alt+M: send the focused app to the other screen; the reader becomes a book."""
+        if not self.second:
+            self.say(["Only one screen.", "Add panel2 in", "ghostink.txt."], 8)
+            return
+        if self.status_only:
+            self.say(["Screen 2 is status", "only. Set screen2", "= monitor to share."], 8)
+            return
+        app = self._focused_app()
+        if app is None:
+            return
+        if app.kind == "reader" and self.screen_focus == 0:
+            on = self.spread_app is not app
+            self.spread_app = app if on else None
+            app.spread = on
+            if on:
+                if self.s2_app is app:
+                    self.s2_app = None
+                app.page -= app.page % 2
+            self.dirty()
+            return
+        if self.screen_focus == 1:              # back to the main screen
+            self.s2_app = None
+            self.active, self.view, self.screen_focus = self.apps.index(app), "apps", 0
+        else:
+            if self.spread_app is app:
+                self.spread_app, app.spread = None, False
+            self.s2_app = app
+            self.split = False
+            self._main_fallback()
+            self.screen_focus = 1
+        self.dirty()
+
+    def _focus_slots(self):
+        slots = [("main", 0)] + ([("main", 1)] if self.split and len(self._visible()) == 2 else [])
+        if self._s2_live():
+            slots = slots + [("s2", 0)] if self.side == "right" else [("s2", 0)] + slots
+        return slots
+
+    def _move_focus(self, step):
+        slots = self._focus_slots()
+        cur = ("s2", 0) if (self.screen_focus == 1 and self._s2_live()) else ("main", self.focus)
+        i = slots.index(cur) if cur in slots else 0
+        kind, n = slots[max(0, min(len(slots) - 1, i + step))]
+        self.screen_focus = 1 if kind == "s2" else 0
+        if kind == "main":
+            self.focus = n
+        self.dirty()
+
     def on_device(self, ev):
         pointer = "mouse" in ev.what or "touch" in ev.what
         if ev.kind == "added":
@@ -232,7 +330,11 @@ class Shell:
             self.say([f"{label[:16]} won't open:", str(exc)[:24], "(see the log)"])
             return None
         self.apps.append(app)
-        self._switch(len(self.apps) - 1)
+        if self.second and self.screen_focus == 1 and not self.status_only:
+            self.s2_app = app                   # opened from screen 2: it lives there
+            self.dirty()
+        else:
+            self._switch(len(self.apps) - 1)
         return app
 
     @staticmethod
@@ -257,7 +359,10 @@ class Shell:
         return self._add(label, lambda: XApp(self, argv, title=self._short(label), ident=ident))
 
     def content_size(self):
-        """Inside of a full-width window, where a GUI program's screen goes."""
+        """Inside of a full-width window, where a GUI program's screen goes
+        (on screen 2 if that's where it's opening)."""
+        if self.second and self.screen_focus == 1 and not self.status_only:
+            return (self.W2 - 24, self.H2 - BAR - 39)
         top, bot = self.TOP + 2, self.BOTTOM - TABS - 6
         return (self.W - 6 - 2 - 16, bot - top - 30)
 
@@ -271,6 +376,11 @@ class Shell:
         self.open_app("reader", path=path)
 
     def _switch(self, i):
+        if self.second and self.apps[i] is self.s2_app:
+            self.screen_focus = 1
+            self.dirty()
+            return
+        self.screen_focus = 0
         if i != self.active:
             self.other = self.active if self.active < len(self.apps) else None
         self.active, self.view, self.focus = i, "apps", 0
@@ -294,6 +404,10 @@ class Shell:
                 log.exception("after %s", app.title)
         if self.drag and self.drag[0] is app:
             self.drag = None
+        if app is self.s2_app:
+            self.s2_app, self.screen_focus = None, 0
+        if app is self.spread_app:
+            self.spread_app = None
         self.split, self.focus, self.other = False, 0, None
         if not self.apps:
             self.view, self.active = "home", 0
@@ -301,15 +415,15 @@ class Shell:
             self.active = self.apps.index(cur)
         else:
             self.active = min(max(0, idx - 1), len(self.apps) - 1)
+        self._main_fallback()
         self.dirty()
 
     def close_active(self):
-        if not self.apps:
-            return
-        idx = self.active
-        if self.split and self.focus == 1 and self.other is not None:
-            idx = self.other
-        self._remove(self.apps[idx])
+        app = self._focused_app()
+        if app is None and self.apps:
+            app = self.apps[min(self.active, len(self.apps) - 1)]
+        if app is not None:
+            self._remove(app)
 
     def exorcise(self):
         self.exorcise_until = time.monotonic() + EXORCISE_S
@@ -347,7 +461,7 @@ class Shell:
         threading.Thread(target=go, daemon=True).start()
 
     def _visible(self):
-        if self.view != "apps" or not self.apps:
+        if self.view != "apps" or not self.apps or self.apps[self.active] is self.s2_app:
             return []
         out = [self.apps[self.active]]
         if self.split and self.other is not None and self.other < len(self.apps) and self.other != self.active:
@@ -398,6 +512,13 @@ class Shell:
             if ev.name == "w":
                 self.close_active()
                 return
+            if ev.name == "m":
+                self.move_to_other()
+                return
+            if ev.name in ("left", "right") and self.second and self._s2_live():
+                left = ev.name == "left"
+                self._move_focus(-1 if left else 1)
+                return
             if ev.name == "s" and len(self.apps) > 1:
                 self.split = not self.split
                 if self.split and (self.other is None or self.other == self.active):
@@ -412,12 +533,15 @@ class Shell:
             if ev.name == "tab" and self.apps:
                 self._switch((self.active + 1) % len(self.apps))
                 return
-        if self.view == "home":
+        if self.view == "home" and not (self.screen_focus == 1 and self._s2_live()):
             self._home_key(ev)
             return
-        targets = self._visible()
-        if targets:
-            target = targets[1] if (self.split and self.focus == 1 and len(targets) > 1) else targets[0]
+        target = self._focused_app()
+        if target is not None:
+            if ev.name == "esc" and not ev.ctrl and not ev.alt and target is self.spread_app:
+                self.spread_app, target.spread = None, False      # close the book, keep reading
+                self.dirty()
+                return
             if ev.name == "esc" and not ev.ctrl and not ev.alt and target.esc_closes:
                 self.toast = None
                 self._remove(target)               # back: close it, like a phone
@@ -430,8 +554,8 @@ class Shell:
     def _inside(box, x, y):
         return box[0] <= x <= box[2] and box[1] <= y <= box[3]
 
-    def _pane_at(self, x, y):
-        for pane in self.hits.get("panes", []):
+    def _pane_at(self, x, y, screen=0):
+        for pane in (self.hits2 if screen == 1 else self.hits).get("panes", []):
             if self._inside(pane["box"], x, y):
                 return pane
         return None
@@ -444,9 +568,9 @@ class Shell:
             self.dirty()
         if ev.kind in ("move", "abs"):
             if ev.kind == "move":
-                self.px = max(0, min(self.W - 1, self.px + ev.dx * self.mouse_speed))
-                self.py = max(0, min(self.H - 1, self.py + ev.dy * self.mouse_speed))
+                self._move_pointer(ev.dx * self.mouse_speed, ev.dy * self.mouse_speed)
             else:
+                self.pscreen = 0
                 if ev.dx >= 0:
                     self.px = max(0, min(self.W - 1, ev.dx * self.W))
                 if ev.dy >= 0:
@@ -459,7 +583,7 @@ class Shell:
                 if app.mouse("move", x - cb[0], y - cb[1]):
                     self.dirty()
             else:
-                pane = self._pane_at(x, y)
+                pane = self._pane_at(x, y, self.pscreen)
                 if pane and self._inside(pane["content"], x, y):
                     cb = pane["content"]
                     pane["app"].mouse("move", x - cb[0], y - cb[1])
@@ -467,7 +591,11 @@ class Shell:
         x, y = int(self.px), int(self.py)
         self.pointer_on = True
         if ev.kind == "wheel":
-            pane = self._pane_at(x, y)
+            if self._spread_live() and not self.menu:
+                self.spread_app.wheel(ev.steps, x, y)
+                self.dirty()
+                return
+            pane = self._pane_at(x, y, self.pscreen)
             if pane and not self.menu:
                 cb = pane["content"]
                 if pane["app"].wheel(ev.steps, x - cb[0], y - cb[1]):
@@ -480,12 +608,62 @@ class Shell:
                 if app.mouse("up", x - cb[0], y - cb[1], ev.button):
                     self.dirty()
             return
-        self._click(x, y, ev.button)
+        if self.pscreen == 1:
+            self._click2(x, y, ev.button)
+        else:
+            self._click(x, y, ev.button)
         self.dirty()
+
+    def _move_pointer(self, dx, dy):
+        sizes = {0: (self.W, self.H), 1: (self.W2, self.H2)}
+        W, H = sizes[self.pscreen]
+        nx, ny = self.px + dx, self.py + dy
+        if self.second:
+            # Screen 2 sits to the right of the main panel (or the left, screen2_side).
+            right_of = {0: 1, 1: None} if self.side == "right" else {0: None, 1: 0}
+            left_of = {0: None, 1: 0} if self.side == "right" else {0: 1, 1: None}
+            to = right_of[self.pscreen] if nx > W - 1 else left_of[self.pscreen] if nx < 0 else None
+            if to is not None:
+                W2, H2 = sizes[to]
+                self.px = min(W2 - 1, nx - W) if nx > W - 1 else max(0, W2 + nx)
+                self.py = max(0, min(H2 - 1, ny * H2 / H))
+                self.pscreen = to
+                return
+        self.px = max(0, min(W - 1, nx))
+        self.py = max(0, min(H - 1, ny))
+
+    def _spread_turn(self, screen, button):
+        """In a book, the panel on the right turns forward, the one on the left goes back."""
+        right = (screen == 1) == (self.side == "right")
+        fwd = right if button == "left" else not right
+        self.spread_app._turn(1 if fwd else -1)
+
+    def _click2(self, x, y, button):
+        """A click on the second panel."""
+        if self.exorcise_until:
+            return
+        if self.menu or self.confirm:
+            self.menu, self.confirm = False, None
+            return
+        if self._spread_live():
+            self._spread_turn(1, button)
+            return
+        pane = self._pane_at(x, y, 1)
+        if pane is None:
+            return
+        self.screen_focus = 1
+        if self._inside(pane["close"], x, y) and button == "left":
+            self._remove(pane["app"])
+            return
+        cb = pane["content"]
+        if self._inside(cb, x, y):
+            self.drag = (pane["app"], cb)
+            pane["app"].mouse("down", x - cb[0], y - cb[1], button)
 
     def _click(self, x, y, button):
         if self.exorcise_until:
             return
+        self.screen_focus = 0                   # clicking the main panel puts you there
         if self.confirm:
             box = self.hits.get("confirm")
             if button == "left" and box and self._inside(box, x, y):
@@ -522,11 +700,15 @@ class Shell:
             if self._inside(box, x, y):
                 self._switch(i)
                 return
+        if self._spread_live():
+            self._spread_turn(0, button)
+            return
         pane = self._pane_at(x, y)
         if pane is None:
             if button == "right":
                 self.menu, self.menu_sel = True, MENU_ROWS[0]
             return
+        self.screen_focus = 0
         if self.split:
             self.focus = pane["slot"]
         if self._inside(pane["close"], x, y) and button == "left":
@@ -540,7 +722,7 @@ class Shell:
             self.menu, self.menu_sel = True, MENU_ROWS[0]
 
     def go_home(self):
-        self.view, self.menu = "home", False
+        self.view, self.menu, self.screen_focus = "home", False, 0
         self.dirty()
 
     def _menu_key(self, ev):
@@ -575,9 +757,17 @@ class Shell:
         self.hits = {}
         if self.exorcise_until:
             self._draw_exorcise(img, d)
+        elif self._spread_live() and not self.menu and not self.confirm:
+            p = self.spread_app.page
+            self.spread_app.draw_book_page(img, d, (self.W, self.H), p if self.side == "right" else p + 1,
+                                           "left" if self.side == "right" else "right")
+            if self.toast:
+                gfx.dialogue(img, d, (self.W - 216, self.H - 72, self.W - 10, self.H - 16), "GHOSTIE", self.toast)
+            if self.pointer_on and self.pscreen == 0:
+                sprite(img, POINTER, int(self.px), int(self.py), scale=1)
         else:
             img.paste(self.bg, (0, 0))
-            if self.view == "home" or not self.apps:
+            if self.view == "home" or not self.apps or not self._visible():
                 self._draw_home(img, d)
             else:
                 self._draw_apps(img, d)
@@ -591,12 +781,114 @@ class Shell:
                 gfx.dialogue(img, d, box, "GHOSTIE",
                              [self.confirm[0], "", "enter or click: yes  esc: no"])
                 self.hits["confirm"] = box
-            if self.pointer_on:
+            if self.pointer_on and self.pscreen == 0:
                 sprite(img, POINTER, int(self.px), int(self.py), scale=1)
         with self.lock:
             self.img = img
             self.frame_no += 1
+        if self.second:
+            self._render2()
 
+    # -- second panel ------------------------------------------------------------
+    def _render2(self):
+        W, H = self.W2, self.H2
+        img = Image.new("1", (W, H), Wt)
+        d = ImageDraw.Draw(img)
+        self.hits2 = {}
+        if self.exorcise_until:
+            self._draw_exorcise(img, d, (W, H))
+        elif self._spread_live():
+            p = self.spread_app.page
+            self.spread_app.draw_book_page(img, d, (W, H), p + 1 if self.side == "right" else p,
+                                           "right" if self.side == "right" else "left")
+        elif self._s2_live() and not self.status_only:
+            img.paste(self.bg2, (0, 0))
+            self._draw_s2_window(img, d)
+        else:
+            self._draw_status(img, d, (W, H))
+        if self.pointer_on and self.pscreen == 1:
+            sprite(img, POINTER, int(self.px), int(self.py), scale=1)
+        with self.lock:
+            self.img2 = img
+            self.frame_no2 += 1
+
+    def _draw_s2_window(self, img, d):
+        W, H = self.W2, self.H2
+        app = self.s2_app
+        focused = self.screen_focus == 1
+        d.rectangle([0, 0, W - 1, BAR - 1], fill=Wt)
+        d.line([0, BAR - 1, W, BAR - 1], fill=B)
+        sprite(img, MINI_GHOST, 3, 1, scale=1)
+        d.text((24, 2), "Screen 2", font=F12B, fill=B)
+        hint = ("esc: back" if app.esc_closes else "alt+W close") + "  alt+M: move back"
+        d.text((W - 4, 2), hint if focused else "alt+arrow: focus", font=F12, fill=B, anchor="ra")
+        box = (2, BAR + 3, W - 6, H - 6)
+        title = app.name() if app.kind == "reader" else app.title
+        content = gfx.window(img, d, box, title, active=focused)
+        app.draw(img, d, content, focused and not self.menu)
+        cx, cy = box[2] - 17, box[1] + 7
+        d.rectangle([cx - 2, cy - 2, cx + 10, cy + 10], fill=Wt)
+        sprite(img, CLOSE_BOX, cx, cy, scale=1)
+        self.hits2["panes"] = [{"box": box, "content": content, "app": app, "slot": 0,
+                                "close": (cx - 3, cy - 3, cx + 11, cy + 11)}]
+
+    def _draw_status(self, img, d, size):
+        """Screen 2 with nothing on it: clock, Ghostie, to-dos, how the Pi is doing."""
+        W, H = size
+        img.paste(self.bg2, (0, 0))
+        small = W < 300 or H < 200
+        d.rectangle([0, 0, W - 1, BAR - 1], fill=Wt)
+        d.line([0, BAR - 1, W, BAR - 1], fill=B)
+        sprite(img, MINI_GHOST, 3, 1, scale=1)
+        host = socket.gethostname()
+        d.text((24, 2), f"{host} · {self.info.ip or 'offline'}"[: (W - 90) // 6], font=F12B, fill=B)
+        temp = self.info.temp
+        d.text((W - 4, 2), (f"{temp:.0f}°C" if temp is not None else ""), font=F12, fill=B, anchor="ra")
+        todos = NotesApp.todo_list()
+        if small:
+            gfx.big_text(img, (W // 2, BAR + 8), time.strftime("%H:%M"), scale=3)
+            d.text((W // 2, H - 30), time.strftime("%a %d %b").upper(), font=F12B, fill=B, anchor="ma")
+            d.text((W // 2, H - 16), f"{len(todos)} to-do{'s' if len(todos) != 1 else ''}", font=F12, fill=B,
+                   anchor="ma")
+            return
+        # clock card
+        cx1 = W - 98
+        gfx.rpg_box(d, (8, BAR + 8, cx1, BAR + 98))
+        mid = (8 + cx1) // 2
+        gfx.big_text(img, (mid, BAR + 18), time.strftime("%H:%M"), scale=4 if cx1 > 250 else 3)
+        d.text((mid, BAR + 78), time.strftime("%A %d %B").upper()[:34], font=F12B, fill=B, anchor="ma")
+        # Ghostie
+        mood = "sleepy" if self.sleepy else "spooked" if self.menu else "happy"
+        sprite(img, ghost_pose(mood), W - 76, BAR + 16, scale=3)
+        gfx.checker(img, (W - 70, BAR + 82, W - 34, BAR + 85))
+        # to-dos
+        ty0, ty1 = BAR + 110, H - 34
+        gfx.rpg_box(d, (8, ty0, W - 10, ty1))
+        gfx.tag(d, (20, ty0 - 6), f" TO-DO · {len(todos)} " if todos else " TO-DO ", F12B, anchor="la",
+                inverse=True)
+        rows = max(1, (ty1 - ty0 - 14) // 14)
+        if todos:
+            for i, t in enumerate(todos[:rows if len(todos) <= rows else rows - 1]):
+                y = ty0 + 9 + i * 14
+                d.rectangle([20, y + 2, 27, y + 9], outline=B)
+                d.text((34, y), t[: (W - 60) // 6], font=F12, fill=B)
+            if len(todos) > rows:
+                d.text((34, ty0 + 9 + (rows - 1) * 14), f"...and {len(todos) - rows + 1} more", font=F12,
+                       fill=B)
+        else:
+            d.text((20, ty0 + 9), "Nothing to do. Suspicious.", font=F12, fill=B)
+            d.text((20, ty0 + 23), "Add [ ] lines in Notes.", font=F12, fill=B)
+        # how the Pi is doing
+        y = H - STRIP
+        d.rectangle([0, y, W - 1, H - 1], fill=Wt)
+        d.line([0, y, W, y], fill=B)
+        used, total = self.info.mem
+        x = 4
+        for name, frac in (("CPU", self.info.cpu), ("MEM", used / total)):
+            d.text((x, y + 1), name, font=F12B, fill=B)
+            x += 22
+            x += gfx.segments(d, x, y + 3, 8, max(1, round(frac * 8)), w=3, h=8) + 6
+        d.text((W - 4, y + 1), f"UP {self.info.uptime()}", font=F12, fill=B, anchor="ra")
     def _draw_menubar(self, img, d):
         W = self.W
         d.rectangle([0, 0, W - 1, BAR - 1], fill=Wt)
@@ -693,7 +985,7 @@ class Shell:
         boxes = self._pane_boxes()
         panes = []
         for n, (app, box) in enumerate(zip(apps, boxes)):
-            focused = (n == self.focus) or len(apps) == 1
+            focused = ((n == self.focus) or len(apps) == 1) and self.screen_focus == 0
             title = app.name() if app.kind == "reader" else app.title
             content = gfx.window(img, d, box, title, active=focused)
             app.draw(img, d, content, focused and not self.menu)
@@ -704,15 +996,17 @@ class Shell:
                           "close": (cx - 3, cy - 3, cx + 11, cy + 11)})
         self.hits["panes"] = panes
         tabs = []
-        tgt = apps[self.focus] if self.split and self.focus < len(apps) else (apps[0] if apps else None)
+        tgt = self._focused_app()
         hint = "esc: back" if (tgt is None or tgt.esc_closes) else "alt+W close  alt+0 home"
+        if self.second and tgt is not None and tgt.kind == "reader" and tgt is not self.spread_app:
+            hint = "alt+M: book  " + hint
         hint_w = int(d.textlength(hint, font=F12)) + 8
         y = self.BOTTOM - TABS
         d.rectangle([0, y, self.W - 1, self.BOTTOM - 1], fill=Wt)
         d.line([0, y, self.W, y], fill=B)
         x = 4
         for i, app in enumerate(self.apps):
-            text = f"{i + 1} {app.title}"
+            text = f"{i + 1} {app.title}" + (" [2]" if app is self.s2_app else "")
             wdt = int(d.textlength(text, font=F12B)) + 14
             if x + wdt > self.W - hint_w:
                 break
@@ -757,8 +1051,8 @@ class Shell:
             y += 15
         self.hits["menu_items"] = items
 
-    def _draw_exorcise(self, img, d):
-        W, H = self.W, self.H
+    def _draw_exorcise(self, img, d, size=None):
+        W, H = size or (self.W, self.H)
         d.rectangle([0, 0, W, H], fill=B)
         gfx.static(img, (0, 0, W, H), seed=int(time.time()) % 97, ink=Wt)
         cx, cy = W // 2, H // 2
@@ -777,11 +1071,19 @@ class Shell:
         d.text((cx, cy + 50), "full refresh: ghosts out", font=F12, fill=Wt, anchor="ma")
 
 
-def rest_card(size):
+def rest_card(size, second=False):
     """What stays on the panel after shutdown: e-paper keeps it with the power off."""
     W, H = size
     img = gfx.starfield(size, seed=11)
     d = ImageDraw.Draw(img)
+    if second:
+        bw, bh = min(W - 24, 260), (80 if H < 200 else 110)
+        x0, y0 = (W - bw) // 2, (H - bh) // 2 - 4
+        gfx.rpg_box(d, (x0, y0, x0 + bw, y0 + bh))
+        cx = x0 + bw // 2
+        _, th = gfx.big_text(img, (cx, y0 + (bh - 54) // 2), "THE END?", scale=2)
+        d.text((cx, y0 + (bh - 54) // 2 + th + 8), "...or is it", font=F12, fill=B, anchor="ma")
+        return img.convert("L")
     small = H < 200
     bw, bh = min(W - 24, 300), (96 if small else 128)
     x0, y0 = (W - bw) // 2, (H - bh) // 2 - 4
@@ -810,14 +1112,18 @@ class ShellSource:
     shifts = [(0xFF0000, 16), (0x00FF00, 8), (0x0000FF, 0)]
     ready = True   # no need to wait for a first draw: push the first frame right away
 
-    def __init__(self, shell):
+    def __init__(self, shell, screen=0):
         self.shell = shell
-        self.size = (shell.W, shell.H)
+        self.screen = screen
+        self.size = (shell.W2, shell.H2) if screen == 1 else (shell.W, shell.H)
         self._cache = (None, None)
 
     def raw(self):
         with self.shell.lock:
-            n, img = self.shell.frame_no, self.shell.img
+            if self.screen == 1:
+                n, img = self.shell.frame_no2, self.shell.img2
+            else:
+                n, img = self.shell.frame_no, self.shell.img
         if self._cache[0] != n:
             arr = np.asarray(img, dtype=bool)
             self._cache = (n, np.where(arr, np.uint32(0xFFFFFF), np.uint32(0)))

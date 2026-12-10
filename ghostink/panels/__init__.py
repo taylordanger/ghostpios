@@ -11,13 +11,13 @@ def catalog():
     return items + [("mock", "Simulated panel (writes PNGs, for testing)")]
 
 
-def make_panel(cfg, name=None):
+def make_panel(cfg, name=None, slot=0):
     name = name or cfg.panel
     if name == "mock" or name == "mock-hang":
         w, h = (int(x) for x in cfg.mock_size.lower().split("x"))
         return MockPanel((w, h), cfg.mock_dir, hang=(name == "mock-hang"))
     if name in PROFILES:
-        return WavesharePanel(name, PROFILES[name], pins=cfg.pin_overrides())
+        return WavesharePanel(name, PROFILES[name], pins=cfg.pin_overrides(), cs=cfg.cs, slot=slot)
     known = ", ".join(n for n, _ in catalog())
     raise SystemExit(f"ghostink: unknown panel {name!r}. Known panels: {known}")
 

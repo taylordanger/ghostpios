@@ -71,6 +71,8 @@ class FrameSource:
         self.offset = header_size + ncolors * 12
         self.bpl = bpl
         self.dtype = np.dtype("<u4" if byte_order == 0 else ">u4")
+        if not (red and green and blue):       # header not filled in yet: Xvfb's 24-bit layout
+            red, green, blue = 0xFF0000, 0x00FF00, 0x0000FF
         self.shifts = [(m, (m & -m).bit_length() - 1) for m in (red, green, blue)]
 
     def raw(self):

@@ -24,7 +24,7 @@ A 1-bit e-paper desktop for Raspberry Pi. Wire up a panel, plug in a keyboard, a
 | **Desktop** | The regular Raspberry Pi desktop mirrored onto e-paper. |
 | **Terminal** | A full-screen login shell that works on panels as small as 1.54 inches. |
 
-> **Hardware status in v0.4:** First boot and the shell have run on a Pi 5 with a Waveshare 4.2-inch V2. Mouse input, the Apps launcher, and GUI windows were tested in simulation, including keyboard and mouse input to a real X11 program. The other panel profiles were checked against Waveshare’s driver code with simulated GPIO and SPI.
+> **Hardware status in v0.5:** First boot and the shell have run on a Pi 5 with a Waveshare 4.2-inch V2. Two-panel support (new in v0.5), mouse input, the Apps launcher, and GUI windows were tested in simulation, including keyboard and mouse input to a real X11 program and two panels driven through Waveshare's real driver code with simulated GPIO and SPI. The other panel profiles were checked against Waveshare’s driver code the same way.
 
 ## Flash and boot
 
@@ -60,6 +60,7 @@ A keyboard is all you need. A mouse works too: click icons, tabs, menu items and
 | **Alt+W** | close the app |
 | **Ctrl+Alt+R** | exorcise: a full refresh that wipes the ghosting |
 | **Ctrl+Alt+S** | put the panel to sleep (any key wakes it) |
+| **Alt+M** | with [two panels](#two-panels): move the app to the other screen; in the Reader, open it as a two-page book |
 
 ### Built-in apps
 
@@ -156,7 +157,46 @@ Options: `--mode shell|desktop` (default shell). `--panel NAME` preselects the p
 | BUSY | GPIO 24 | 18 |
 | PWR | GPIO 18 | 12 (newer modules only) |
 
-Waveshare HATs already plug into these pins. You can move RST/DC/BUSY/PWR in the config. CS has to stay on CE0.
+Waveshare HATs already plug into these pins. You can move RST/DC/BUSY/PWR in the config, and CS to CE1 with `cs = 1`.
+
+## Two panels
+
+Shell mode can drive a second panel: a second monitor, a status screen, and a two-page book when you read.
+
+![Two simulated 4.2-inch panels: home and the status screen, then a book across both](docs/dual-simulated.png)
+
+### Wiring the second panel
+
+The Pi's SPI bus has two chip selects, so both panels share power, ground, DIN and CLK, and the second one gets its own CS, DC, RST and BUSY. The shared wires need a Y-splitter jumper or a small breadboard, because two wires won't fit one header pin.
+
+| Panel 2 | Pi GPIO (BCM) | Header pin |
+|---|---|---|
+| VCC, GND | 3.3 V, GND | 17, 20 (shared with panel 1) |
+| DIN, CLK | GPIO 10, GPIO 11 | 19, 23 (shared with panel 1) |
+| CS | GPIO 7 (CE1) | 26 |
+| DC | GPIO 22 | 15 |
+| RST | GPIO 27 | 13 |
+| BUSY | GPIO 23 | 16 |
+| PWR | GPIO 6 | 31 (newer modules only; or tie it to 3.3 V) |
+
+Check it before turning it on: `ghostink testcard --second --panel waveshare-4in2-v2` (use your panel's name). Then add to `ghostink.txt` and restart:
+
+```ini
+panel2 = waveshare-4in2-v2
+screen2_side = right       # where it sits, for the mouse (right or left)
+screen2 = monitor          # or: status, to keep it a status screen always
+```
+
+### Using two screens
+
+- With nothing on it, screen 2 is a **status screen**: big clock, Ghostie, your open to-dos from Notes, CPU, memory and uptime. It only refreshes when something on it changes, about once a minute.
+- **Alt+M** sends the focused app to the other screen and back. Apps open on whichever screen has the focus, and **Alt+←/→** moves the focus between screens.
+- **Alt+M in the Reader** opens the book across both panels: left page, right page, two pages per turn. Space or a click on the right-hand panel turns forward; a click on the left one goes back. Esc closes the book and keeps reading on one screen.
+- The mouse pointer crosses from one panel to the other at the edge where they meet.
+- Exorcise and sleep act on both panels. When the Pi shuts down, the main panel rests and the second one says THE END?
+- The panels can be different sizes, and each refreshes on its own: typing on one never flashes the other.
+
+Each panel gets its own private copy of Waveshare's driver with its own pins, so the two never trip over each other.
 
 ## Supported panels
 
@@ -202,6 +242,7 @@ dither = auto             # off / bayer / fs
 ```
 ghostink panels                    list panels
 ghostink testcard --panel NAME     draw the test card (first thing to try on new wiring)
+ghostink testcard --second --panel NAME   the same, on the second panel's wiring
 ghostink show photo.jpg            put an image up
 ghostink refresh                   full refresh of a running ghostink (bind it to a key)
 ghostink shell | desktop | terminal   run a mode by hand
@@ -232,6 +273,8 @@ Tests:
 - `tests/test_setup_desktop.py`: the lightdm/service/config switches on fake Pi OS trees
 - `tests/test_shell.py`: a scripted session through every shell app, checking which refreshes it causes
 - `tests/test_firstboot.py`: the first-boot account form, and (as root) the account rename itself
+- `tests/test_two_panels.py`: two panels through Waveshare's real `epdconfig` with fake GPIO/SPI: separate driver copies, pins and chip selects
+- `tests/test_dual_screen.py`: the shell on two simulated panels: status screen, moving apps, focus, the book, the pointer crossing over, exorcise and sleep on both
 - `tests/test_shell_mouse.py`: the mouse, Apps, Settings, and a real X11 program in a shell window getting keys and clicks
 
 ## Roadmap
