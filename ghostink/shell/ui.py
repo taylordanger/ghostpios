@@ -6,13 +6,20 @@ other modes use, so the partial/full/sleep rules stay in one place.
 Keys
   F1 / Super / Menu   ghost menu            alt+1-9   switch app
   ctrl+alt+T / N / F  terminal, notes, files  alt+0     home
-  ctrl+alt+R          exorcise (full refresh) alt+W     close app
-  ctrl+alt+S          sleep the panel         alt+S     split view, alt+arrows to move focus
+  ctrl+alt+A          apps                    alt+W     close app
+  ctrl+alt+R          exorcise (full refresh) alt+S     split view, alt+arrows to move focus
+  ctrl+alt+S          sleep the panel
+
+Mouse
+  click an icon, tab, menu item or [x]; right-click outside a window: ghost menu.
+  In lists, click once to pick and again to open. Everything inside a window
+  (GUI programs included) gets the mouse as is.
 """
 
 import logging
 import os
 import queue
+import signal
 import socket
 import subprocess
 import threading
@@ -22,23 +29,25 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from . import gfx
-from .apps import APP_TYPES, NotesApp, ReaderApp
-from .gfx import B, CURSOR, F12, F12B, F14B, ICONS, MINI_GHOST, Wt, ghost_pose, sprite
-from .keys import Keyboard
+from .apps import APP_TYPES, NotesApp, ReaderApp, TerminalApp
+from .gfx import B, CLOSE_BOX, CURSOR, F12, F12B, F14B, ICONS, MINI_GHOST, POINTER, Wt, ghost_pose, sprite
+from .keys import Keyboard, MouseEvent
 from .sysinfo import SysInfo
 
 log = logging.getLogger("ghostink.shell")
 
 BAR, STRIP, TABS = 16, 14, 16
-HOME_ICONS = [("terminal", "Terminal"), ("notes", "Notes"), ("files", "Files"),
-              ("reader", "Reader"), ("stats", "Stats"), ("ghostie", "Ghostie")]
+HOME_ICONS = [("terminal", "Terminal"), ("notes", "Notes"), ("files", "Files"), ("reader", "Reader"),
+              ("apps", "Apps"), ("settings", "Settings"), ("stats", "Stats"), ("ghostie", "Ghostie")]
 MENU = [("About ghostpios", "", "about"), None,
         ("Terminal", "ctrl+alt+T", "open:terminal"), ("Notes", "ctrl+alt+N", "open:notes"),
-        ("Files", "ctrl+alt+F", "open:files"), ("Reader", "", "open:reader"), ("Stats", "", "open:stats"), None,
+        ("Files", "ctrl+alt+F", "open:files"), ("Reader", "", "open:reader"),
+        ("Apps", "ctrl+alt+A", "open:apps"), ("Settings", "", "open:settings"), ("Stats", "", "open:stats"), None,
         ("Exorcise screen", "ctrl+alt+R", "exorcise"), ("Sleep panel", "ctrl+alt+S", "sleep"), None,
         ("Restart", "", "restart"), ("Shut down", "", "poweroff")]
 MENU_ROWS = [i for i, m in enumerate(MENU) if m]
 SLEEPY_AFTER_S = 40
+RESTART_FLAG = "/tmp/ghostink-restart"
 EXORCISE_S = 1.6
 
 
@@ -70,6 +79,12 @@ class Shell:
         self._dirty = threading.Event()
         self.stop_event = threading.Event()
         self.thread = None
+        # mouse
+        self.px, self.py = self.W / 2, self.H / 2
+        self.pointer_on = False
+        self.mouse_speed = float(getattr(cfg, "mouse_speed", 0.6) or 0.6)
+        self.drag = None               # (app, content box) that got the button press
+        self.hits = {}                 # clickable areas from the last render
 
     # -- lifecycle ------------------------------------------------------------
     def start(self, keyboard=True):
@@ -98,7 +113,8 @@ class Shell:
             except queue.Empty:
                 ev = None
             while ev is not None:
-                if self.frozen:                       # first key wakes everything up
+                if self.frozen and not (isinstance(ev, MouseEvent) and ev.kind == "up"):
+                    # first key, click or nudge wakes everything up
                     self.frozen, self.toast = False, None
                     self.last_input = time.monotonic()
                     self.dirty()
@@ -108,9 +124,12 @@ class Shell:
                         ev = None
                     continue
                 try:
-                    self.handle(ev)
+                    if isinstance(ev, MouseEvent):
+                        self.handle_mouse(ev)
+                    else:
+                        self.handle(ev)
                 except Exception:  # noqa: BLE001  an app bug must not take the shell down
-                    log.exception("key handling failed")
+                    log.exception("input handling failed")
                 try:
                     ev = self.keyboard.events.get_nowait()
                 except queue.Empty:
@@ -151,6 +170,16 @@ class Shell:
         for app in self._visible():
             if app.tick(now):
                 self.dirty()
+        for app in [a for a in self.apps if a.finished]:
+            self._remove(app)
+        if os.path.exists(RESTART_FLAG) and not any(a.kind == "update-ghostpios" for a in self.apps):
+            try:
+                os.remove(RESTART_FLAG)
+            except OSError:
+                pass
+            log.info("ghostpios was updated; restarting to load it")
+            self.cfg.exit_card = False          # straight back, no resting card
+            os.kill(os.getpid(), signal.SIGTERM)  # systemd starts the new version
 
     # -- actions ----------------------------------------------------------------
     def say(self, lines, seconds=20):
@@ -162,18 +191,47 @@ class Shell:
             if app.kind == kind and not kw:
                 self._switch(i)
                 return app
+        return self._add(kind, lambda: APP_TYPES[kind](self, **kw))
+
+    def _add(self, label, make):
         if len(self.apps) >= 9:
             self.say(["Nine apps open.", "Close one with", "alt+W first."])
             return None
         try:
-            app = APP_TYPES[kind](self, **kw)
+            app = make()
         except Exception as exc:  # noqa: BLE001
-            log.exception("could not open %s", kind)
-            self.say([f"{kind} won't open:", str(exc)[:24], "(see the log)"])
+            log.exception("could not open %s", label)
+            self.say([f"{label[:16]} won't open:", str(exc)[:24], "(see the log)"])
             return None
         self.apps.append(app)
         self._switch(len(self.apps) - 1)
         return app
+
+    @staticmethod
+    def _short(label):
+        return label.split(" (")[0].lower()[:14]
+
+    def open_command(self, label, argv, ident):
+        """A text-mode program (raspi-config, nmtui...) in a terminal window."""
+        for i, app in enumerate(self.apps):
+            if app.kind == ident:
+                self._switch(i)
+                return app
+        return self._add(label, lambda: TerminalApp(self, command=argv, title=self._short(label), kind=ident))
+
+    def open_window(self, label, argv, ident):
+        """A GUI program, on its own invisible X screen, shown in a window."""
+        from .xapp import XApp
+        for i, app in enumerate(self.apps):
+            if getattr(app, "ident", None) == ident:
+                self._switch(i)
+                return app
+        return self._add(label, lambda: XApp(self, argv, title=self._short(label), ident=ident))
+
+    def content_size(self):
+        """Inside of a full-width window, where a GUI program's screen goes."""
+        top, bot = self.TOP + 2, self.BOTTOM - TABS - 6
+        return (self.W - 6 - 2 - 16, bot - top - 30)
 
     def open_reader(self, path):
         for i, app in enumerate(self.apps):
@@ -190,20 +248,40 @@ class Shell:
         self.active, self.view, self.focus = i, "apps", 0
         self.dirty()
 
+    def _remove(self, app):
+        if app not in self.apps:
+            return
+        idx = self.apps.index(app)
+        cur = self.apps[self.active] if self.active < len(self.apps) else None
+        self.apps.pop(idx)
+        try:
+            app.close()
+        except Exception:  # noqa: BLE001
+            log.exception("closing %s", app.title)
+        cb = getattr(app, "on_finish", None)
+        if cb:
+            try:
+                cb()
+            except Exception:  # noqa: BLE001
+                log.exception("after %s", app.title)
+        if self.drag and self.drag[0] is app:
+            self.drag = None
+        self.split, self.focus, self.other = False, 0, None
+        if not self.apps:
+            self.view, self.active = "home", 0
+        elif cur is not None and cur in self.apps:
+            self.active = self.apps.index(cur)
+        else:
+            self.active = min(max(0, idx - 1), len(self.apps) - 1)
+        self.dirty()
+
     def close_active(self):
         if not self.apps:
             return
         idx = self.active
         if self.split and self.focus == 1 and self.other is not None:
             idx = self.other
-        self.apps.pop(idx).close()
-        self.split, self.focus = False, 0
-        if not self.apps:
-            self.view, self.active, self.other = "home", 0, None
-        else:
-            self.active = min(self.active if idx != self.active else max(0, idx - 1), len(self.apps) - 1)
-            self.other = None
-        self.dirty()
+        self._remove(self.apps[idx])
 
     def exorcise(self):
         self.exorcise_until = time.monotonic() + EXORCISE_S
@@ -251,6 +329,9 @@ class Shell:
         if self.sleepy:
             self.sleepy = False
             self.dirty()
+        if self.pointer_on and not self.drag:       # typing hides the pointer
+            self.pointer_on = False
+            self.dirty()
         c = ev.combo()
         if self.confirm:
             if ev.name == "enter":
@@ -263,7 +344,8 @@ class Shell:
             return
         shortcuts = {"ctrl+alt+r": self.exorcise, "ctrl+alt+s": lambda: self.run_action("sleep"),
                      "ctrl+alt+t": lambda: self.open_app("terminal"), "ctrl+alt+n": lambda: self.open_app("notes"),
-                     "ctrl+alt+f": lambda: self.open_app("files"), "ctrl+alt+h": self.go_home, "alt+0": self.go_home}
+                     "ctrl+alt+f": lambda: self.open_app("files"), "ctrl+alt+a": lambda: self.open_app("apps"),
+                     "ctrl+alt+h": self.go_home, "alt+0": self.go_home}
         if c in shortcuts:
             shortcuts[c]()
             self.dirty()
@@ -308,6 +390,117 @@ class Shell:
             if target.key(ev):
                 self.dirty()
 
+    # -- mouse ------------------------------------------------------------------
+    @staticmethod
+    def _inside(box, x, y):
+        return box[0] <= x <= box[2] and box[1] <= y <= box[3]
+
+    def _pane_at(self, x, y):
+        for pane in self.hits.get("panes", []):
+            if self._inside(pane["box"], x, y):
+                return pane
+        return None
+
+    def handle_mouse(self, ev):
+        now = time.monotonic()
+        self.last_input = now
+        if self.sleepy:
+            self.sleepy = False
+            self.dirty()
+        if ev.kind in ("move", "abs"):
+            if ev.kind == "move":
+                self.px = max(0, min(self.W - 1, self.px + ev.dx * self.mouse_speed))
+                self.py = max(0, min(self.H - 1, self.py + ev.dy * self.mouse_speed))
+            else:
+                if ev.dx >= 0:
+                    self.px = max(0, min(self.W - 1, ev.dx * self.W))
+                if ev.dy >= 0:
+                    self.py = max(0, min(self.H - 1, ev.dy * self.H))
+            self.pointer_on = True
+            self.dirty()
+            x, y = int(self.px), int(self.py)
+            if self.drag:
+                app, cb = self.drag
+                if app.mouse("move", x - cb[0], y - cb[1]):
+                    self.dirty()
+            else:
+                pane = self._pane_at(x, y)
+                if pane and self._inside(pane["content"], x, y):
+                    cb = pane["content"]
+                    pane["app"].mouse("move", x - cb[0], y - cb[1])
+            return
+        x, y = int(self.px), int(self.py)
+        self.pointer_on = True
+        if ev.kind == "wheel":
+            pane = self._pane_at(x, y)
+            if pane and not self.menu:
+                cb = pane["content"]
+                if pane["app"].wheel(ev.steps, x - cb[0], y - cb[1]):
+                    self.dirty()
+            return
+        if ev.kind == "up":
+            if self.drag:
+                app, cb = self.drag
+                self.drag = None
+                if app.mouse("up", x - cb[0], y - cb[1], ev.button):
+                    self.dirty()
+            return
+        self._click(x, y, ev.button)
+        self.dirty()
+
+    def _click(self, x, y, button):
+        if self.exorcise_until:
+            return
+        if self.confirm:
+            box = self.hits.get("confirm")
+            if button == "left" and box and self._inside(box, x, y):
+                action = self.confirm[1]
+                self.confirm = None
+                action()
+            else:
+                self.confirm = None
+            return
+        if self.menu:
+            for box, i in self.hits.get("menu_items", []):
+                if self._inside(box, x, y):
+                    self.run_action(MENU[i][2])
+                    return
+            self.menu = False
+            return
+        if x < 20 and y < BAR:
+            self.menu, self.menu_sel = True, MENU_ROWS[0]
+            return
+        if self.view == "home" or not self.apps:
+            for box, i in self.hits.get("icons", []):
+                if self._inside(box, x, y):
+                    self.home_sel = i
+                    if button == "left":
+                        self.open_app(HOME_ICONS[i][0])
+                    return
+            if button == "right":
+                self.menu, self.menu_sel = True, MENU_ROWS[0]
+            return
+        for box, i in self.hits.get("tabs", []):
+            if self._inside(box, x, y):
+                self._switch(i)
+                return
+        pane = self._pane_at(x, y)
+        if pane is None:
+            if button == "right":
+                self.menu, self.menu_sel = True, MENU_ROWS[0]
+            return
+        if self.split:
+            self.focus = pane["slot"]
+        if self._inside(pane["close"], x, y) and button == "left":
+            self._remove(pane["app"])
+            return
+        cb = pane["content"]
+        if self._inside(cb, x, y):
+            self.drag = (pane["app"], cb)
+            pane["app"].mouse("down", x - cb[0], y - cb[1], button)
+        elif button == "right":
+            self.menu, self.menu_sel = True, MENU_ROWS[0]
+
     def go_home(self):
         self.view, self.menu = "home", False
         self.dirty()
@@ -341,6 +534,7 @@ class Shell:
     def render(self):
         img = Image.new("1", (self.W, self.H), Wt)
         d = ImageDraw.Draw(img)
+        self.hits = {}
         if self.exorcise_until:
             self._draw_exorcise(img, d)
         else:
@@ -355,8 +549,12 @@ class Shell:
                 self._draw_menu(img, d)
             if self.confirm:
                 cx, cy = self.W // 2, self.H // 2
-                gfx.dialogue(img, d, (cx - 110, cy - 28, cx + 110, cy + 28), "GHOSTIE",
-                             [self.confirm[0], "", "enter: yes   esc: no"])
+                box = (cx - 110, cy - 28, cx + 110, cy + 28)
+                gfx.dialogue(img, d, box, "GHOSTIE",
+                             [self.confirm[0], "", "enter or click: yes  esc: no"])
+                self.hits["confirm"] = box
+            if self.pointer_on:
+                sprite(img, POINTER, int(self.px), int(self.py), scale=1)
         with self.lock:
             self.img = img
             self.frame_no += 1
@@ -416,9 +614,11 @@ class Shell:
         return [greet, todo, f"Pi up {self.info.uptime()}."]
 
     def _draw_home(self, img, d):
+        pitch = max(56, min(80, (self.BOTTOM - 24) // ((len(HOME_ICONS) + 1) // 2)))
+        icons = []
         for i, (kind, name) in enumerate(HOME_ICONS):
             col, row = i % 2, i // 2
-            x, y = 14 + col * 62, 28 + row * 80
+            x, y = 14 + col * 62, 24 + row * pitch
             rows = ICONS[kind]
             d.rectangle([x - 3, y - 3, x + 34, y + 2 * len(rows) + 2], fill=Wt)
             sprite(img, rows, x + (32 - 2 * len(rows[0])) // 2, y, scale=2)
@@ -426,6 +626,8 @@ class Shell:
             box = gfx.tag(d, (x + 16, y + 2 * len(rows) + 7), name, F12B if sel else F12, inverse=sel)
             if sel:
                 sprite(img, CURSOR, box[0] - 7, box[1] + 3, scale=1)
+            icons.append(((x - 12, y - 4, x + 46, box[3] + 2), i))
+        self.hits["icons"] = icons
         x0, x1 = 148, self.W - 14
         gfx.rpg_box(d, (x0, 30, x1, 134))
         gfx.big_text(img, ((x0 + x1) // 2, 40), time.strftime("%H:%M"), scale=3)
@@ -449,11 +651,19 @@ class Shell:
     def _draw_apps(self, img, d):
         apps = self._visible()
         boxes = self._pane_boxes()
+        panes = []
         for n, (app, box) in enumerate(zip(apps, boxes)):
             focused = (n == self.focus) or len(apps) == 1
             title = app.name() if app.kind == "reader" else app.title
             content = gfx.window(img, d, box, title, active=focused)
             app.draw(img, d, content, focused and not self.menu)
+            cx, cy = box[2] - 17, box[1] + 7
+            d.rectangle([cx - 2, cy - 2, cx + 10, cy + 10], fill=Wt)
+            sprite(img, CLOSE_BOX, cx, cy, scale=1)
+            panes.append({"box": box, "content": content, "app": app, "slot": n,
+                          "close": (cx - 3, cy - 3, cx + 11, cy + 11)})
+        self.hits["panes"] = panes
+        tabs = []
         y = self.BOTTOM - TABS
         d.rectangle([0, y, self.W - 1, self.BOTTOM - 1], fill=Wt)
         d.line([0, y, self.W, y], fill=B)
@@ -463,6 +673,7 @@ class Shell:
             wdt = int(d.textlength(text, font=F12B)) + 14
             if x + wdt > self.W - 60:
                 break
+            tabs.append(((x, y + 1, x + wdt, self.BOTTOM - 1), i))
             if i == self.active:
                 d.rectangle([x, y + 2, x + wdt, self.BOTTOM - 2], fill=B)
                 sprite(img, CURSOR, x + 2, y + 4, scale=1, invert=True)
@@ -472,18 +683,23 @@ class Shell:
                 d.text((x + 9, y + 2), text, font=F12, fill=B)
             x += wdt + 4
         d.text((self.W - 4, y + 2), "ALT+1-9", font=F12, fill=B, anchor="ra")
+        self.hits["tabs"] = tabs
 
     def _draw_menu(self, img, d):
         x0, y0, wdt = 2, BAR + 1, 196
         hgt = sum(5 if it is None else 15 for it in MENU) + 14
         ix0, iy0, ix1, _ = gfx.rpg_box(d, (x0, y0, x0 + wdt, y0 + hgt))
         y = iy0
+        items = []
         for i, it in enumerate(MENU):
             if it is None:
                 gfx.checker(img, (ix0, y + 2, ix1, y + 3))
                 y += 5
                 continue
             name, key, _ = it
+            items.append(((ix0 - 2, y, ix1 + 2, y + 14), i))
+            if self.pointer_on and ix0 - 2 <= self.px <= ix1 + 2 and y <= self.py <= y + 14:
+                self.menu_sel = i
             if i == self.menu_sel:
                 d.rectangle([ix0 - 2, y, ix1 + 2, y + 14], fill=B)
                 sprite(img, CURSOR, ix0, y + 4, scale=1, invert=True)
@@ -493,6 +709,7 @@ class Shell:
                 d.text((ix0 + 9, y + 1), name, font=F12, fill=B)
                 d.text((ix1, y + 1), key, font=F12, fill=B, anchor="ra")
             y += 15
+        self.hits["menu_items"] = items
 
     def _draw_exorcise(self, img, d):
         W, H = self.W, self.H

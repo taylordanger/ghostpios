@@ -2,14 +2,21 @@
 
   draw(img, d, box, focused)  paint inside box (x0, y0, x1, y1)
   key(ev) -> bool             handle a KeyEvent; True if it was used
+  mouse(kind, x, y, button)   down/up/move at (x, y) inside the box; True to redraw
+  wheel(steps, x, y)          scroll wheel (+ up, - down); True to redraw
   tick(now) -> bool           periodic work; True if it needs a redraw
   close()                     clean up
+  finished                    set True and the shell closes the window
 """
 
+import configparser
 import fcntl
+import glob
 import logging
 import os
 import pty
+import shlex
+import shutil
 import signal
 import struct
 import termios
@@ -28,6 +35,7 @@ BOOKS_DIR = os.path.expanduser("~/books")
 class App:
     title = "app"
     kind = "app"
+    finished = False
 
     def __init__(self, shell):
         self.shell = shell
@@ -36,6 +44,12 @@ class App:
         pass
 
     def key(self, ev):
+        return False
+
+    def mouse(self, kind, x, y, button=""):
+        return False
+
+    def wheel(self, steps, x, y):
         return False
 
     def tick(self, now):
@@ -54,19 +68,27 @@ def _term_name():
 
 
 class TerminalApp(App):
-    """A real login shell in a pseudo-terminal, drawn from pyte's screen."""
+    """A real login shell in a pseudo-terminal, drawn from pyte's screen.
+    With `command`, it runs that instead (raspi-config, nmtui, htop...) and
+    the window closes when it exits cleanly."""
     title = "terminal"
     kind = "terminal"
 
-    def __init__(self, shell, cols=62, rows=17):
+    def __init__(self, shell, cols=62, rows=17, command=None, title=None, kind=None):
         super().__init__(shell)
         import pyte
         self.pyte = pyte
+        self.command = command
+        if title:
+            self.title = title
+        if kind:
+            self.kind = kind
         self.cols, self.rows = cols, rows
         self.screen = pyte.Screen(cols, rows)
         self.stream = pyte.ByteStream(self.screen)
         self.lock = threading.Lock()
         self.closed = False
+        self.exit_status = None
         self.pid = self.fd = None
         self._spawn()
 
@@ -74,11 +96,14 @@ class TerminalApp(App):
         env = dict(os.environ, TERM=_term_name(), COLUMNS=str(self.cols), LINES=str(self.rows))
         env.pop("DISPLAY", None)
         shell = os.environ.get("SHELL") or "/bin/bash"
+        argv = list(self.command) if self.command else [shell, "-l"]
         pid, fd = pty.fork()
         if pid == 0:
             try:
                 os.chdir(os.path.expanduser("~"))
-                os.execvpe(shell, [shell, "-l"], env)
+                os.execvpe(argv[0], argv, env)
+            except OSError as exc:
+                os.write(2, f"can't run {argv[0]}: {exc.strerror}\r\n".encode())
             finally:
                 os._exit(127)
         self.pid, self.fd = pid, fd
@@ -103,14 +128,24 @@ class TerminalApp(App):
             with self.lock:
                 self.stream.feed(data)
             self.shell.dirty()
+        status = 0
         try:
-            os.waitpid(self.pid, 0)
+            status = os.waitstatus_to_exitcode(os.waitpid(self.pid, 0)[1])
         except ChildProcessError:
             pass
         try:
             os.close(fd)
         except OSError:
             pass
+        if self.command:             # a program, not a shell: close when it's done
+            if status == 0 or self.closed:
+                self.finished = True
+            else:                    # keep the window so the error can be read
+                self.exit_status = status
+                with self.lock:
+                    self.stream.feed(f"\r\n[exited with status {status}: any key closes]".encode())
+            self.shell.dirty()
+            return
         if not self.closed:          # `exit` gives you a fresh shell, like a console
             with self.lock:
                 self.screen.reset()
@@ -133,6 +168,9 @@ class TerminalApp(App):
                     pass
 
     def key(self, ev):
+        if self.exit_status is not None:
+            self.finished = True
+            return True
         data = ev.terminal_bytes()
         if data and self.fd is not None:
             try:
@@ -263,6 +301,25 @@ class NotesApp(App):
             self._save()
         return True
 
+    def mouse(self, kind, x, y, button=""):
+        if kind != "down" or button != "left":
+            return False
+        r = min(len(self.lines) - 1, self.top + max(0, y) // 15)
+        ln = self.lines[r]
+        box = ln.startswith(("[ ] ", "[x] "))
+        if box and x < 11:
+            self.lines[r] = ("[x] " if ln[1] == " " else "[ ] ") + ln[4:]
+            self._save()
+        off = 4 if box else 0
+        self.row = r
+        self.col = max(0, min(len(ln), off + (x - (13 if box else 0) + 3) // CELL_W))
+        return True
+
+    def wheel(self, steps, x, y):
+        self.row = max(0, min(len(self.lines) - 1, self.row - steps * 3))
+        self.col = min(self.col, len(self.lines[self.row]))
+        return True
+
     def draw(self, img, d, box, focused):
         x0, y0, x1, y1 = box
         rows = max(1, (y1 - y0) // 15)
@@ -370,6 +427,22 @@ class FilesApp(App):
             return False
         return True
 
+    def mouse(self, kind, x, y, button=""):
+        if kind != "down" or button != "left" or y < 16:
+            return False
+        idx = self.top + (y - 16) // 14
+        if idx >= len(self.entries):
+            return False
+        if idx == self.sel:          # click the highlighted one again to open it
+            self._go(self.entries[idx])
+        else:
+            self.sel = idx
+        return True
+
+    def wheel(self, steps, x, y):
+        self.sel = max(0, min(len(self.entries) - 1, self.sel - steps * 3))
+        return True
+
     def _go(self, name):
         if name == "..":
             old = os.path.basename(self.cwd)
@@ -458,6 +531,17 @@ class ReaderApp(App):
             return False
         return True
 
+    def mouse(self, kind, x, y, button=""):
+        if kind != "down" or button != "left" or not self.layout_for:
+            return False
+        step = 1 if x > self.layout_for[0] // 2 else -1    # right half: next page
+        self.page = max(0, min(len(self.pages) - 1, self.page + step))
+        return True
+
+    def wheel(self, steps, x, y):
+        self.page = max(0, min(len(self.pages) - 1, self.page - steps))
+        return True
+
     def draw(self, img, d, box, focused):
         x0, y0, x1, y1 = box
         if self.layout_for != (x1 - x0, y1 - y0):
@@ -501,6 +585,13 @@ class GhostieApp(App):
             return True
         return False
 
+    def mouse(self, kind, x, y, button=""):
+        if kind == "down":
+            self.i = (self.i + 1) % len(LINES)
+            self.mood = "spooked" if self.i % 3 == 0 else "happy"
+            return True
+        return False
+
     def draw(self, img, d, box, focused):
         from .gfx import dialogue
         x0, y0, x1, y1 = box
@@ -512,5 +603,200 @@ class GhostieApp(App):
         d.text(((x0 + x1) // 2, y0 + 148), "enter: next", font=F12, fill=B, anchor="ma")
 
 
+# --- apps & settings ------------------------------------------------------------
+def _sudo(argv):
+    return argv if os.geteuid() == 0 else ["sudo"] + argv
+
+
+def _pause(cmd):
+    """Run a shell line, then wait for Enter so the output can be read."""
+    return ["/bin/sh", "-c", cmd + "; echo; printf 'Done. Enter closes this window. '; read x"]
+
+
+def settings_command():
+    if shutil.which("raspi-config"):
+        return _sudo(["raspi-config"])
+    return None
+
+
+def pi_tools():
+    """Raspberry Pi OS's own setup tools, run in a terminal window."""
+    tools = []
+    if settings_command():
+        tools.append(("Settings (raspi-config)", "term", settings_command(), "settings"))
+    if shutil.which("nmtui"):
+        tools.append(("Wi-Fi & network", "term", _sudo(["nmtui"]), "network"))
+    url = getattr(getattr(_shell_cfg, "cfg", None), "update_url", "") or UPDATE_URL
+    if shutil.which("curl") and os.path.exists("/opt/ghostink"):
+        tools.append(("Update ghostpios", "term", _pause(
+            "set -e; cd /tmp; rm -rf ghostpios-update; mkdir ghostpios-update; cd ghostpios-update; "
+            f"echo 'Fetching {url}'; curl -fsSL '{url}' | tar xz --strip-components=1; "
+            "mode=$(sed -n 's/^mode *= *//p' /boot/firmware/ghostink.txt 2>/dev/null | tail -n1); "
+            + " ".join(_sudo(["bash", "install.sh"])) + " --${mode:-shell}; "
+            "echo; echo 'Updated. The shell restarts when this window closes.'; "
+            "touch /tmp/ghostink-restart"), "update-ghostpios"))
+    if shutil.which("apt-get"):
+        tools.append(("Update everything", "term",
+                      _pause(" ".join(_sudo(["apt-get", "update"])) + " && " +
+                             " ".join(_sudo(["apt-get", "-y", "full-upgrade"]))), "update"))
+    return tools
+
+
+UPDATE_URL = "https://github.com/taylordanger/ghostpios/archive/refs/heads/main.tar.gz"
+_shell_cfg = None   # set by AppsApp so pi_tools() can see the config
+
+# Programs worth having on a Pi, installable from the Apps list. (package, label)
+STARTER = [("thonny", "Thonny (Python IDE)"), ("chromium", "Chromium (web)"),
+           ("mousepad", "Mousepad (text editor)"), ("galculator", "Calculator"),
+           ("pcmanfm", "PCManFM (file manager)"), ("htop", "htop (task manager)")]
+SKIP_DESKTOP = {"debian-xterm", "debian-uxterm", "xterm", "uxterm", "display-im6.q16", "vim", "nvim"}
+FIELD_CODES = ("%f", "%F", "%u", "%U", "%i", "%c", "%k", "%d", "%D", "%n", "%N", "%v", "%m")
+
+
+def desktop_programs():
+    """Installed programs from their .desktop files: (label, "x" | "term", argv, id)."""
+    seen, out = set(), []
+    dirs = ["/usr/share/applications", "/usr/local/share/applications",
+            os.path.expanduser("~/.local/share/applications")]
+    for path in sorted(p for d in dirs for p in glob.glob(os.path.join(d, "*.desktop"))):
+        did = os.path.basename(path)[:-8]
+        if did in seen or did in SKIP_DESKTOP:
+            continue
+        cp = configparser.RawConfigParser(strict=False, interpolation=None)
+        try:
+            cp.read(path, encoding="utf-8")
+            e = cp["Desktop Entry"]
+        except (configparser.Error, KeyError, UnicodeDecodeError):
+            continue
+        if e.get("Type", "Application") != "Application" or e.get("NoDisplay", "").lower() == "true" \
+                or e.get("Hidden", "").lower() == "true" or not e.get("Exec"):
+            continue
+        try:
+            argv = [a for a in shlex.split(e["Exec"]) if a not in FIELD_CODES and not a.startswith("%")]
+        except ValueError:
+            continue
+        if not argv or not shutil.which(argv[0]):
+            continue
+        if "TerminalEmulator" in e.get("Categories", ""):   # the shell has its own terminal
+            continue
+        seen.add(did)
+        kind = "term" if e.get("Terminal", "").lower() == "true" else "x"
+        out.append((e.get("Name", did), kind, argv, did))
+    out.sort(key=lambda t: t[0].lower())
+    return out
+
+
+class AppsApp(App):
+    """Everything else on the Pi: its setup tools, installed programs (GUI ones
+    run in a window here), and a few to install."""
+    title = "apps"
+    kind = "apps"
+
+    def __init__(self, shell):
+        super().__init__(shell)
+        global _shell_cfg
+        _shell_cfg = shell
+        self.sel = 0
+        self.top = 0
+        self._load()
+
+    def _load(self):
+        rows = [("RASPBERRY PI", "head", None, None)]
+        rows += [(label, kind, argv, ident) for label, kind, argv, ident in pi_tools()]
+        progs = desktop_programs()
+        rows.append(("PROGRAMS", "head", None, None))
+        if progs:
+            rows += progs
+        else:
+            rows.append(("None with windows yet. Add some below.", "note", None, None))
+        have = {p[3] for p in progs}
+        missing = [(pkg, label) for pkg, label in STARTER
+                   if pkg not in have and not shutil.which(pkg) and not shutil.which(pkg + "-browser")]
+        if missing:
+            rows.append(("ADD PROGRAMS", "head", None, None))
+            for pkg, label in missing:
+                cmd = _pause(" ".join(_sudo(["apt-get", "install", "-y", pkg])))
+                rows.append((f"+ {label}", "install", cmd, pkg))
+        self.rows = rows
+        self.pickable = [i for i, r in enumerate(rows) if r[1] not in ("head", "note")]
+        self.sel = min(self.sel, len(self.pickable) - 1)
+
+    def _launch(self, row):
+        label, kind, argv, ident = row
+        sh = self.shell
+        if kind == "x":
+            sh.open_window(label, argv, ident)
+        elif kind == "term":
+            sh.open_command(label, argv, ident)
+        elif kind == "install":
+            app = sh.open_command(f"install {ident}", argv, f"install-{ident}")
+            if app:
+                app.on_finish = self._load
+
+    def key(self, ev):
+        if ev.name in ("up", "down"):
+            self.sel = max(0, min(len(self.pickable) - 1, self.sel + (1 if ev.name == "down" else -1)))
+        elif ev.name in ("pageup", "pagedown"):
+            self.sel = max(0, min(len(self.pickable) - 1, self.sel + (8 if ev.name == "pagedown" else -8)))
+        elif ev.name == "enter" and self.pickable:
+            self._launch(self.rows[self.pickable[self.sel]])
+        elif ev.name == "f5":
+            self._load()
+        else:
+            return False
+        return True
+
+    def mouse(self, kind, x, y, button=""):
+        if kind != "down" or button != "left":
+            return False
+        idx = self.top + y // 14
+        if idx in self.pickable:
+            p = self.pickable.index(idx)
+            if p == self.sel:
+                self._launch(self.rows[idx])
+            self.sel = p
+            return True
+        return False
+
+    def wheel(self, steps, x, y):
+        self.sel = max(0, min(len(self.pickable) - 1, self.sel - steps * 2))
+        return True
+
+    def draw(self, img, d, box, focused):
+        x0, y0, x1, y1 = box
+        rows = max(1, (y1 - y0) // 14)
+        cur = self.pickable[self.sel] if self.pickable else 0
+        if cur < self.top + 1:
+            self.top = max(0, cur - 1)
+        elif cur >= self.top + rows:
+            self.top = cur - rows + 1
+        for i, (label, kind, _, _) in enumerate(self.rows[self.top:self.top + rows]):
+            y = y0 + i * 14
+            idx = self.top + i
+            if kind == "head":
+                d.text((x0, y + 1), label, font=F12B, fill=B)
+                tw = int(d.textlength(label, font=F12B))
+                d.line([x0 + tw + 4, y + 7, x1, y + 7], fill=B)
+                continue
+            if kind == "note":
+                d.text((x0 + 9, y), label[:(x1 - x0 - 9) // CELL_W], font=F12, fill=B)
+                continue
+            sel = idx == cur
+            if sel:
+                d.rectangle([x0 - 2, y - 1, x1 + 2, y + 12], fill=B if focused else Wt, outline=B)
+                sprite(img, CURSOR, x0, y + 3, scale=1, invert=focused)
+            ink = Wt if (sel and focused) else B
+            d.text((x0 + 9, y), label[:(x1 - x0 - 40) // CELL_W], font=F12, fill=ink)
+            tag = {"x": "window", "term": "text", "install": "apt"}[kind]
+            d.text((x1, y), tag, font=F12, fill=ink, anchor="ra")
+
+
+def _settings(shell):
+    cmd = settings_command()
+    if not cmd:
+        raise RuntimeError("raspi-config isn't installed")
+    return TerminalApp(shell, command=cmd, title="settings", kind="settings")
+
+
 APP_TYPES = {"terminal": TerminalApp, "notes": NotesApp, "stats": StatsApp, "files": FilesApp,
-             "reader": ReaderApp, "ghostie": GhostieApp}
+             "reader": ReaderApp, "ghostie": GhostieApp, "apps": AppsApp, "settings": _settings}

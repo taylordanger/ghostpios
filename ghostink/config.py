@@ -44,6 +44,7 @@ class Config:
     sleep_after_s: int = 120     # put the panel to sleep after this much quiet (0 = never)
 
     keyboard: bool = True        # forward USB/Bluetooth keyboards into the session
+    mouse_speed: float = 0.6     # shell mode: pointer pixels per mouse count
     display: int = 7             # X display number used for the hidden screen
     exit_card: bool = True       # leave a "stopped" card on the panel when ghostink exits
 

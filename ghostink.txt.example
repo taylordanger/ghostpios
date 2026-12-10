@@ -35,6 +35,9 @@
 #cleanup_min_partials = 8  # skip the idle cleanup if fewer fast refreshes happened
 #threshold = 128
 
+# Shell mode: how fast the mouse pointer moves (pixels per mouse count).
+#mouse_speed = 0.6
+
 # Keyboards (USB or Bluetooth) typed into the session. Ctrl+Alt+R = full refresh
 # (in shell mode: the exorcism). In shell mode F1 opens the ghost menu.
 #keyboard = yes

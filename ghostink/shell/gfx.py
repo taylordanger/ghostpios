@@ -161,9 +161,62 @@ ICONS = {
         "XXXXXXXXXXXXXXXX",
     ],
     "ghostie": ["  " + r + "  " for r in MINI_GHOST],
+    "apps": [
+        "                ",
+        " XXXXXX  XXXXXX ",
+        " XooooX  XooooX ",
+        " XoXXoX  XoooXX ",
+        " XoXXoX  XooXoX ",
+        " XooooX  XoXooX ",
+        " XXXXXX  XXXXXX ",
+        "                ",
+        " XXXXXX  XXXXXX ",
+        " X::::X  XooooX ",
+        " X::::X  XoXXoX ",
+        " X::::X  XoXXoX ",
+        " X::::X  XooooX ",
+        " XXXXXX  XXXXXX ",
+    ],
+    "settings": [
+        "      XXXX      ",
+        "  XX  XooX  XX  ",
+        " XooXXXooXXXooX ",
+        " XooooooooooooX ",
+        "  XoooXXXXoooX  ",
+        "XXXooXX  XXooXXX",
+        "XoooX      XoooX",
+        "XoooX      XoooX",
+        "XXXooXX  XXooXXX",
+        "  XoooXXXXoooX  ",
+        " XooooooooooooX ",
+        " XooXXXooXXXooX ",
+        "  XX  XooX  XX  ",
+        "      XXXX      ",
+    ],
 }
 
 CURSOR = ["X    ", "XX   ", "XoX  ", "XooX ", "XoX  ", "XX   ", "X    "]
+# The mouse pointer: black with a white rim, so it shows on black and on white.
+POINTER = [
+    "X          ",
+    "XX         ",
+    "XoX        ",
+    "XooX       ",
+    "XoooX      ",
+    "XooooX     ",
+    "XoooooX    ",
+    "XooooooX   ",
+    "XoooooooX  ",
+    "XooooXXXXX ",
+    "XooXooX    ",
+    "XoX XooX   ",
+    "XX  XooX   ",
+    "X    XooX  ",
+    "     XooX  ",
+    "      XX   ",
+]
+CLOSE_BOX = ["XXXXXXXXX", "XoooooooX", "XoXoooXoX", "XooXoXooX", "XoooXoooX", "XooXoXooX",
+             "XoXoooXoX", "XoooooooX", "XXXXXXXXX"]
 DOWN_ARROW = ["XXXXXXX", " XoooX ", "  XoX  ", "   X   "]
 
 

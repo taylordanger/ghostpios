@@ -98,7 +98,7 @@ check("reader opened the book and paged", shell.apps[shell.active].kind == "read
       and shell.apps[shell.active].page == 1)
 
 kb.press(59)                           # F1: ghost menu
-for _ in range(5):
+for _ in range(7):
     kb.press(K.DOWN)                   # down to Stats
 snap("06-menu")
 kb.press(K.ENTER)
@@ -106,7 +106,7 @@ snap("07-stats")
 check("stats opened from the menu", shell.apps[shell.active].kind == "stats")
 
 kb.press(11, (K.LEFTALT,))             # alt+0: home
-shell.home_sel = 5
+shell.home_sel = 7
 kb.press(K.ENTER)                      # Ghostie
 kb.press(K.ENTER)
 snap("08-ghostie")
@@ -122,7 +122,7 @@ check("exorcise ended in a full refresh", "full" in panel.history[len(before):])
 
 kb.press(11, (K.LEFTALT,))
 kb.press(59)
-for _ in range(7):
+for _ in range(9):
     kb.press(K.DOWN)                   # Sleep panel
 kb.press(K.ENTER)
 wait(1.5)

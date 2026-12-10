@@ -10,11 +10,7 @@ If you'd rather keep your existing install, **ghostink** is the piece that does 
 
 The name is a pun on e-paper ghosting. ghostink manages the ghosting for you.
 
-> **Status: v0.3, not yet tested on real hardware.** Everything below runs end to end on a development machine with a simulated panel:
-> - the shell, with a real bash in its terminal; the headless labwc desktop → wayvnc → ghostink path; terminal mode
-> - the setup page, and the image builder (against a stand-in Pi OS image)
->
-> Every panel profile has been checked against Waveshare's own driver code with fake GPIO/SPI. The first boot on real glass is next.
+> **Status: v0.4.** First boot and the shell run on a real Pi 5 with a 4.2" V2. The mouse, Apps and GUI windows are new in this version and so far tested only in simulation: scripted runs against a simulated panel, including a real X11 program getting keys and clicks. Every panel profile has been checked against Waveshare's own driver code with fake GPIO/SPI; only the 4.2" V2 has been on real glass.
 
 ![The ghostpios shell on a simulated 400x300 panel](docs/shell-simulated.png)
 
@@ -35,13 +31,16 @@ There are two images: **shell** (Pi OS Lite plus the ghostpios shell, the small 
 
 ghostink draws every frame of the shell itself, in pure black and white, sized to the panel. Nothing animates, nothing blinks, so the panel only refreshes when something you did changed the picture. Most actions are a single fast partial refresh.
 
-Keys (a keyboard is all you need; no mouse):
+A keyboard is all you need. A mouse works too: click icons, tabs, menu items and a window's **[x]**; right-click outside a window for the ghost menu; the wheel scrolls lists and turns reader pages. In lists, click once to pick and again to open (e-paper is too slow for double-clicks). The pointer hides while you type. Each move costs a quick partial refresh, so it hops rather than glides; `mouse_speed` in `ghostink.txt` sets how far.
+
+Keys:
 
 | Key | Does |
 |---|---|
 | **F1** (or Super / Menu) | the ghost menu: apps, exorcise, sleep, restart, shut down |
 | arrows + **Enter** | pick an icon on the home screen |
 | **Ctrl+Alt+T / N / F** | open Terminal / Notes / Files |
+| **Ctrl+Alt+A** | open Apps |
 | **Alt+1…9**, **Alt+Tab** | switch between open apps |
 | **Alt+0** or **Ctrl+Alt+H** | home |
 | **Alt+S** | split view (two apps side by side), **Alt+←/→** moves focus |
@@ -57,6 +56,11 @@ The apps:
 - **Reader**: paged reading for `.txt` files, from `~/books` by default. Space / arrows turn pages.
 - **Stats**: CPU, memory, temperature, disk, IP address and uptime. Updates every 10 s.
 - **Ghostie**: lives on the home screen, gets sleepy when you leave, spooked when you exorcise.
+- **Settings**: Raspberry Pi OS's own `raspi-config`, in a window: Wi-Fi country, SSH, interfaces, localisation, boot options, the lot.
+- **Apps**: everything else on the Pi.
+  - *Raspberry Pi*: Settings, Wi-Fi & network (`nmtui`), **Update ghostpios** (pulls the latest from GitHub and restarts the shell), Update everything (`apt full-upgrade`).
+  - *Programs*: every installed program with a menu entry. Text ones (htop...) open in a terminal window. **GUI ones open in a window too**: each gets its own invisible X screen the size of the window, dithered to 1-bit, with your keys and mouse passed in. Chromium at 400×300 in black and white is a sight, but it works.
+  - *Add programs*: one-click `apt install` for Thonny, Chromium, Mousepad, a calculator, PCManFM and htop. Anything else: `sudo apt install` in the terminal, then it shows up here.
 
 The bottom bar shows CPU and memory, and the **EXO** gauge, which fills as partial refreshes pile up. When it's full, the next refresh is a full one.
 
@@ -205,7 +209,8 @@ Logs: `~/.cache/ghostink/ghostink.log` in every mode, and `journalctl -u ghostin
 ```sh
 mkdir -p ~/.config/ghostink
 printf 'panel = mock\nkeyboard = no\n' > ~/.config/ghostink/ghostink.txt
-python3 -m ghostink -v shell               # needs python3-pyte (+ fonts-terminus-otb for the real look)
+python3 -m ghostink -v shell               # needs python3-pyte (+ fonts-terminus-otb for the real look,
+                                           #   xvfb + python3-xlib for GUI programs in windows)
 python3 -m ghostink -v terminal            # needs xvfb + xterm
 # or the desktop path, with any labwc config (needs labwc, wayvnc, wlr-randr):
 printf 'panel = mock\ndesktop_session = labwc\ndesktop_backends = headless\ndesktop_renderer = pixman\n' \
@@ -220,11 +225,12 @@ Tests:
 - `tests/test_setup_desktop.py`: the lightdm/service/config switches on fake Pi OS trees
 - `tests/test_shell.py`: a scripted session through every shell app, checking which refreshes it causes
 - `tests/test_firstboot.py`: the first-boot account form, and (as root) the account rename itself
+- `tests/test_shell_mouse.py`: the mouse, Apps, Settings, and a real X11 program in a shell window getting keys and clicks
 
 ## Not yet
 
 - Testing on real hardware (first up: a Pi 5 with a 4.2" V2)
-- Touch panels (Waveshare's touch HATs) as input devices, and a pointer in the shell
+- Waveshare's touch HATs (their touch chips talk I2C, not USB; USB touchscreens already work as a pointer)
 - Wi-Fi setup from the shell (for now: `sudo nmtui` in the terminal)
 - 4-gray mode for panels that support it
 - Panels from other makers (Pimoroni Inky, Adafruit bonnets, IT8951 boards). Each needs a small adapter that implements `show_full` / `show_partial` / `sleep`.
