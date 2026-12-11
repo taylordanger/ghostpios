@@ -20,7 +20,7 @@ A 1-bit e-paper desktop for Raspberry Pi. Wire up a panel, plug in a keyboard, a
 
 | Mode | What appears on the panel |
 |---|---|
-| **Shell** · default | The 1-bit GhostPiOS desktop with Terminal, Notes, Files, Reader, Stats, and Ghostie. Runs on Raspberry Pi OS Lite. |
+| **Shell** · default | The 1-bit GhostPiOS desktop with Terminal, Notes, Files, Reader, Web, Stats, and Ghostie. Runs on Raspberry Pi OS Lite. |
 | **Desktop** | The regular Raspberry Pi desktop mirrored onto e-paper. |
 | **Terminal** | A full-screen login shell that works on panels as small as 1.54 inches. |
 
@@ -53,14 +53,16 @@ A keyboard is all you need. A mouse works too: click icons, tabs and menu items,
 | arrows + **Enter** | pick an icon on the home screen |
 | **Ctrl+Alt+T / N / F** | open Terminal / Notes / Files |
 | **Ctrl+Alt+A** | open Apps |
+| **Ctrl+Alt+W** | open Web |
+| **Ctrl+Alt+D** | in a program's window (Chromium, NetSurf...): switch between sharp text and dithered pictures |
 | **Alt+1…9**, **Alt+Tab** | switch between open apps |
 | **Alt+0** or **Ctrl+Alt+H** | home |
 | **Alt+S** | split view (two apps side by side), **Alt+←/→** moves focus |
-| **Esc** | back: closes the shell's own apps (Apps, Files, Notes, Reader, Stats, Ghostie). In the terminal and in programs, Esc belongs to the program; use Alt+W there |
+| **Esc** | back: closes the shell's own apps (Apps, Files, Notes, Reader, Web, Stats, Ghostie). In the terminal and in programs, Esc belongs to the program; use Alt+W there |
 | **Alt+W** | close the app |
 | **Ctrl+Alt+R** | exorcise: a full refresh that wipes the ghosting |
 | **Ctrl+Alt+S** | put the panel to sleep (any key wakes it) |
-| **Alt+M** | with [two panels](#two-panels): move the app to the other screen; in the Reader, open it as a two-page book |
+| **Alt+M** | with [two panels](#two-panels): move the app to the other screen; in the Reader or Web, open the page as a two-page book |
 
 ### Built-in apps
 
@@ -68,13 +70,15 @@ A keyboard is all you need. A mouse works too: click icons, tabs and menu items,
 - **Notes**: one plain text file, `~/.local/share/ghostink/notes.txt`. Lines starting `[ ]` become checkboxes, **Alt+X** ticks them, and Ghostie counts what's left on the home screen.
 - **Files**: browse your home folder. Enter opens a folder, or opens a text file in the reader. Backspace goes up.
 - **Reader**: EPUB and plain-text books from `~/books`. [More below](#the-reader).
-- **Stats**: CPU, memory, temperature, disk, IP address and uptime. Updates every 10 s.
+- **Web**: the internet as pages you turn. [More below](#the-web).
+- **Stats** (in the F1 menu): CPU, memory, temperature, disk, IP address and uptime. Updates every 10 s.
 - **Ghostie**: your pet. Feed it, pet it, lose at hide and seek. [More below](#ghostie).
 - **Settings**: Raspberry Pi OS's own `raspi-config`, in a window: Wi-Fi country, SSH, interfaces, localisation, boot options, the lot.
-- **Apps**: everything else on the Pi.
+- **Apps**: everything else.
+  - *GhostPiOS*: the shell's other apps: Web, Feeds, Tides & weather, Send to Ghostie, Writer, Bench, Adventures, Gallery, Timer, Shelf and Stats. [More below](#more-apps).
   - *Raspberry Pi*: Settings, Wi-Fi & network (`nmtui`), **Update ghostpios** (pulls the latest from GitHub and restarts the shell), Update everything (`apt full-upgrade`).
-  - *Programs*: every installed program with a menu entry. Text ones (htop...) open in a terminal window. **GUI ones open in a window too**: each gets its own invisible X screen the size of the window, dithered to 1-bit, with your keys and mouse passed in. Chromium at 400×300 in black and white is a sight, but it works.
-  - *Add programs*: one-click `apt install` for Thonny, Chromium, Mousepad, a calculator, PCManFM and htop. Anything else: `sudo apt install` in the terminal, then it shows up here.
+  - *Programs*: every installed program with a menu entry. Text ones (htop, w3m, Lynx...) open in a terminal window. **GUI ones open in a window too**: each gets its own invisible X screen the size of the window, turned 1-bit, with your keys and mouse passed in. Browsers and editors start **sharp** (a plain black-or-white cut: crisp letters); everything else is dithered (smoother pictures). **Ctrl+Alt+D** flips a window between the two.
+  - *Add programs*: one-click `apt install` for Thonny, Chromium, NetSurf, w3m, Lynx, Mousepad, a calculator, PCManFM, htop and frotz. Anything else: `sudo apt install` in the terminal, then it shows up here.
 
 Plug in a mouse or keyboard and Ghostie says so (F1 → About lists what's connected). The tab bar always shows how to get back out of the current window.
 
@@ -97,6 +101,39 @@ Drop `.epub` or `.txt` files into `~/books` (over `scp`, a USB stick and Files, 
 | Esc | back to the library |
 
 A click on the right half of the page turns forward, the left half goes back. With [two panels](#two-panels), **Alt+M** opens the book across both.
+
+### The web
+
+![The Web app: the start page, an article, a photo dithered for the panel, and Ghostie standing in for a picture that's too big](docs/web-simulated.png)
+
+The Web app reads the internet the way the Reader reads books. It fetches a page, keeps the article and leaves out the menus, sidebars, ads and footers ([readability-lxml](https://github.com/buriy/python-readability) does the finding when it's installed, as it is on the image; otherwise a simpler guess), then lays it out in the shell's own font, a page at a time. No scrolling, so no smear of partial refreshes.
+
+- **Links** are underlined and numbered: type the number and press Enter, press Tab to step through the ones on the page, or click. **Backspace** goes back, to the same spot.
+- **g** (or Ctrl+L) goes to an address; type words instead and it searches. **/** searches straight away, on DuckDuckGo's plain HTML page (`web_search` in `ghostink.txt` changes that).
+- **Pictures** get a fixed slot, so the text never jumps when they arrive, and they're dithered as photos. One that's too big (over `web_image_kb`, 1.5 MB by default), broken, or switched off (`web_images = off`) gets Ghostie instead, eating it, hiding it or napping on it, with the picture's description. Click the card or press **i** to load it anyway. Tracking pixels and icons are left out entirely.
+- **f** swaps between the article and the whole page (for front pages and forums where the guess is wrong).
+- **b** bookmarks the page, **m** lists bookmarks, **h** history, **s** the start page, **r** reloads.
+- **o** opens the page in a real browser (NetSurf, Chromium or Firefox, whichever is installed) for sites that need JavaScript; **w** opens it in w3m or Lynx for forms and logins.
+- Downloads: an EPUB goes into `~/books` with a link to read it now; anything else goes to `~/Downloads`.
+- With two panels, **Alt+M** spreads a long read across both.
+
+It's a reader, not a full browser: no JavaScript, no forms, no logins. Bookmarks and history live in `~/.local/share/ghostink/web.json`.
+
+### More apps
+
+![Tides & weather, Send to Ghostie, Bench, Writer, Timer and Shelf, in the simulator](docs/apps-simulated.png)
+
+All in **Apps**, under GhostPiOS. Everything they keep stays on the Pi, as plain files you can get at.
+
+- **Tides & weather** (US places): today's tide as a curve with the highs and lows, from NOAA's nearest prediction station; the National Weather Service's forecast and any alerts. The first time, type a town, a ZIP code or `lat,lon` (looked up on OpenStreetMap); it's kept in `~/.local/share/ghostink/place.json`. Tides are fetched once a day, the forecast every half hour, and the next tide shows on screen 2's status screen too. **p** changes the place, **r** refreshes. `place` and `tide_station` in `ghostink.txt` set them ahead of time.
+- **Feeds**: RSS and Atom (Hackaday to start with). **a** adds one; a site's own address is fine, its feed is found. Posts open in Web, straight from the feed when it carries the whole post (so they read offline). **m** marks a feed read, **d d** removes it.
+- **Send to Ghostie**: on your phone, open `http://<the Pi's name>.local:8475` (the app shows the address and a four-digit code). Send a link and it opens in Web; send text and **n** puts it in Notes; send a file and it lands in `~/books` (EPUB, .txt), `~/Pictures`, `~/games` (story files) or `~/Downloads`. Ghostie tells you when something arrives. Without the code nothing gets in, and ten wrong tries lock that address out for a minute. `inbox = off` turns it off.
+- **Writer**: a quiet place to type, files in `~/writing`. 16px text (Ctrl+- for 12px), words counted, saved as you go. The page jumps half a screen at the bottom instead of scrolling line by line. **Ctrl+E** turns it into an EPUB in `~/books` (lines starting `#` become chapters); `writer_author` names you in it.
+- **Bench**: a serial monitor for ESP32s, Arduinos and Picos on USB. Redraws at most once a second, so a chatty board doesn't keep the panel flashing; everything is logged to `~/bench`. **b** baud rate, **space** pause, **Enter** send a line, **r** reset the board (the ESP32 DTR/RTS dance).
+- **Adventures**: interactive fiction (.z3/.z5/.z8 story files) in `~/games`, played with frotz in a terminal window. **f** opens the IF Archive in Web; download a story there and it lands in `~/games`.
+- **Gallery**: pictures in `~/Pictures`, dithered for the panel. **s** runs a slideshow, one picture every `gallery_every` minutes: a photo frame that costs nothing between changes.
+- **Timer**: **p** Pomodoro (25 on, 5 off, a long break every fourth), **n** a countdown, **a** an alarm at a time. They go off with the app closed and survive a restart; the bottom bar shows the next one, and an alert comes up when it's time.
+- **Shelf**: catalogues of what you collect (films, LaserDiscs, books, records), one CSV file per shelf in `~/shelf`, so a spreadsheet opens them too. **a** add, **e** edit, **/** find, **s** sort, **d d** remove.
 
 ### Ghostie
 
@@ -361,6 +398,8 @@ Tests:
 - `tests/test_reader.py`: EPUB 3, EPUB 2 and Gutenberg-style text, contents, bookmarks, and reopening at the same place on a different panel
 - `tests/test_pocket.py`: every battery board against fake I2C chips, a fake `pisugar-server` and a fake sysfs; the warnings and the low-battery shutdown; buttons
 - `tests/test_pet.py`: Ghostie over days of fake time: hunger, moods, feeding, petting, hide and seek, exorcisms, absences, sprite packs
+- `tests/test_more_apps.py`: Tides & weather, Feeds, Send to Ghostie, Bench, Writer, Adventures, Gallery, Timer and Shelf, against a local server pretending to be NOAA, the Weather Service, OpenStreetMap and some blogs, and a pseudo-terminal pretending to be an ESP32
+- `tests/test_web.py`: the Web app against a little local web server: article finding, links, back, bookmarks, search results, pictures and Ghostie cards, downloads, two panels (run it again with `WEB_NO_READABILITY=1` for the built-in article finder)
 
 ## Roadmap
 
@@ -378,4 +417,4 @@ The board shows the logo and icon designs for GhostPiOS.
 
 ## Credits
 
-Panel drivers: Waveshare's [e-Paper](https://github.com/waveshareteam/e-Paper) Python library, unmodified and pinned to one commit. Release zips include it in `vendor/waveshare_epd/`. In a git checkout, `install.sh` and the image builder fetch it with `vendor/fetch-waveshare.sh` (or run that yourself before the tests). See the license header in each driver file. Built on Raspberry Pi OS, labwc, wlroots, wayvnc and pyte. The shell's text is Terminus, a bitmap font by Dimitar Zhekov. Ghostie, its icons and the window styling come from Ghostie OS, by TheCatwoman.
+Panel drivers: Waveshare's [e-Paper](https://github.com/waveshareteam/e-Paper) Python library, unmodified and pinned to one commit. Release zips include it in `vendor/waveshare_epd/`. In a git checkout, `install.sh` and the image builder fetch it with `vendor/fetch-waveshare.sh` (or run that yourself before the tests). See the license header in each driver file. Built on Raspberry Pi OS, labwc, wlroots, wayvnc and pyte. The shell's text is Terminus, a bitmap font by Dimitar Zhekov. The Web app finds articles with readability-lxml (Apache 2.0) when it's installed. Tides & weather uses NOAA's tide predictions and the National Weather Service's forecasts, and looks places up on OpenStreetMap's Nominatim (© OpenStreetMap contributors). Ghostie, its icons and the window styling come from Ghostie OS, by TheCatwoman.

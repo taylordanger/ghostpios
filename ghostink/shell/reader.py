@@ -152,6 +152,10 @@ def _info(path):
 class ReaderApp(App):
     title = "reader"
     kind = "reader"
+    named = True                # the window title shows the book's name
+
+    def can_spread(self):
+        return self.view == "book"
 
     def __init__(self, shell, path=None):
         super().__init__(shell)
@@ -423,7 +427,10 @@ class ReaderApp(App):
 
     def _draw_lines(self, d, page, x0, y0):
         for i, (text, bold, _) in enumerate(page):
-            d.text((x0, y0 + i * LINE_H), text, font=F12B if bold else F12, fill=B)
+            if bold:
+                gfx.bold_text(d, (x0, y0 + i * LINE_H), text)
+            else:
+                d.text((x0, y0 + i * LINE_H), text, font=F12, fill=B)
 
     def _dog_ear(self, d, x1, y0):
         d.polygon([(x1 - 9, y0), (x1, y0), (x1, y0 + 9)], fill=B)

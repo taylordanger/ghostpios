@@ -19,6 +19,7 @@ import shlex
 import shutil
 import signal
 import struct
+import subprocess
 import termios
 import threading
 import time
@@ -34,6 +35,16 @@ BOOKS_DIR = os.path.expanduser("~/books")
 
 from .appbase import App  # noqa: E402  (kept here: other modules import it from apps)
 from .reader import ReaderApp  # noqa: E402,F401
+from .web import WebApp  # noqa: E402
+from .adventures import AdventuresApp  # noqa: E402
+from .bench import BenchApp  # noqa: E402
+from .feeds import FeedsApp  # noqa: E402
+from .gallery import GalleryApp  # noqa: E402
+from .inbox import InboxApp  # noqa: E402
+from .shelf import ShelfApp  # noqa: E402
+from .tides import TidesApp  # noqa: E402
+from .timer import TimerApp  # noqa: E402
+from .writer import WriterApp  # noqa: E402
 
 
 # --- terminal -----------------------------------------------------------------
@@ -713,8 +724,25 @@ _shell_cfg = None   # set by AppsApp so pi_tools() can see the config
 
 # Programs worth having on a Pi, installable from the Apps list. (package, label)
 STARTER = [("thonny", "Thonny (Python IDE)"), ("chromium", "Chromium (web)"),
-           ("mousepad", "Mousepad (text editor)"), ("galculator", "Calculator"),
-           ("pcmanfm", "PCManFM (file manager)"), ("htop", "htop (task manager)")]
+           ("netsurf-gtk", "NetSurf (light web browser)"), ("w3m", "w3m (text web browser)"),
+           ("lynx", "Lynx (text web browser)"), ("mousepad", "Mousepad (text editor)"),
+           ("galculator", "Calculator"), ("pcmanfm", "PCManFM (file manager)"), ("htop", "htop (task manager)"),
+           ("frotz", "frotz (plays Adventures)")]
+# The shell's own apps beyond the desktop icons, at the top of Apps.
+BUILT_IN = [("web", "Web"), ("feeds", "Feeds"), ("tides", "Tides & weather"), ("inbox", "Send to Ghostie"),
+            ("writer", "Writer"), ("bench", "Bench (serial monitor)"), ("adventures", "Adventures"),
+            ("gallery", "Gallery"), ("timer", "Timer"), ("shelf", "Shelf"), ("stats", "Stats")]
+# Text programs with no menu entry of their own, listed when they're installed.
+TEXT_PROGRAMS = [("w3m (text web)", ["w3m", "https://lite.duckduckgo.com/lite/"], "w3m"),
+                 ("Lynx (text web)", ["lynx", "https://lite.duckduckgo.com/lite/"], "lynx")]
+
+
+def _installed(pkg):
+    try:
+        out = subprocess.run(["dpkg-query", "-W", "-f=${Status}", pkg], capture_output=True, text=True, timeout=5)
+        return "install ok installed" in out.stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
 SKIP_DESKTOP = {"debian-xterm", "debian-uxterm", "xterm", "uxterm", "display-im6.q16", "vim", "nvim"}
 FIELD_CODES = ("%f", "%F", "%u", "%U", "%i", "%c", "%k", "%d", "%D", "%n", "%N", "%v", "%m")
 
@@ -767,9 +795,16 @@ class AppsApp(App):
         self._load()
 
     def _load(self):
-        rows = [("RASPBERRY PI", "head", None, None)]
+        rows = [("GHOSTPIOS", "head", None, None)]
+        rows += [(label, "app", kind, None) for kind, label in BUILT_IN]
+        rows.append(("RASPBERRY PI", "head", None, None))
         rows += [(label, kind, argv, ident) for label, kind, argv, ident in pi_tools()]
         progs = desktop_programs()
+        listed = {p[2][0] for p in progs}
+        for label, argv, ident in TEXT_PROGRAMS:
+            if shutil.which(argv[0]) and argv[0] not in listed:
+                progs.append((label, "term", argv, ident))
+        progs.sort(key=lambda t: t[0].lower())
         rows.append(("PROGRAMS", "head", None, None))
         if progs:
             rows += progs
@@ -777,7 +812,8 @@ class AppsApp(App):
             rows.append(("None with windows yet. Add some below.", "note", None, None))
         have = {p[3] for p in progs}
         missing = [(pkg, label) for pkg, label in STARTER
-                   if pkg not in have and not shutil.which(pkg) and not shutil.which(pkg + "-browser")]
+                   if pkg not in have and not shutil.which(pkg) and not shutil.which(pkg + "-browser")
+                   and not _installed(pkg)]
         if missing:
             rows.append(("ADD PROGRAMS", "head", None, None))
             for pkg, label in missing:
@@ -790,7 +826,9 @@ class AppsApp(App):
     def _launch(self, row):
         label, kind, argv, ident = row
         sh = self.shell
-        if kind == "x":
+        if kind == "app":
+            sh.open_app(argv)
+        elif kind == "x":
             sh.open_window(label, argv, ident)
         elif kind == "term":
             sh.open_command(label, argv, ident)
@@ -853,7 +891,7 @@ class AppsApp(App):
                 sprite(img, CURSOR, x0, y + 3, scale=1, invert=focused)
             ink = Wt if (sel and focused) else B
             d.text((x0 + 9, y), label[:(x1 - x0 - 40) // CELL_W], font=F12, fill=ink)
-            tag = {"x": "window", "term": "text", "install": "apt"}[kind]
+            tag = {"x": "window", "term": "text", "install": "apt", "app": ""}[kind]
             d.text((x1, y), tag, font=F12, fill=ink, anchor="ra")
 
 
@@ -864,5 +902,7 @@ def _settings(shell):
     return TerminalApp(shell, command=cmd, title="settings", kind="settings")
 
 
-APP_TYPES = {"terminal": TerminalApp, "notes": NotesApp, "stats": StatsApp, "files": FilesApp,
+APP_TYPES = {"web": WebApp, "feeds": FeedsApp, "tides": TidesApp, "inbox": InboxApp, "writer": WriterApp,
+             "bench": BenchApp, "adventures": AdventuresApp, "gallery": GalleryApp, "timer": TimerApp,
+             "shelf": ShelfApp, "terminal": TerminalApp, "notes": NotesApp, "stats": StatsApp, "files": FilesApp,
              "reader": ReaderApp, "ghostie": GhostieApp, "apps": AppsApp, "settings": _settings}

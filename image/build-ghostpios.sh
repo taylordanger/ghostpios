@@ -164,6 +164,9 @@ if [[ $NO_APT -eq 0 ]]; then
   # Battery boards on I2C (pocket mode); optional, so a missing package doesn't stop the build.
   chroot "$ROOT" /bin/sh -c "DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-smbus2 \
     || DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-smbus || true; apt-get clean"
+  # The Web app's article finder (it has a simpler one of its own if this is missing).
+  chroot "$ROOT" /bin/sh -c "DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-readability \
+    || true; apt-get clean"
   rm -f "$ROOT/usr/sbin/policy-rc.d" "$ROOT/etc/resolv.conf"
   if [[ -e "$ROOT/etc/resolv.conf.ghostpios-orig" || -L "$ROOT/etc/resolv.conf.ghostpios-orig" ]]; then
     mv "$ROOT/etc/resolv.conf.ghostpios-orig" "$ROOT/etc/resolv.conf"

@@ -75,6 +75,16 @@ class Config:
     battery_i2c_bus: int = 1
     battery_address: int = 0     # INA219 address if not 0x42/0x43
     buttons: str = ""            # e.g. "menu:5 prev:6 next:13 select:19", or waveshare-2in7
+    place: str = ""              # Tides & weather: a US town, ZIP or "lat,lon" ("" = ask in the app)
+    tide_station: str = ""       # a NOAA tide station id, instead of the nearest one
+    inbox: str = "on"            # Send to Ghostie: the little page for your phone (off to close it)
+    inbox_port: int = 8475
+    bench_baud: int = 115200     # Bench's first baud rate
+    writer_author: str = ""      # the author written into Writer's EPUBs
+    gallery_every: int = 5       # minutes between pictures in a slideshow
+    web_images: str = "on"       # pictures in the Web app: on, or off (Ghostie stands in)
+    web_image_kb: int = 1500     # pictures bigger than this wait for "load anyway"
+    web_search: str = ""         # search address with {} for the words; "" = DuckDuckGo's plain HTML page
     pet_sprites: str = ""        # folder of Ghostie frames (happy_1.png, ...); "" = yours or the shipped ones; builtin
 
     # Simulated panel, for developing on a desktop.

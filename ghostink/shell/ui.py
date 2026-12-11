@@ -42,12 +42,13 @@ log = logging.getLogger("ghostink.shell")
 
 BAR, STRIP, TABS = 16, 14, 16
 # The desktop's icons: the Ghostie OS set where it has one, the originals otherwise.
-HOME_ART = {"terminal": "terminal", "notes": "doc", "files": "folder", "settings": "gear", "ghostie": "ghost2"}
+HOME_ART = {"terminal": "terminal", "notes": "doc", "files": "folder", "settings": "gear", "ghostie": "ghost2",
+            "web": "search"}
 HOME_ICONS = [("terminal", "Terminal"), ("notes", "Notes"), ("files", "Files"), ("reader", "Reader"),
-              ("apps", "Apps"), ("settings", "Settings"), ("stats", "Stats"), ("ghostie", "Ghostie")]
+              ("apps", "Apps"), ("settings", "Settings"), ("web", "Web"), ("ghostie", "Ghostie")]
 MENU = [("About ghostpios", "", "about"), None,
         ("Terminal", "ctrl+alt+T", "open:terminal"), ("Notes", "ctrl+alt+N", "open:notes"),
-        ("Files", "ctrl+alt+F", "open:files"), ("Reader", "", "open:reader"),
+        ("Files", "ctrl+alt+F", "open:files"), ("Reader", "", "open:reader"), ("Web", "ctrl+alt+W", "open:web"),
         ("Apps", "ctrl+alt+A", "open:apps"), ("Settings", "", "open:settings"), ("Stats", "", "open:stats"), None,
         ("Exorcise screen", "ctrl+alt+R", "exorcise"), ("Sleep panel", "ctrl+alt+S", "sleep"), None,
         ("Restart", "", "restart"), ("Shut down", "", "poweroff")]
@@ -116,6 +117,9 @@ class Shell:
         self.pet = Pet()
         self.sprites = Sprites(str(getattr(cfg, "pet_sprites", "") or "") or None)
         self.ghost_frame = 0            # Ghostie's animation steps on once a minute, and when you play
+        from .timer import Timers
+        self.timers = Timers()
+        self.inbox = None               # Send to Ghostie, started with the shell
         self._ghost_shown = None
 
     # -- lifecycle ------------------------------------------------------------
@@ -131,6 +135,14 @@ class Shell:
         return pins
 
     def start(self, keyboard=True, pocket_mode=None):
+        if str(getattr(self.cfg, "inbox", "on")).lower() not in ("off", "no", "0", "false"):
+            from .inbox import Inbox
+            try:
+                self.inbox = Inbox(int(getattr(self.cfg, "inbox_port", 8475) or 8475))
+                self.inbox.start()
+            except OSError as exc:                   # the port's taken: carry on without it
+                log.warning("Send to Ghostie couldn't start: %s", exc)
+                self.inbox = None
         missed = self.pet.wake()
         if missed:
             self.say(missed, 120)
@@ -148,6 +160,8 @@ class Shell:
         self.keyboard.stop.set()
         self.battery.stop()
         self.buttons.stop()
+        if self.inbox is not None:
+            self.inbox.stop()
         for app in self.apps:
             app.close()
 
@@ -220,6 +234,11 @@ class Shell:
             self.minute = minute
             self.info.update()
             self.ghost_frame += 1
+            from .tides import Service
+            svc = Service.shared(self.cfg)
+            svc.maybe_refresh()
+            if self.timers.items:
+                self.dirty()                    # the bottom bar's countdown
             self.pet.advance(active_minutes=1 if now - self.last_input < 60 else 0)
             if self.view == "home" or self.second:
                 self.dirty()
@@ -229,6 +248,14 @@ class Shell:
         if self.notice and now > self.notice[4]:
             self.notice = None
             self.dirty()
+        for t in self.timers.due():
+            from .timer import fire
+            fire(self, t)
+        if self.inbox is not None:
+            for item in self.inbox.take_fresh():
+                what = {"link": "A link", "file": "A file", "text": "A note"}.get(item.get("kind"), "Something")
+                first = (item.get("text", "").splitlines() or [""])[0]
+                self.say([f"{what} from your phone:", first[:26], "Apps > Send to Ghostie"], 30)
         if self.exorcise_until and now > self.exorcise_until:
             self.exorcise_until = 0
             self.say(self.pet.exorcised(), 30)
@@ -300,10 +327,11 @@ class Shell:
         app = self._focused_app()
         if app is None:
             return
-        if app.kind == "reader" and self.screen_focus == 0:
+        if hasattr(app, "draw_book_page") and self.screen_focus == 0:
             on = self.spread_app is not app
-            if on and app.view != "book":
-                self.say(["Open a book first,", "then alt+M opens", "it across both."], 6)
+            if on and not app.can_spread():
+                what = "a book" if app.kind == "reader" else "a page"
+                self.say([f"Open {what} first,", "then alt+M opens", "it across both."], 6)
                 return
             self.spread_app = app if on else None
             app.spread = on
@@ -394,6 +422,17 @@ class Shell:
     @staticmethod
     def _short(label):
         return label.split(" (")[0].lower()[:14]
+
+    def toggle_sharp(self):
+        """ctrl+alt+D: a program window between crisp text and dithered pictures."""
+        app = self._focused_app()
+        if app is None or not hasattr(app, "toggle_sharp"):
+            self.say(["ctrl+alt+D sharpens", "program windows", "(Chromium & co)."], 5)
+            return
+        if app.toggle_sharp():
+            self.say(["Sharp: crisp text.", "Photos go blotchy.", "ctrl+alt+D: dither"], 5)
+        else:
+            self.say(["Dither: smooth photos,", "fuzzier text.", "ctrl+alt+D: sharp"], 5)
 
     def open_command(self, label, argv, ident):
         """A text-mode program (raspi-config, nmtui...) in a terminal window."""
@@ -577,6 +616,7 @@ class Shell:
         shortcuts = {"ctrl+alt+r": self.exorcise, "ctrl+alt+s": lambda: self.run_action("sleep"),
                      "ctrl+alt+t": lambda: self.open_app("terminal"), "ctrl+alt+n": lambda: self.open_app("notes"),
                      "ctrl+alt+f": lambda: self.open_app("files"), "ctrl+alt+a": lambda: self.open_app("apps"),
+                     "ctrl+alt+w": lambda: self.open_app("web"), "ctrl+alt+d": self.toggle_sharp,
                      "ctrl+alt+h": self.go_home, "alt+0": self.go_home}
         if c in shortcuts:
             shortcuts[c]()
@@ -920,7 +960,7 @@ class Shell:
         hint = ("esc: back" if app.esc_closes else "alt+W close") + "  alt+M: move back"
         d.text((W - 4, 1), hint if focused else "alt+arrow: focus", font=F12, fill=Wt, anchor="ra")
         box = (2, BAR + 3, W - 6, H - 6)
-        title = app.name() if app.kind == "reader" else app.title
+        title = app.name() if getattr(app, "named", False) else app.title
         content = gfx.window(img, d, box, title, active=focused)
         app.draw(img, d, content, focused and not self.menu)
         self.hits2["panes"] = [{"box": box, "content": content, "app": app, "slot": 0, **gfx.window_buttons(box)}]
@@ -958,6 +998,12 @@ class Shell:
         joy = round(6 * max(0, min(1, st.joy / 100)))
         for i in range(6):
             sprite(img, HEART_S if i < joy else HEART_S_EMPTY, W - 60 + i * 8, yy + 12, scale=1)
+        # the next tide and the weather, when Tides & weather knows where you are
+        from .tides import Service
+        line = Service.shared(self.cfg).summary()
+        if line:
+            d.rectangle([8, H - 31, W - 10, H - 18], fill=Wt)
+            d.text((W // 2, H - 30), line.upper()[: (W - 20) // 6], font=F12B, fill=B, anchor="ma")
         # to-dos
         ty0, ty1 = BAR + 110, H - 34
         gfx.rpg_box(d, (8, ty0, W - 10, ty1))
@@ -1006,7 +1052,7 @@ class Shell:
             title = "Menu   esc: close"
         elif self.view == "apps" and self.apps:
             app = self.apps[self.active]
-            title = f"{app.title} · {app.name()}" if app.kind == "reader" else app.title.capitalize()
+            title = f"{app.title} · {app.name()}" if getattr(app, "named", False) else app.title.capitalize()
         else:
             title = "Home"
         x = W - 2
@@ -1073,8 +1119,8 @@ class Shell:
         W, y = self.W, self.H - STRIP
         d.rectangle([0, y, W - 1, self.H - 1], fill=B)
         d.line([0, y + 1, W, y + 1], fill=Wt)
-        state = ("LOW BATT" if self.battery.warned else "ASLEEP" if self.sleepy and self.view == "home"
-                 else "READY")
+        state = ("LOW BATT" if self.battery.warned else self.timers.footer() or
+                 ("ASLEEP" if self.sleepy and self.view == "home" else "READY"))
         d.text((3, y + 2), f"> {state}_", font=F12B, fill=Wt)
         x = 3 + int(d.textlength(f"> {state}_", font=F12B)) + 6
         if W >= 360:
@@ -1160,7 +1206,7 @@ class Shell:
         panes = []
         for n, (app, box) in enumerate(zip(apps, boxes)):
             focused = ((n == self.focus) or len(apps) == 1) and self.screen_focus == 0
-            title = app.name() if app.kind == "reader" else app.title
+            title = app.name() if getattr(app, "named", False) else app.title
             content = gfx.window(img, d, box, title, active=focused)
             app.draw(img, d, content, focused and not self.menu)
             panes.append({"box": box, "content": content, "app": app, "slot": n, **gfx.window_buttons(box)})
@@ -1170,7 +1216,7 @@ class Shell:
         hint = "esc: back" if (tgt is None or tgt.esc_closes) else "alt+W close  alt+0 home"
         if tgt is not None and hasattr(tgt, "hint"):
             hint = tgt.hint()
-        if self.second and tgt is not None and tgt.kind == "reader" and tgt is not self.spread_app:
+        if self.second and tgt is not None and hasattr(tgt, "draw_book_page") and tgt is not self.spread_app:
             hint = "alt+M: book  " + hint
         hint_w = int(d.textlength(hint, font=F12)) + 8
         y = self.BOTTOM - TABS

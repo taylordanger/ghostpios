@@ -51,6 +51,8 @@ apt-get install -y --no-install-recommends \
 apt-get install -y --no-install-recommends python3-lgpio || echo "   (python3-lgpio not available, gpiozero will use its fallback)"
 apt-get install -y --no-install-recommends python3-smbus2 || apt-get install -y --no-install-recommends python3-smbus \
   || echo "   (no smbus module: battery boards on I2C won't be read)"
+apt-get install -y --no-install-recommends python3-readability \
+  || echo "   (no python3-readability: the Web app uses its own simpler article finder)"
 if [[ $MODE == desktop ]]; then
   apt-get install -y --no-install-recommends wayvnc wlr-randr
 fi
@@ -76,7 +78,7 @@ install -d /etc/ghostink
 echo "$TARGET_USER" > /etc/ghostink/user
 
 echo "==> Giving $TARGET_USER access to SPI, GPIO and keyboards"
-for g in spi gpio i2c input video render; do
+for g in spi gpio i2c input video render dialout; do
   if getent group "$g" >/dev/null; then usermod -aG "$g" "$TARGET_USER"; fi
 done
 

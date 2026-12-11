@@ -28,6 +28,7 @@ def font(size, bold=False):
 
 
 F12, F12B, F14B, F16B = font(12), font(12, True), font(14, True), font(16, True)
+F16 = font(16)                  # Writer: 8x16, easier on the eyes for long typing
 CELL_W, CELL_H = 6, 13          # terminal cell for F12 (6x12 glyphs + 1 px leading)
 
 GHOST = [
@@ -971,3 +972,12 @@ def alert(img, d, box, kind, title, lines, button="OK"):
         bx1, by1 = x1 - 9, y1 - 8
         bevel(d, (bx1 - bw, by1 - 14, bx1, by1))
         d.text((bx1 - bw // 2 - 1, by1 - 13), button, font=F12B, fill=B, anchor="ma")
+
+
+def bold_text(d, xy, text, fill=B, font=None):
+    """Bold for the 12px Terminus, which has no real bold at that size: the
+    text twice, a pixel apart. Stays on the 6px grid."""
+    font = font or F12
+    x, y = xy
+    d.text((x, y), text, font=font, fill=fill)
+    d.text((x + 1, y), text, font=font, fill=fill)

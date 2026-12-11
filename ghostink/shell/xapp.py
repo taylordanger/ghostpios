@@ -33,6 +33,12 @@ EVDEV_TO_X = 8
 BUTTON = {"left": 1, "middle": 2, "right": 3}
 BLINK_QUIET_S = 2.5      # after this long without input...
 BLINK_MAX_PX = 80        # ...changes up to this many pixels wait for something bigger
+SHARP_AT = 160           # sharp mode: darker than this is ink. A little bold, so thin text holds up
+# Mostly-text programs start in sharp mode (crisp letters); the rest dither (smoother
+# pictures and shading). ctrl+alt+D flips a window between the two.
+SHARP_PROGRAMS = {"chromium", "chromium-browser", "firefox", "firefox-esr", "netsurf", "netsurf-gtk",
+                  "netsurf-gtk3", "dillo", "mousepad", "thonny", "geany", "galculator"}
+CHROMIUM = {"chromium", "chromium-browser"}
 
 
 def free_display(start=20):
@@ -52,7 +58,11 @@ class XApp(App):
             raise RuntimeError("needs xvfb (sudo apt install xvfb)")
         self.title = title
         self.ident = ident or command[0]
+        prog = os.path.basename(command[0])
+        if prog in CHROMIUM and "--disable-smooth-scrolling" not in command:
+            command = [command[0], "--disable-smooth-scrolling", *command[1:]]    # pages jump, not glide
         self.command = command
+        self.sharp = prog in SHARP_PROGRAMS
         self.size = size or shell.content_size()
         self.stop = threading.Event()
         self.display = free_display()
@@ -105,7 +115,15 @@ class XApp(App):
         """The program's screen as 1-bit, True = white."""
         raw = self.fs.raw()
         gray = self.fs.gray(raw)
+        if self.sharp:
+            return raw, gray_to_mono(gray, SHARP_AT, "off")
         return raw, gray_to_mono(gray, 128, "bayer")
+
+    def toggle_sharp(self):
+        """Crisp text (sharp) or smoother pictures (dither)."""
+        self.sharp = not self.sharp
+        self.raw_seen = None                 # look again now, even if nothing moved
+        return self.sharp
 
     # -- app interface -------------------------------------------------------------
     def tick(self, now):

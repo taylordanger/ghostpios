@@ -69,6 +69,7 @@ from ghostink import config as configmod  # noqa: E402
 from ghostink.mirror import Mirror  # noqa: E402
 from ghostink.panels.mock import MockPanel  # noqa: E402
 from ghostink.shell import keys as K  # noqa: E402
+from ghostink.shell.keys import KeyEvent  # noqa: E402
 from ghostink.shell.ui import Shell, ShellSource  # noqa: E402
 
 OUT = "/tmp/ghostink-mouse-test"
@@ -134,9 +135,13 @@ labels = [r[0] for r in apps.rows]
 check("Apps lists the Pi's settings tool", "Settings (raspi-config)" in labels)
 check("Apps lists installed programs", "Ghost Pad" in labels and "Haunt Top" in labels)
 
-# Settings: first pickable row is already highlighted, so one click opens it.
+# Settings: pick its row (one click on the highlighted row opens it).
+row = labels.index("Settings (raspi-config)")
+apps.sel = apps.pickable.index(row)
+shell.dirty()
+wait()
 content = shell.hits["panes"][0]["content"]
-click_at(content[0] + 40, content[1] + 14 + 5)
+click_at(content[0] + 40, content[1] + (row - apps.top) * 14 + 5)
 wait(1)
 snap("02-settings")
 term = active()
@@ -174,6 +179,11 @@ check("keys reach the program (h=43, i=31)", "key 43" in xlog and "key 31" in xl
 check("clicks reach the program at the right spot", "button 1 100 50" in xlog)
 check("what the program draws after a click shows", shell.img.getpixel((content[0] + 100, content[1] + 50)) == 0)
 check("typing hides the pointer, the mouse brings it back", shell.pointer_on)
+was = x.sharp
+shell.handle(KeyEvent(32, "d", "d", ctrl=True, alt=True))       # ctrl+alt+D
+wait(1)
+check("ctrl+alt+D flips a program window between sharp and dither", x.sharp != was and shell.toast)
+shell.toast = None
 xvfb = x.xvfb
 close = shell.hits["panes"][0]["close"]
 click_at(*center(close))
