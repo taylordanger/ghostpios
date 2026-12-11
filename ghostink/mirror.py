@@ -75,6 +75,8 @@ class Mirror:
         self.shown = None
         self.partials = 0
         self.stats = {"full": 0, "partial": 0}
+        self.done = (None, None)        # (source frame tag, when) of the last refresh to finish
+        self._rest_tag = None
 
     def request_full(self):
         self.full_request.set()
@@ -83,10 +85,16 @@ class Mirror:
         """Sleep the panel now; the next change wakes it with a full refresh."""
         self.sleep_request.set()
 
+    def rest_after(self, tag):
+        """Sleep the panel as soon as it has finished showing the source's frame
+        `tag` (or a later one). None cancels."""
+        self._rest_tag = tag
+
     def _guarded(self, fn, *args):
         guarded(fn, *args)
 
     def _push(self, mono, kind):
+        tag = getattr(self.source, "tag", None)
         buf = self.panel.encode(to_native(mono, self.rotate))
         t0 = time.monotonic()
         if kind == "full":
@@ -97,7 +105,12 @@ class Mirror:
             self.partials += 1
         self.stats[kind] += 1
         self.shown = mono
+        self.done = (tag, time.monotonic())
         log.debug("%s refresh in %.2fs", kind, time.monotonic() - t0)
+        rest = self._rest_tag
+        if rest is not None and tag is not None and tag >= rest:
+            self._rest_tag = None
+            self._guarded(self.panel.sleep)
 
     def run(self, stop):
         cfg = self.cfg

@@ -6,6 +6,7 @@ class App:
     kind = "app"
     finished = False
     esc_closes = True          # Esc = back. Terminals and GUI programs keep Esc for themselves.
+    keeps_awake = False        # True while it's worth watching without touching anything (no idle scenes)
 
     def __init__(self, shell):
         self.shell = shell

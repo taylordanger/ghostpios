@@ -1,0 +1,42 @@
+{
+  "cards": {
+    "cell": 96,
+    "columns": 4,
+    "names": [
+      "Ghostie Under Glass",
+      "Low Tide",
+      "Bell Buoy",
+      "Fog Hound",
+      "Marquee Moth",
+      "Ticket Phantom",
+      "Silver Screen",
+      "Crab Pot King",
+      "Brine Widow",
+      "Cinder Gull",
+      "Lighthouse Lens",
+      "Last Broadcast"
+    ]
+  },
+  "port_signal": {
+    "cell": 48,
+    "columns": 4,
+    "names": [
+      "Cinema",
+      "Bait Shop",
+      "Radio Station",
+      "Lighthouse",
+      "Trawler",
+      "Lobster Trap",
+      "Dock Rope",
+      "Anchor",
+      "Street Lamp",
+      "Fir Tree",
+      "Sea Stack",
+      "Driftwood",
+      "Courier",
+      "June",
+      "Kit",
+      "Wren"
+    ]
+  }
+}

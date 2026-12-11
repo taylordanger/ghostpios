@@ -244,6 +244,9 @@ class Service:
                 c["tides_day"], c["tides_at"] = day, now
             if force or now - c.get("weather_at", 0) > WEATHER_EVERY_S:
                 pts = get_json(POINTS.format(lat=place["lat"], lon=place["lon"]))["properties"]
+                if pts.get("timeZone") and place.get("tz") != pts["timeZone"]:
+                    place["tz"] = pts["timeZone"]                 # the clock uses this too
+                    _save(PLACE_PATH, place)
                 fc = get_json(pts["forecast"])["properties"]["periods"]
                 c["periods"] = [{k: p.get(k) for k in ("name", "temperature", "temperatureUnit", "shortForecast",
                                                         "windSpeed", "windDirection", "isDaytime")} for p in fc[:6]]

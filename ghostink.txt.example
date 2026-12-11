@@ -84,6 +84,10 @@
 #web_image_kb = 1500       # bigger pictures wait until you ask for them
 #web_search =              # e.g. https://lite.duckduckgo.com/lite/?q={}  ("" = DuckDuckGo's plain HTML page)
 
+# The clock. auto: work out the time zone once online (from Tides & weather's
+# place, or your network). Or name one; off leaves the Pi's setting alone.
+#timezone = auto           # e.g. America/Los_Angeles
+
 # More apps.
 #place =                   # Tides & weather: a US town, ZIP or lat,lon ("" = ask in the app)
 #tide_station =            # a NOAA tide station id instead of the nearest one
@@ -98,6 +102,13 @@
 # ~/.local/share/ghostink/sprites/ghostie if it's there, else the Ghostie OS
 # frames that come with ghostink. builtin = the original 16x20 pixel ghost.
 #pet_sprites =
+
+# GhostPiOS After Hours. The "TUNING..." reel while the shell starts (any key
+# skips it), and four night scenes when nobody's about: the first key, click
+# or nudge puts back what was there. The panel sleeps between scenes.
+#boot_reel = yes
+#after_hours = 5           # minutes with no input before the scenes; 0 = never
+#after_hours_every = 90    # seconds on each scene
 
 # Desktop mode
 #desktop_session =       # blank = the Pi's own labwc desktop

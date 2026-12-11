@@ -75,6 +75,7 @@ class Config:
     battery_i2c_bus: int = 1
     battery_address: int = 0     # INA219 address if not 0x42/0x43
     buttons: str = ""            # e.g. "menu:5 prev:6 next:13 select:19", or waveshare-2in7
+    timezone: str = "auto"       # auto: work it out once online; or e.g. America/Los_Angeles; off: leave it
     place: str = ""              # Tides & weather: a US town, ZIP or "lat,lon" ("" = ask in the app)
     tide_station: str = ""       # a NOAA tide station id, instead of the nearest one
     inbox: str = "on"            # Send to Ghostie: the little page for your phone (off to close it)
@@ -85,6 +86,9 @@ class Config:
     web_images: str = "on"       # pictures in the Web app: on, or off (Ghostie stands in)
     web_image_kb: int = 1500     # pictures bigger than this wait for "load anyway"
     web_search: str = ""         # search address with {} for the words; "" = DuckDuckGo's plain HTML page
+    boot_reel: bool = True       # GhostPiOS After Hours: the "TUNING..." frames when the shell starts
+    after_hours: float = 5       # minutes with no input before the idle scenes (0 = never)
+    after_hours_every: int = 90  # seconds on each scene
     pet_sprites: str = ""        # folder of Ghostie frames (happy_1.png, ...); "" = yours or the shipped ones; builtin
 
     # Simulated panel, for developing on a desktop.

@@ -33,7 +33,7 @@ from . import gfx
 from .apps import APP_TYPES, NotesApp, ReaderApp, TerminalApp
 from .gfx import (B, CURSOR, F12, F12B, F14B, HEART_S, HEART_S_EMPTY, ICONS, MENU_S, MINI_GHOST, POINTER,
                   WIFI_S, Wt, ghost_pose, sprite)
-from . import pocket
+from . import afterhours, clock, pocket
 from .pet import Pet, Sprites, draw_ghost
 from .keys import DeviceEvent, Keyboard, MouseEvent
 from .sysinfo import SysInfo
@@ -119,8 +119,13 @@ class Shell:
         self.ghost_frame = 0            # Ghostie's animation steps on once a minute, and when you play
         from .timer import Timers
         self.timers = Timers()
+        from .clock import Clock
+        self.clock = Clock(cfg, say=self.say)
         self.inbox = None               # Send to Ghostie, started with the shell
         self._ghost_shown = None
+        # GhostPiOS After Hours: the boot reel, and the scenes when nobody's about
+        self.reel = None
+        self.scenes = afterhours.Scenes(cfg, size)
 
     # -- lifecycle ------------------------------------------------------------
     @staticmethod
@@ -134,7 +139,10 @@ class Shell:
             pins |= {7, cfg.rst2, cfg.dc2, cfg.busy2, cfg.pwr2}
         return pins
 
-    def start(self, keyboard=True, pocket_mode=None):
+    def start(self, keyboard=True, pocket_mode=None, boot_reel=False):
+        if boot_reel:
+            self.reel = afterhours.BootReel((self.W, self.H), panel_done=self._panel_done)
+        self.clock.start()
         if str(getattr(self.cfg, "inbox", "on")).lower() not in ("off", "no", "0", "false"):
             from .inbox import Inbox
             try:
@@ -174,7 +182,7 @@ class Shell:
     def _run(self):
         while not self.stop_event.is_set():
             try:
-                ev = self.keyboard.events.get(timeout=0.25)
+                ev = self.keyboard.events.get(timeout=0.05 if self.reel is not None else 0.25)
             except queue.Empty:
                 ev = None
             while ev is not None:
@@ -226,10 +234,25 @@ class Shell:
                     self.frozen = True
                     for m in self._mirrors():
                         m.request_sleep()
+                if self.scenes.showing and self.mirror is not None:
+                    self.mirror.rest_after(self.frame_no)     # the panel sleeps once the scene's up
 
     def _tick(self):
         now = time.monotonic()
-        minute = time.strftime("%H:%M")
+        if self.reel is not None and self.reel.tick(now):
+            if self.reel.finished:
+                self._end_reel()
+            self.dirty()
+        if self.scenes.showing:
+            if self.scenes.tick(now):
+                self.dirty()
+        elif (self.reel is None and not self.frozen and not self.notice and not self.confirm
+              and not self.exorcise_until and not any(getattr(a, "keeps_awake", False) for a in self._visible())
+              and self.scenes.due(now, self.last_input)):
+            self.scenes.begin(now)
+            self.pointer_on = False
+            self.dirty()
+        minute = time.strftime("%Y%m%d%H%M")
         if minute != self.minute:
             self.minute = minute
             self.info.update()
@@ -237,6 +260,7 @@ class Shell:
             from .tides import Service
             svc = Service.shared(self.cfg)
             svc.maybe_refresh()
+            self.clock.poll()
             if self.timers.items:
                 self.dirty()                    # the bottom bar's countdown
             self.pet.advance(active_minutes=1 if now - self.last_input < 60 else 0)
@@ -287,6 +311,39 @@ class Shell:
             log.info("ghostpios was updated; restarting to load it")
             self.cfg.exit_card = False          # straight back, no resting card
             os.kill(os.getpid(), signal.SIGTERM)  # systemd starts the new version
+
+    # -- After Hours ------------------------------------------------------------
+    def _panel_done(self):
+        """(shell frame number, when) of the main panel's last finished refresh."""
+        return self.mirror.done if self.mirror is not None else None
+
+    def _end_reel(self):
+        self.reel = None
+        self.last_input = time.monotonic()
+        if self.mirror is not None:
+            self.mirror.request_full()          # off the boot art cleanly, onto the shell
+        self.dirty()
+
+    def _end_scenes(self):
+        self.scenes.end()
+        self.last_input = time.monotonic()
+        self.sleepy = False                     # you're back: so is Ghostie
+        if self.mirror is not None:
+            self.mirror.rest_after(None)
+            self.mirror.request_full()
+        self.dirty()
+
+    def _wake(self, ev=None):
+        """Input that only ends the boot reel or the idle scenes. True if it was used up."""
+        if self.reel is None and not self.scenes.showing:
+            return False
+        if isinstance(ev, MouseEvent) and ev.kind == "up":
+            return True                         # the end of the click that woke us
+        if self.reel is not None:
+            self._end_reel()
+        else:
+            self._end_scenes()
+        return True
 
     # -- actions ----------------------------------------------------------------
     def _mirrors(self):
@@ -392,6 +449,8 @@ class Shell:
         """A system alert (warning, failure, error, info) over whatever is on screen.
         Any key or click puts it away."""
         self.notice = (kind, title, list(lines)[:3], button, time.monotonic() + seconds)
+        if self.scenes.showing:
+            self._end_scenes()                  # an alarm has to be seen
         self.dirty()
 
     def open_app(self, kind, **kw):
@@ -592,6 +651,8 @@ class Shell:
 
     # -- keys -------------------------------------------------------------------
     def handle(self, ev):
+        if self._wake(ev):
+            return
         self.last_input = time.monotonic()
         if self.sleepy:
             self.sleepy = False
@@ -688,6 +749,8 @@ class Shell:
         return None
 
     def handle_mouse(self, ev):
+        if self._wake(ev):
+            return
         now = time.monotonic()
         self.last_input = now
         if self.sleepy:
@@ -817,6 +880,9 @@ class Shell:
         if y < BAR and (x < 20 or self._inside(self.hits.get("menu_btn", (0, 0, -1, -1)), x, y)):
             self.menu, self.menu_sel = True, MENU_ROWS[0]
             return
+        if y < BAR and self._inside(self.hits.get("clock", (0, 0, -1, -1)), x, y):
+            self.open_app("clock")
+            return
         if y < BAR and self._inside(self.hits.get("hearts", (0, 0, -1, -1)), x, y):
             self.open_app("ghostie")
             return
@@ -892,6 +958,17 @@ class Shell:
 
     # -- drawing ---------------------------------------------------------------
     def render(self):
+        if self.reel is not None or self.scenes.showing:
+            art = (self.reel or self.scenes).image().copy()
+            with self.lock:
+                self.img = art
+                self.frame_no += 1
+                n = self.frame_no
+            if self.reel is not None:
+                self.reel.drawn(n, time.monotonic())
+            if self.second:
+                self._render2()
+            return
         img = Image.new("1", (self.W, self.H), Wt)
         d = ImageDraw.Draw(img)
         self.hits = {}
@@ -977,7 +1054,7 @@ class Shell:
         d.text((W - 4, 1), (f"{temp:.0f}°C" if temp is not None else ""), font=F12, fill=Wt, anchor="ra")
         todos = NotesApp.todo_list()
         if small:
-            gfx.big_text(img, (W // 2, BAR + 8), time.strftime("%H:%M"), scale=3)
+            gfx.big_text(img, (W // 2, BAR + 8), clock.hhmm(), scale=3)
             d.text((W // 2, H - 30), time.strftime("%a %d %b").upper(), font=F12B, fill=B, anchor="ma")
             d.text((W // 2, H - 16), f"{len(todos)} to-do{'s' if len(todos) != 1 else ''}", font=F12, fill=B,
                    anchor="ma")
@@ -986,8 +1063,9 @@ class Shell:
         cx1 = W - 98
         gfx.rpg_box(d, (8, BAR + 8, cx1, BAR + 98))
         mid = (8 + cx1) // 2
-        gfx.big_text(img, (mid, BAR + 18), time.strftime("%H:%M"), scale=4 if cx1 > 250 else 3)
-        d.text((mid, BAR + 78), time.strftime("%A %d %B").upper()[:34], font=F12B, fill=B, anchor="ma")
+        gfx.big_text(img, (mid, BAR + 18), clock.hhmm(), scale=4 if cx1 > 250 else 3)
+        d.text((mid, BAR + 78), (time.strftime("%A %d %B").upper() + (" · " + clock.ampm() if clock.ampm() else ""))[:34],
+               font=F12B, fill=B, anchor="ma")
         # Ghostie
         draw_ghost(img, self.sprites, self._ghost_mood(), W - 76, BAR + 12, scale=3, n=self.ghost_frame)
         st = self.pet.state
@@ -1061,8 +1139,10 @@ class Shell:
         sprite(img, MENU_S, x + 2, 3, scale=1, invert=True)
         self.hits["menu_btn"] = (x - 1, 0, W, BAR)
         x = self._bar_sep(d, x - 3)
-        x -= int(d.textlength("00:00", font=F12B))
-        d.text((x, 1), time.strftime("%H:%M"), font=F12B, fill=Wt)
+        now = clock.hhmm() + (clock.ampm()[0].lower() if clock.ampm() else "")
+        x -= int(d.textlength(now, font=F12B))
+        d.text((x, 1), now, font=F12B, fill=Wt)
+        self.hits["clock"] = (x - 2, 0, x + int(d.textlength(now, font=F12B)) + 2, BAR)
         x = self._bar_sep(d, x - 4)
         x -= 9
         if self.info.ip:
@@ -1183,8 +1263,9 @@ class Shell:
         self.hits["icons"] = icons
         x0, x1 = 148, self.W - 14
         gfx.rpg_box(d, (x0, 30, x1, 134))
-        gfx.big_text(img, ((x0 + x1) // 2, 40), time.strftime("%H:%M"), scale=3)
-        d.text(((x0 + x1) // 2, 92), time.strftime("%a %d %b").upper(), font=F14B, fill=B, anchor="ma")
+        gfx.big_text(img, ((x0 + x1) // 2, 40), clock.hhmm(), scale=3)
+        d.text(((x0 + x1) // 2, 92), (time.strftime("%a %d %b").upper() + (" " + clock.ampm() if clock.ampm() else "")),
+               font=F14B, fill=B, anchor="ma")
         gfx.checker(img, (x0 + 12, 112, x1 - 11, 113))
         host = socket.gethostname()
         d.text(((x0 + x1) // 2, 116), f"{host} · {self.info.ip or 'offline'}"[:36], font=F12, fill=B, anchor="ma")
@@ -1335,7 +1416,8 @@ def rest_card(size, second=False, battery=False, sprites=None):
     ty = y0 + (bh - (36 + gap + 29)) // 2
     _, th = gfx.big_text(img, (cx, ty), "RESTING", scale=2)
     ty += th + gap
-    d.text((cx, ty), time.strftime("since %H:%M  %a %d %b"), font=F12, fill=B, anchor="ma")
+    d.text((cx, ty), f"since {clock.hhmm()}{clock.ampm().lower()}  " + time.strftime("%a %d %b"), font=F12, fill=B,
+           anchor="ma")
     ty += 16
     d.text((cx, ty), "power up to haunt again", font=F12, fill=B, anchor="ma")
     gfx.tag(d, (x0 + 10, y0 - 6), " GHOSTPIOS ", F12B, anchor="la", inverse=True)
@@ -1346,6 +1428,11 @@ class ShellSource:
     """Frame source for the Mirror: the shell's latest frame as pixels."""
     shifts = [(0xFF0000, 16), (0x00FF00, 8), (0x0000FF, 0)]
     ready = True   # no need to wait for a first draw: push the first frame right away
+
+    @property
+    def tag(self):
+        """The shell frame number of the pixels raw() last returned."""
+        return self._cache[0]
 
     def __init__(self, shell, screen=0):
         self.shell = shell

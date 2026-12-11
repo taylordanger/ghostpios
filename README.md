@@ -75,8 +75,9 @@ A keyboard is all you need. A mouse works too: click icons, tabs and menu items,
 - **Ghostie**: your pet. Feed it, pet it, lose at hide and seek. [More below](#ghostie).
 - **Settings**: Raspberry Pi OS's own `raspi-config`, in a window: Wi-Fi country, SSH, interfaces, localisation, boot options, the lot.
 - **Apps**: everything else.
-  - *GhostPiOS*: the shell's other apps: Web, Feeds, Tides & weather, Send to Ghostie, Writer, Bench, Adventures, Gallery, Timer, Shelf and Stats. [More below](#more-apps).
+  - *GhostPiOS*: the shell's other apps: Web, Feeds, Tides & weather, Send to Ghostie, Writer, Bench, Gallery, Timer, Shelf, Time & date and Stats. [More below](#more-apps).
   - *Raspberry Pi*: Settings, Wi-Fi & network (`nmtui`), **Update ghostpios** (pulls the latest from GitHub and restarts the shell), Update everything (`apt full-upgrade`).
+  - *Games*: Dead Air Trading Club and Adventures. [More below](#games).
   - *Programs*: every installed program with a menu entry. Text ones (htop, w3m, Lynx...) open in a terminal window. **GUI ones open in a window too**: each gets its own invisible X screen the size of the window, turned 1-bit, with your keys and mouse passed in. Browsers and editors start **sharp** (a plain black-or-white cut: crisp letters); everything else is dithered (smoother pictures). **Ctrl+Alt+D** flips a window between the two.
   - *Add programs*: one-click `apt install` for Thonny, Chromium, NetSurf, w3m, Lynx, Mousepad, a calculator, PCManFM, htop and frotz. Anything else: `sudo apt install` in the terminal, then it shows up here.
 
@@ -123,7 +124,7 @@ It's a reader, not a full browser: no JavaScript, no forms, no logins. Bookmarks
 
 ![Tides & weather, Send to Ghostie, Bench, Writer, Timer and Shelf, in the simulator](docs/apps-simulated.png)
 
-All in **Apps**, under GhostPiOS. Everything they keep stays on the Pi, as plain files you can get at.
+All in **Apps**, under GhostPiOS (Adventures is under Games). Everything they keep stays on the Pi, as plain files you can get at.
 
 - **Tides & weather** (US places): today's tide as a curve with the highs and lows, from NOAA's nearest prediction station; the National Weather Service's forecast and any alerts. The first time, type a town, a ZIP code or `lat,lon` (looked up on OpenStreetMap); it's kept in `~/.local/share/ghostink/place.json`. Tides are fetched once a day, the forecast every half hour, and the next tide shows on screen 2's status screen too. **p** changes the place, **r** refreshes. `place` and `tide_station` in `ghostink.txt` set them ahead of time.
 - **Feeds**: RSS and Atom (Hackaday to start with). **a** adds one; a site's own address is fine, its feed is found. Posts open in Web, straight from the feed when it carries the whole post (so they read offline). **m** marks a feed read, **d d** removes it.
@@ -133,7 +134,28 @@ All in **Apps**, under GhostPiOS. Everything they keep stays on the Pi, as plain
 - **Adventures**: interactive fiction (.z3/.z5/.z8 story files) in `~/games`, played with frotz in a terminal window. **f** opens the IF Archive in Web; download a story there and it lands in `~/games`.
 - **Gallery**: pictures in `~/Pictures`, dithered for the panel. **s** runs a slideshow, one picture every `gallery_every` minutes: a photo frame that costs nothing between changes.
 - **Timer**: **p** Pomodoro (25 on, 5 off, a long break every fourth), **n** a countdown, **a** an alarm at a time. They go off with the app closed and survive a restart; the bottom bar shows the next one, and an alert comes up when it's time.
+- **Time & date** (or click the time in the top bar): the zone, whether the clock is synced with internet time, and the 12- or 24-hour clock (**h**). Raspberry Pi OS starts on UTC/London time, so once the Pi is online the shell works out your zone by itself: from your place in Tides & weather if you've set one, otherwise from your network's public address (ipapi.co, then ip-api.com). It sets the Pi's own zone too, so the terminal agrees. **z** picks one by hand (type a city), **a** works it out again. `timezone = America/Los_Angeles` in `ghostink.txt` names it outright; `timezone = off` leaves the Pi's alone.
 - **Shelf**: catalogues of what you collect (films, LaserDiscs, books, records), one CSV file per shelf in `~/shelf`, so a spreadsheet opens them too. **a** add, **e** edit, **/** find, **s** sort, **d d** remove.
+
+### Games
+
+**Dead Air Trading Club** (Apps → Games): card duels in Port Signal, after midnight. Pick a rival in town (June at the cinema, Kit at the bait shop, Wren at the radio station), then trade blows one card at a time. Each turn you **Strike** with your active card or swap in one from reserve; the card going out sets off its Echo (Spark, Shield, Mend, Recall or Peek). The rival's next move is on screen before you choose, and inspecting a reserve card (its portrait, plus what both cards' Echoes will do) doesn't cost a turn. Beat June and she'll offer her Marquee Moth for your Low Tide; say yes and the swap sticks, kept in `~/.local/share/ghostink/dead-air-trade` (delete that file to undo it).
+
+Up/Down (or the pocket buttons) move, Enter picks, Esc goes back; Esc in a duel asks before you forfeit. On a 400×300 panel or bigger you see both portraits; on smaller ones, the card you've picked, with the numbers beside it.
+
+The same game runs in a plain terminal: `python3 /opt/ghostink/ghostink/dead_air.py` (or from the Terminal app). Both versions share the rules and the saved trade. The card portraits and Port Signal sprites are in `ghostink/art/dead_air`, with `gallery.py` (the Dead Air Field Binder) for browsing them on a desktop with Tk.
+
+**Adventures**: [above](#more-apps).
+
+### After Hours
+
+![The boot reel: TUNING . .. ... then SIGNAL FOUND](docs/after-hours-startup.gif)
+
+When the shell starts it tunes in first: four frames, *TUNING .* to *SIGNAL FOUND*, each held for at least ¾ s once the panel has finished drawing it, then the shell. The first frame is a full refresh and the next three quick partials, so the whole reel costs a few seconds on a 4.2". Any key skips it. `boot_reel = no` goes straight to the shell.
+
+Leave it alone for 5 minutes (`after_hours`) and the night shift takes over: *First Contact*, *Midnight Matinee*, *Rain Check* and *Whale Frequency*, 90 s each (`after_hours_every`), carrying on next time where they left off. The panel sleeps between scenes, so a scene costs one refresh and nothing while it's up. The first key, click, button or nudge of the mouse puts back exactly what was there and does nothing else. A timer going off ends the scenes so you see it; a running slideshow or a Bench session with a board talking keeps them away. `after_hours = 0` turns them off.
+
+The pictures are 400×300. Smaller panels get them shrunk to fit, bigger ones the largest whole-number enlargement that fits, both nearest-neighbour so the pixels stay hard-edged, with black around the edges. They're in `ghostink/art/after_hours`.
 
 ### Ghostie
 
@@ -398,6 +420,9 @@ Tests:
 - `tests/test_reader.py`: EPUB 3, EPUB 2 and Gutenberg-style text, contents, bookmarks, and reopening at the same place on a different panel
 - `tests/test_pocket.py`: every battery board against fake I2C chips, a fake `pisugar-server` and a fake sysfs; the warnings and the low-battery shutdown; buttons
 - `tests/test_pet.py`: Ghostie over days of fake time: hunger, moods, feeding, petting, hide and seek, exorcisms, absences, sprite packs
+- `tests/test_after_hours.py`: the boot reel on a simulated panel that takes its time (the four frames in order, each held after the panel finishes it, a key skipping it), the idle scenes (when they start, the panel sleeping between them, getting the screen back, alarms and slideshows), every picture fitted to small, portrait and big panels, and `ghostink shell` itself starting on 400×300 and 250×122
+- `tests/test_dead_air.py`: Dead Air Trading Club: every portrait and sprite cut from the sheets, the duel rules (shields, knockouts, forfeits, wins) played the same in the terminal and on the panel, inspecting without losing a turn, June's trade accepted and declined in separate home folders, and the screens at 400×300 and on small panels
+- `tests/test_clock.py`: the time zone worked out online, chosen by hand or named in `ghostink.txt`, and the 12-hour clock
 - `tests/test_more_apps.py`: Tides & weather, Feeds, Send to Ghostie, Bench, Writer, Adventures, Gallery, Timer and Shelf, against a local server pretending to be NOAA, the Weather Service, OpenStreetMap and some blogs, and a pseudo-terminal pretending to be an ESP32
 - `tests/test_web.py`: the Web app against a little local web server: article finding, links, back, bookmarks, search results, pictures and Ghostie cards, downloads, two panels (run it again with `WEB_NO_READABILITY=1` for the built-in article finder)
 

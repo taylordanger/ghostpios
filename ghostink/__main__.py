@@ -185,7 +185,7 @@ class ShellBackend:
     def start(self):
         from .mirror import Mirror
         from .shell.ui import ShellSource
-        self.shell.start()
+        self.shell.start(boot_reel=bool(getattr(self.cfg, "boot_reel", True)))
         if self.panel2:
             self.mirror2 = Mirror(ShellSource(self.shell, 1), self.panel2, self.rotate2, self.cfg2)
             self.shell.mirror2 = self.mirror2

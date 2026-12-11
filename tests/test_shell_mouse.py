@@ -76,7 +76,7 @@ OUT = "/tmp/ghostink-mouse-test"
 shutil.rmtree(OUT, ignore_errors=True)
 os.makedirs(OUT)
 
-cfg = configmod.Config(panel="mock", mode="shell", sleep_after_s=0, idle_cleanup_s=0)
+cfg = configmod.Config(timezone="off", inbox="off", panel="mock", mode="shell", sleep_after_s=0, idle_cleanup_s=0)
 panel = MockPanel((400, 300), os.path.join(OUT, "panel"), partial_s=0.05, full_s=0.2)
 shell = Shell(cfg, (400, 300), version="0.4.0", panel_label='Simulated 4.2"')
 shell.start(keyboard=False)

@@ -53,6 +53,10 @@ class GalleryApp(App):
         self.cache = {}
         self._scan()
 
+    @property
+    def keeps_awake(self):
+        return self.slideshow and self.view == "view"     # a slideshow is its own idle screen
+
     def _scan(self):
         try:
             self.pics = sorted(os.path.join(FOLDER, n) for n in os.listdir(FOLDER)

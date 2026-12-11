@@ -140,6 +140,10 @@ class BenchApp(App):
         self.bytes = 0
 
     @property
+    def keeps_awake(self):
+        return self.port is not None and not self.paused   # watching a board talk
+
+    @property
     def esc_closes(self):
         return self.view == "ports"
 

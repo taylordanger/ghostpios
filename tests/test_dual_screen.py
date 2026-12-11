@@ -48,7 +48,7 @@ def wait(s=0.6):
     time.sleep(s)
 
 
-cfg = configmod.Config(panel="mock", panel2="mock", mode="shell", sleep_after_s=0, idle_cleanup_s=0)
+cfg = configmod.Config(timezone="off", inbox="off", panel="mock", panel2="mock", mode="shell", sleep_after_s=0, idle_cleanup_s=0)
 p1 = MockPanel((400, 300), os.path.join(OUT, "p1"), partial_s=0.03, full_s=0.1)
 p2 = MockPanel((400, 300), os.path.join(OUT, "p2"), partial_s=0.03, full_s=0.1)
 shell = Shell(cfg, (400, 300), version="0.5.0", size2=(400, 300))
@@ -191,7 +191,7 @@ rest_card((400, 300), second=True).save(os.path.join(OUT, "07-rest-2.png"))
 
 # The real run loop's backend, with two simulated panels.
 import ghostink.__main__ as gm  # noqa: E402
-cfg_b = configmod.Config(panel="mock", panel2="mock", mock_dir=os.path.join(OUT, "b1"),
+cfg_b = configmod.Config(timezone="off", inbox="off", panel="mock", panel2="mock", mock_dir=os.path.join(OUT, "b1"),
                          mock_dir2=os.path.join(OUT, "b2"), mode="shell")
 from ghostink.panels import make_panel  # noqa: E402
 backend = gm.ShellBackend(cfg_b, (400, 300), threading.Event(), make_panel(cfg_b))
