@@ -1,0 +1,2454 @@
+{
+  "title": "The Sixth Light",
+  "version": 1,
+  "spawn": [
+    "camp",
+    "beach"
+  ],
+  "starter_cards": [
+    0,
+    3,
+    4,
+    5,
+    1
+  ],
+  "maps": {
+    "camp": {
+      "title": "Attendance Cove",
+      "realm": "island",
+      "controller": "Friends / safe harbor",
+      "entry": "beach",
+      "nodes": {
+        "beach": {
+          "label": "Wake Beach",
+          "xy": [
+            43,
+            170
+          ],
+          "event": "first_duel"
+        },
+        "fire": {
+          "label": "Lunch Tin Camp",
+          "xy": [
+            120,
+            131
+          ]
+        },
+        "chart": {
+          "label": "Roll Call Table",
+          "xy": [
+            185,
+            79
+          ],
+          "event": "assemble_chart"
+        },
+        "pier": {
+          "label": "Skiff Basin",
+          "xy": [
+            238,
+            138
+          ],
+          "event": "keel_keeper"
+        },
+        "well": {
+          "label": "Rain Cistern",
+          "xy": [
+            91,
+            202
+          ],
+          "event": "wick_keeper"
+        },
+        "tower": {
+          "label": "Lantern Room",
+          "xy": [
+            303,
+            76
+          ],
+          "event": "ignite"
+        },
+        "junction": {
+          "label": "Field Station",
+          "xy": [
+            295,
+            195
+          ]
+        }
+      },
+      "edges": [
+        {
+          "a": "beach",
+          "b": "fire",
+          "requires": [
+            "radio"
+          ]
+        },
+        {
+          "a": "fire",
+          "b": "chart",
+          "requires": []
+        },
+        {
+          "a": "fire",
+          "b": "pier",
+          "requires": [
+            "chart"
+          ]
+        },
+        {
+          "a": "fire",
+          "b": "well",
+          "requires": [
+            "chart"
+          ]
+        },
+        {
+          "a": "chart",
+          "b": "tower",
+          "requires": []
+        },
+        {
+          "a": "fire",
+          "b": "junction",
+          "requires": []
+        }
+      ],
+      "image": "maps/camp.png"
+    },
+    "inner": {
+      "title": "The Seventh Signal",
+      "realm": "dream",
+      "controller": "Sounder / shared dream",
+      "entry": "iris",
+      "nodes": {
+        "iris": {
+          "label": "Lens Gate",
+          "xy": [
+            42,
+            139
+          ]
+        },
+        "radio": {
+          "label": "Seventh Voice",
+          "xy": [
+            146,
+            141
+          ]
+        },
+        "junction": {
+          "label": "Nerve Junction",
+          "xy": [
+            272,
+            107
+          ]
+        },
+        "home": {
+          "label": "Beam Cradle",
+          "xy": [
+            255,
+            206
+          ],
+          "event": "ending"
+        }
+      },
+      "edges": [
+        {
+          "a": "iris",
+          "b": "radio",
+          "requires": []
+        },
+        {
+          "a": "radio",
+          "b": "junction",
+          "requires": []
+        },
+        {
+          "a": "radio",
+          "b": "home",
+          "requires": [
+            "lesson_vigil",
+            "lesson_shelter",
+            "lesson_imitation",
+            "lesson_grief",
+            "lesson_release"
+          ]
+        }
+      ],
+      "image": "maps/inner.png"
+    },
+    "flats": {
+      "title": "Keelhook Flats",
+      "realm": "island",
+      "controller": "Conductor Brack",
+      "entry": "entry",
+      "nodes": {
+        "entry": {
+          "label": "Trailhead",
+          "xy": [
+            32,
+            132
+          ]
+        },
+        "fork": {
+          "label": "Crossing",
+          "xy": [
+            103,
+            132
+          ]
+        },
+        "a": {
+          "label": "Fare Gate",
+          "xy": [
+            165,
+            65
+          ],
+          "event": "flats_a"
+        },
+        "b": {
+          "label": "Bell Rope",
+          "xy": [
+            175,
+            199
+          ],
+          "event": "flats_b"
+        },
+        "seal": {
+          "label": "Ward gate",
+          "xy": [
+            252,
+            134
+          ]
+        },
+        "boss": {
+          "label": "Passenger Ledger",
+          "xy": [
+            352,
+            104
+          ],
+          "event": "flats_boss"
+        },
+        "vault": {
+          "label": "Low-Water Locker",
+          "xy": [
+            302,
+            194
+          ],
+          "event": "flats_vault"
+        }
+      },
+      "edges": [
+        {
+          "a": "entry",
+          "b": "fork",
+          "requires": []
+        },
+        {
+          "a": "fork",
+          "b": "a",
+          "requires": []
+        },
+        {
+          "a": "fork",
+          "b": "b",
+          "requires": []
+        },
+        {
+          "a": "a",
+          "b": "seal",
+          "requires": []
+        },
+        {
+          "a": "b",
+          "b": "seal",
+          "requires": []
+        },
+        {
+          "a": "seal",
+          "b": "boss",
+          "requires": [
+            "flats_a",
+            "flats_b"
+          ]
+        },
+        {
+          "a": "seal",
+          "b": "vault",
+          "requires": [
+            "chart",
+            "friend_nell"
+          ]
+        }
+      ],
+      "image": "maps/flats.png",
+      "landmark": "art/place_flats.png"
+    },
+    "row": {
+      "title": "Lantern Row",
+      "realm": "island",
+      "controller": "Madame Splice",
+      "entry": "entry",
+      "nodes": {
+        "entry": {
+          "label": "Trailhead",
+          "xy": [
+            38,
+            190
+          ]
+        },
+        "fork": {
+          "label": "Crossing",
+          "xy": [
+            101,
+            147
+          ]
+        },
+        "a": {
+          "label": "Torn Marquee",
+          "xy": [
+            92,
+            74
+          ],
+          "event": "row_a"
+        },
+        "b": {
+          "label": "Cutting Room",
+          "xy": [
+            199,
+            196
+          ],
+          "event": "row_b"
+        },
+        "seal": {
+          "label": "Ward gate",
+          "xy": [
+            236,
+            117
+          ]
+        },
+        "boss": {
+          "label": "Projection Booth",
+          "xy": [
+            337,
+            60
+          ],
+          "event": "row_boss"
+        },
+        "vault": {
+          "label": "Negative Vault",
+          "xy": [
+            348,
+            192
+          ],
+          "event": "row_vault"
+        }
+      },
+      "edges": [
+        {
+          "a": "entry",
+          "b": "fork",
+          "requires": []
+        },
+        {
+          "a": "fork",
+          "b": "a",
+          "requires": []
+        },
+        {
+          "a": "fork",
+          "b": "b",
+          "requires": []
+        },
+        {
+          "a": "a",
+          "b": "seal",
+          "requires": []
+        },
+        {
+          "a": "b",
+          "b": "seal",
+          "requires": []
+        },
+        {
+          "a": "seal",
+          "b": "boss",
+          "requires": [
+            "row_a",
+            "row_b"
+          ]
+        },
+        {
+          "a": "seal",
+          "b": "vault",
+          "requires": [
+            "chart",
+            "friend_milo"
+          ]
+        }
+      ],
+      "image": "maps/row.png",
+      "landmark": "art/place_row.png"
+    },
+    "bluff": {
+      "title": "Hushwire Bluff",
+      "realm": "island",
+      "controller": "Auntie Carrier",
+      "entry": "entry",
+      "nodes": {
+        "entry": {
+          "label": "Trailhead",
+          "xy": [
+            38,
+            203
+          ]
+        },
+        "fork": {
+          "label": "Crossing",
+          "xy": [
+            99,
+            169
+          ]
+        },
+        "a": {
+          "label": "Wire Ladder",
+          "xy": [
+            150,
+            193
+          ],
+          "event": "bluff_a"
+        },
+        "b": {
+          "label": "Echo Shack",
+          "xy": [
+            111,
+            89
+          ],
+          "event": "bluff_b"
+        },
+        "seal": {
+          "label": "Ward gate",
+          "xy": [
+            228,
+            123
+          ]
+        },
+        "boss": {
+          "label": "Aerial Crown",
+          "xy": [
+            314,
+            63
+          ],
+          "event": "bluff_boss"
+        },
+        "vault": {
+          "label": "Silent Dish",
+          "xy": [
+            344,
+            177
+          ],
+          "event": "bluff_vault"
+        }
+      },
+      "edges": [
+        {
+          "a": "entry",
+          "b": "fork",
+          "requires": []
+        },
+        {
+          "a": "fork",
+          "b": "a",
+          "requires": []
+        },
+        {
+          "a": "fork",
+          "b": "b",
+          "requires": []
+        },
+        {
+          "a": "a",
+          "b": "seal",
+          "requires": []
+        },
+        {
+          "a": "b",
+          "b": "seal",
+          "requires": []
+        },
+        {
+          "a": "seal",
+          "b": "boss",
+          "requires": [
+            "bluff_a",
+            "bluff_b"
+          ]
+        },
+        {
+          "a": "seal",
+          "b": "vault",
+          "requires": [
+            "chart",
+            "friend_inez"
+          ]
+        }
+      ],
+      "image": "maps/bluff.png",
+      "landmark": "art/place_bluff.png"
+    },
+    "hall": {
+      "title": "Saltbone Hall",
+      "realm": "island",
+      "controller": "Keeper Silt",
+      "entry": "entry",
+      "nodes": {
+        "entry": {
+          "label": "Trailhead",
+          "xy": [
+            34,
+            74
+          ]
+        },
+        "fork": {
+          "label": "Crossing",
+          "xy": [
+            100,
+            107
+          ]
+        },
+        "a": {
+          "label": "Whale Gallery",
+          "xy": [
+            190,
+            65
+          ],
+          "event": "hall_a"
+        },
+        "b": {
+          "label": "Specimen Lift",
+          "xy": [
+            125,
+            197
+          ],
+          "event": "hall_b"
+        },
+        "seal": {
+          "label": "Ward gate",
+          "xy": [
+            241,
+            145
+          ]
+        },
+        "boss": {
+          "label": "Ledger Desk",
+          "xy": [
+            344,
+            188
+          ],
+          "event": "hall_boss"
+        },
+        "vault": {
+          "label": "Specimen Niche",
+          "xy": [
+            330,
+            72
+          ],
+          "event": "hall_vault"
+        }
+      },
+      "edges": [
+        {
+          "a": "entry",
+          "b": "fork",
+          "requires": []
+        },
+        {
+          "a": "fork",
+          "b": "a",
+          "requires": []
+        },
+        {
+          "a": "fork",
+          "b": "b",
+          "requires": []
+        },
+        {
+          "a": "a",
+          "b": "seal",
+          "requires": []
+        },
+        {
+          "a": "b",
+          "b": "seal",
+          "requires": []
+        },
+        {
+          "a": "seal",
+          "b": "boss",
+          "requires": [
+            "hall_a",
+            "hall_b"
+          ]
+        },
+        {
+          "a": "seal",
+          "b": "vault",
+          "requires": [
+            "chart",
+            "friend_dev"
+          ]
+        }
+      ],
+      "image": "maps/hall.png",
+      "landmark": "art/place_hall.png"
+    },
+    "bench": {
+      "title": "The Tidal Bench",
+      "realm": "island",
+      "controller": "Judge Undertow",
+      "entry": "entry",
+      "nodes": {
+        "entry": {
+          "label": "Trailhead",
+          "xy": [
+            31,
+            153
+          ]
+        },
+        "fork": {
+          "label": "Crossing",
+          "xy": [
+            105,
+            117
+          ]
+        },
+        "a": {
+          "label": "Witness Steps",
+          "xy": [
+            173,
+            63
+          ],
+          "event": "bench_a"
+        },
+        "b": {
+          "label": "Toll Bridge",
+          "xy": [
+            156,
+            196
+          ],
+          "event": "bench_b"
+        },
+        "seal": {
+          "label": "Ward gate",
+          "xy": [
+            260,
+            119
+          ]
+        },
+        "boss": {
+          "label": "High Bench",
+          "xy": [
+            355,
+            156
+          ],
+          "event": "bench_boss"
+        },
+        "vault": {
+          "label": "Evidence Dock",
+          "xy": [
+            298,
+            211
+          ],
+          "event": "bench_vault"
+        }
+      },
+      "edges": [
+        {
+          "a": "entry",
+          "b": "fork",
+          "requires": []
+        },
+        {
+          "a": "fork",
+          "b": "a",
+          "requires": []
+        },
+        {
+          "a": "fork",
+          "b": "b",
+          "requires": []
+        },
+        {
+          "a": "a",
+          "b": "seal",
+          "requires": []
+        },
+        {
+          "a": "b",
+          "b": "seal",
+          "requires": []
+        },
+        {
+          "a": "seal",
+          "b": "boss",
+          "requires": [
+            "bench_a",
+            "bench_b"
+          ]
+        },
+        {
+          "a": "seal",
+          "b": "vault",
+          "requires": [
+            "chart",
+            "friend_luz"
+          ]
+        }
+      ],
+      "image": "maps/bench.png",
+      "landmark": "art/place_bench.png"
+    },
+    "vigil": {
+      "title": "Watchglass Fen",
+      "realm": "dream",
+      "controller": "Vigil",
+      "entry": "entry",
+      "nodes": {
+        "entry": {
+          "label": "Nerve root",
+          "xy": [
+            362,
+            203
+          ]
+        },
+        "fork": {
+          "label": "Synapse",
+          "xy": [
+            301,
+            169
+          ]
+        },
+        "a": {
+          "label": "Glass Rushes",
+          "xy": [
+            250,
+            193
+          ],
+          "event": "vigil_a"
+        },
+        "b": {
+          "label": "Listening Blind",
+          "xy": [
+            289,
+            89
+          ],
+          "event": "vigil_b"
+        },
+        "seal": {
+          "label": "Memory seam",
+          "xy": [
+            172,
+            123
+          ]
+        },
+        "boss": {
+          "label": "Unblinking Pool",
+          "xy": [
+            86,
+            63
+          ],
+          "event": "vigil_boss"
+        },
+        "vault": {
+          "label": "Quiet pocket",
+          "xy": [
+            56,
+            177
+          ],
+          "event": "vigil_keepsake"
+        }
+      },
+      "edges": [
+        {
+          "a": "entry",
+          "b": "fork",
+          "requires": []
+        },
+        {
+          "a": "fork",
+          "b": "a",
+          "requires": []
+        },
+        {
+          "a": "fork",
+          "b": "b",
+          "requires": []
+        },
+        {
+          "a": "a",
+          "b": "seal",
+          "requires": []
+        },
+        {
+          "a": "b",
+          "b": "seal",
+          "requires": []
+        },
+        {
+          "a": "seal",
+          "b": "boss",
+          "requires": [
+            "vigil_a",
+            "vigil_b"
+          ]
+        },
+        {
+          "a": "seal",
+          "b": "vault",
+          "requires": [
+            "lesson_vigil"
+          ]
+        }
+      ],
+      "image": "maps/vigil.png"
+    },
+    "shelter": {
+      "title": "Cradle of Ribs",
+      "realm": "dream",
+      "controller": "Shelter",
+      "entry": "entry",
+      "nodes": {
+        "entry": {
+          "label": "Nerve root",
+          "xy": [
+            366,
+            74
+          ]
+        },
+        "fork": {
+          "label": "Synapse",
+          "xy": [
+            300,
+            107
+          ]
+        },
+        "a": {
+          "label": "Hinge Orchard",
+          "xy": [
+            210,
+            65
+          ],
+          "event": "shelter_a"
+        },
+        "b": {
+          "label": "Moon Nursery",
+          "xy": [
+            275,
+            197
+          ],
+          "event": "shelter_b"
+        },
+        "seal": {
+          "label": "Memory seam",
+          "xy": [
+            159,
+            145
+          ]
+        },
+        "boss": {
+          "label": "Closed Ribcage",
+          "xy": [
+            56,
+            188
+          ],
+          "event": "shelter_boss"
+        },
+        "vault": {
+          "label": "Quiet pocket",
+          "xy": [
+            70,
+            72
+          ],
+          "event": "shelter_keepsake"
+        }
+      },
+      "edges": [
+        {
+          "a": "entry",
+          "b": "fork",
+          "requires": []
+        },
+        {
+          "a": "fork",
+          "b": "a",
+          "requires": []
+        },
+        {
+          "a": "fork",
+          "b": "b",
+          "requires": []
+        },
+        {
+          "a": "a",
+          "b": "seal",
+          "requires": []
+        },
+        {
+          "a": "b",
+          "b": "seal",
+          "requires": []
+        },
+        {
+          "a": "seal",
+          "b": "boss",
+          "requires": [
+            "shelter_a",
+            "shelter_b"
+          ]
+        },
+        {
+          "a": "seal",
+          "b": "vault",
+          "requires": [
+            "lesson_shelter"
+          ]
+        }
+      ],
+      "image": "maps/shelter.png"
+    },
+    "imitation": {
+      "title": "Borrowed Faces",
+      "realm": "dream",
+      "controller": "Imitation",
+      "entry": "entry",
+      "nodes": {
+        "entry": {
+          "label": "Nerve root",
+          "xy": [
+            369,
+            153
+          ]
+        },
+        "fork": {
+          "label": "Synapse",
+          "xy": [
+            295,
+            117
+          ]
+        },
+        "a": {
+          "label": "Mask Laundry",
+          "xy": [
+            227,
+            63
+          ],
+          "event": "imitation_a"
+        },
+        "b": {
+          "label": "False Classroom",
+          "xy": [
+            244,
+            196
+          ],
+          "event": "imitation_b"
+        },
+        "seal": {
+          "label": "Memory seam",
+          "xy": [
+            140,
+            119
+          ]
+        },
+        "boss": {
+          "label": "Mirror Stage",
+          "xy": [
+            45,
+            156
+          ],
+          "event": "imitation_boss"
+        },
+        "vault": {
+          "label": "Quiet pocket",
+          "xy": [
+            102,
+            211
+          ],
+          "event": "imitation_keepsake"
+        }
+      },
+      "edges": [
+        {
+          "a": "entry",
+          "b": "fork",
+          "requires": []
+        },
+        {
+          "a": "fork",
+          "b": "a",
+          "requires": []
+        },
+        {
+          "a": "fork",
+          "b": "b",
+          "requires": []
+        },
+        {
+          "a": "a",
+          "b": "seal",
+          "requires": []
+        },
+        {
+          "a": "b",
+          "b": "seal",
+          "requires": []
+        },
+        {
+          "a": "seal",
+          "b": "boss",
+          "requires": [
+            "imitation_a",
+            "imitation_b"
+          ]
+        },
+        {
+          "a": "seal",
+          "b": "vault",
+          "requires": [
+            "lesson_imitation"
+          ]
+        }
+      ],
+      "image": "maps/imitation.png"
+    },
+    "grief": {
+      "title": "The Empty Berth",
+      "realm": "dream",
+      "controller": "Grief",
+      "entry": "entry",
+      "nodes": {
+        "entry": {
+          "label": "Nerve root",
+          "xy": [
+            368,
+            132
+          ]
+        },
+        "fork": {
+          "label": "Synapse",
+          "xy": [
+            297,
+            132
+          ]
+        },
+        "a": {
+          "label": "Salt Hands",
+          "xy": [
+            235,
+            65
+          ],
+          "event": "grief_a"
+        },
+        "b": {
+          "label": "Missing Bunk",
+          "xy": [
+            225,
+            199
+          ],
+          "event": "grief_b"
+        },
+        "seal": {
+          "label": "Memory seam",
+          "xy": [
+            148,
+            134
+          ]
+        },
+        "boss": {
+          "label": "Quiet Anchorage",
+          "xy": [
+            48,
+            104
+          ],
+          "event": "grief_boss"
+        },
+        "vault": {
+          "label": "Quiet pocket",
+          "xy": [
+            98,
+            194
+          ],
+          "event": "grief_keepsake"
+        }
+      },
+      "edges": [
+        {
+          "a": "entry",
+          "b": "fork",
+          "requires": []
+        },
+        {
+          "a": "fork",
+          "b": "a",
+          "requires": []
+        },
+        {
+          "a": "fork",
+          "b": "b",
+          "requires": []
+        },
+        {
+          "a": "a",
+          "b": "seal",
+          "requires": []
+        },
+        {
+          "a": "b",
+          "b": "seal",
+          "requires": []
+        },
+        {
+          "a": "seal",
+          "b": "boss",
+          "requires": [
+            "grief_a",
+            "grief_b"
+          ]
+        },
+        {
+          "a": "seal",
+          "b": "vault",
+          "requires": [
+            "lesson_grief"
+          ]
+        }
+      ],
+      "image": "maps/grief.png"
+    },
+    "release": {
+      "title": "Uncoiling Sky",
+      "realm": "dream",
+      "controller": "Release",
+      "entry": "entry",
+      "nodes": {
+        "entry": {
+          "label": "Nerve root",
+          "xy": [
+            362,
+            190
+          ]
+        },
+        "fork": {
+          "label": "Synapse",
+          "xy": [
+            299,
+            147
+          ]
+        },
+        "a": {
+          "label": "Star Spindle",
+          "xy": [
+            308,
+            74
+          ],
+          "event": "release_a"
+        },
+        "b": {
+          "label": "Ticket of Dust",
+          "xy": [
+            201,
+            196
+          ],
+          "event": "release_b"
+        },
+        "seal": {
+          "label": "Memory seam",
+          "xy": [
+            164,
+            117
+          ]
+        },
+        "boss": {
+          "label": "Open Water",
+          "xy": [
+            63,
+            60
+          ],
+          "event": "release_boss"
+        },
+        "vault": {
+          "label": "Quiet pocket",
+          "xy": [
+            52,
+            192
+          ],
+          "event": "release_keepsake"
+        }
+      },
+      "edges": [
+        {
+          "a": "entry",
+          "b": "fork",
+          "requires": []
+        },
+        {
+          "a": "fork",
+          "b": "a",
+          "requires": []
+        },
+        {
+          "a": "fork",
+          "b": "b",
+          "requires": []
+        },
+        {
+          "a": "a",
+          "b": "seal",
+          "requires": []
+        },
+        {
+          "a": "b",
+          "b": "seal",
+          "requires": []
+        },
+        {
+          "a": "seal",
+          "b": "boss",
+          "requires": [
+            "release_a",
+            "release_b"
+          ]
+        },
+        {
+          "a": "seal",
+          "b": "vault",
+          "requires": [
+            "lesson_release"
+          ]
+        }
+      ],
+      "image": "maps/release.png"
+    }
+  },
+  "transfers": [
+    {
+      "a": [
+        "camp",
+        "tower"
+      ],
+      "b": [
+        "inner",
+        "iris"
+      ],
+      "requires": [
+        "beam"
+      ]
+    },
+    {
+      "a": [
+        "camp",
+        "junction"
+      ],
+      "b": [
+        "flats",
+        "entry"
+      ],
+      "requires": [
+        "radio"
+      ]
+    },
+    {
+      "a": [
+        "camp",
+        "junction"
+      ],
+      "b": [
+        "row",
+        "entry"
+      ],
+      "requires": [
+        "radio"
+      ]
+    },
+    {
+      "a": [
+        "camp",
+        "junction"
+      ],
+      "b": [
+        "bluff",
+        "entry"
+      ],
+      "requires": [
+        "radio"
+      ]
+    },
+    {
+      "a": [
+        "camp",
+        "junction"
+      ],
+      "b": [
+        "hall",
+        "entry"
+      ],
+      "requires": [
+        "radio"
+      ]
+    },
+    {
+      "a": [
+        "camp",
+        "junction"
+      ],
+      "b": [
+        "bench",
+        "entry"
+      ],
+      "requires": [
+        "radio"
+      ]
+    },
+    {
+      "a": [
+        "inner",
+        "junction"
+      ],
+      "b": [
+        "vigil",
+        "entry"
+      ],
+      "requires": [
+        "beam"
+      ]
+    },
+    {
+      "a": [
+        "inner",
+        "junction"
+      ],
+      "b": [
+        "shelter",
+        "entry"
+      ],
+      "requires": [
+        "beam"
+      ]
+    },
+    {
+      "a": [
+        "inner",
+        "junction"
+      ],
+      "b": [
+        "imitation",
+        "entry"
+      ],
+      "requires": [
+        "beam"
+      ]
+    },
+    {
+      "a": [
+        "inner",
+        "junction"
+      ],
+      "b": [
+        "grief",
+        "entry"
+      ],
+      "requires": [
+        "beam"
+      ]
+    },
+    {
+      "a": [
+        "inner",
+        "junction"
+      ],
+      "b": [
+        "release",
+        "entry"
+      ],
+      "requires": [
+        "beam",
+        "lesson_vigil",
+        "lesson_shelter",
+        "lesson_imitation",
+        "lesson_grief"
+      ]
+    }
+  ],
+  "events": {
+    "first_duel": {
+      "name": "The Fare Gull",
+      "role": "tutorial",
+      "requires": [],
+      "grants": [
+        "radio"
+      ],
+      "text": "The gull drops the attendance radio. Five voices answer Here.",
+      "deck": [
+        2,
+        4
+      ],
+      "first_win_card": 2,
+      "tactic": "Teach Strike, then preview an outgoing Echo. Allow a full retry.",
+      "choice_band": [
+        12,
+        36
+      ]
+    },
+    "assemble_chart": {
+      "name": "Turn over the class photograph",
+      "role": "scene",
+      "requires": [
+        "friend_nell",
+        "friend_milo",
+        "friend_inez",
+        "friend_dev",
+        "friend_luz"
+      ],
+      "grants": [
+        "chart"
+      ],
+      "text": "Five field notes and one photograph line up. Seven seats in the lens housing."
+    },
+    "keel_keeper": {
+      "name": "Keel-Lamp Pilot",
+      "role": "lens keeper",
+      "requires": [
+        "chart"
+      ],
+      "grants": [
+        "lens_keel"
+      ],
+      "text": "Luz catches the Keel prism from a skiff that rows itself.",
+      "deck": [
+        8,
+        1,
+        11,
+        4
+      ],
+      "first_win_card": 8,
+      "tactic": "Announce Strike or the incoming reserve before the player acts.",
+      "choice_band": [
+        37,
+        61
+      ]
+    },
+    "wick_keeper": {
+      "name": "Wick Tender",
+      "role": "lens keeper",
+      "requires": [
+        "chart"
+      ],
+      "grants": [
+        "lens_wick"
+      ],
+      "text": "Milo projects the missing Wick prism onto the cistern floor. Nell reaches in.",
+      "deck": [
+        6,
+        2,
+        3,
+        10
+      ],
+      "first_win_card": 6,
+      "tactic": "Announce Strike or the incoming reserve before the player acts.",
+      "choice_band": [
+        62,
+        86
+      ]
+    },
+    "ignite": {
+      "name": "Flash your jacket patch",
+      "role": "scene",
+      "requires": [
+        "lens_floodmark",
+        "lens_silverback",
+        "lens_carrier",
+        "lens_calcite",
+        "lens_writglass",
+        "lens_keel",
+        "lens_wick",
+        "chart"
+      ],
+      "grants": [
+        "beam"
+      ],
+      "text": "The horizon blinks. Behind its eyelid the teacher is still counting heads.",
+      "art": "art/place_tower.png"
+    },
+    "ending": {
+      "name": "Send both signals",
+      "role": "scene",
+      "requires": [
+        "lesson_vigil",
+        "lesson_shelter",
+        "lesson_imitation",
+        "lesson_grief",
+        "lesson_release"
+      ],
+      "grants": [
+        "home"
+      ],
+      "text": "Six flashes. A long note. Six children wake. The radio says Here.",
+      "art": "art/ending.png"
+    },
+    "flats_a": {
+      "name": "Roll-Call Gull",
+      "role": "lieutenant",
+      "requires": [
+        "radio"
+      ],
+      "grants": [
+        "flats_a"
+      ],
+      "text": "First half of the ward breaks.",
+      "deck": [
+        2,
+        1,
+        7
+      ],
+      "first_win_card": 2,
+      "tactic": "If an ally has fallen, favor swapping out Recall. Otherwise strike while healthy.",
+      "choice_band": [
+        87,
+        111
+      ],
+      "opening_line": "Your slip is wet. Pay me in something that remembers you."
+    },
+    "flats_b": {
+      "name": "Bilge Piper",
+      "role": "lieutenant",
+      "requires": [
+        "radio"
+      ],
+      "grants": [
+        "flats_b"
+      ],
+      "text": "Second path rings clear.",
+      "deck": [
+        1,
+        7,
+        0
+      ],
+      "first_win_card": 1,
+      "tactic": "Spend a shielded turn attacking. Swap a fragile high-attack card behind Shield.",
+      "choice_band": [
+        112,
+        136
+      ],
+      "opening_line": "Hear the boat knocking? It only does that when someone says goodbye."
+    },
+    "flats_boss": {
+      "name": "Conductor Brack",
+      "role": "warden",
+      "requires": [
+        "radio",
+        "flats_a",
+        "flats_b"
+      ],
+      "grants": [
+        "friend_nell"
+      ],
+      "text": "Nell joins the crew.",
+      "deck": [
+        2,
+        1,
+        7,
+        8
+      ],
+      "first_win_card": 8,
+      "tactic": "If an ally has fallen, favor swapping out Recall. Otherwise strike while healthy.",
+      "art": "art/warden_flats.png",
+      "friend_portrait": "art/friend_nell.png",
+      "rescue_line": "I counted the orange jackets twice. Did you know yours says PROPERTY OF MILO on the inside?",
+      "choice_band": [
+        137,
+        161
+      ],
+      "opening_line": "I can unload cargo. Children require a signature.",
+      "notebook": "The jackets are passengers on his list. Who wrote a name on mine?"
+    },
+    "flats_vault": {
+      "name": "Locker Eel",
+      "role": "lens keeper",
+      "requires": [
+        "chart",
+        "friend_nell"
+      ],
+      "grants": [
+        "lens_floodmark"
+      ],
+      "text": "Nell counts six pairs of wet footprints. A seventh track runs beneath them.",
+      "deck": [
+        1,
+        7,
+        0,
+        8
+      ],
+      "first_win_card": 7,
+      "tactic": "Spend a shielded turn attacking. Swap a fragile high-attack card behind Shield.",
+      "choice_band": [
+        162,
+        221
+      ]
+    },
+    "row_a": {
+      "name": "Ticket-Tear Twins",
+      "role": "lieutenant",
+      "requires": [
+        "radio"
+      ],
+      "grants": [
+        "row_a"
+      ],
+      "text": "First half of the ward breaks.",
+      "deck": [
+        4,
+        5,
+        6
+      ],
+      "first_win_card": 4,
+      "tactic": "Spend a shielded turn attacking. Swap a fragile high-attack card behind Shield.",
+      "choice_band": [
+        222,
+        269
+      ],
+      "opening_line": "One half admits the audience. The other half admits what happened."
+    },
+    "row_b": {
+      "name": "Silver Usher",
+      "role": "lieutenant",
+      "requires": [
+        "radio"
+      ],
+      "grants": [
+        "row_b"
+      ],
+      "text": "Second path rings clear.",
+      "deck": [
+        5,
+        6,
+        9
+      ],
+      "first_win_card": 5,
+      "tactic": "Favor outgoing Spark against a target at 1 HP. Announce the swap target.",
+      "choice_band": [
+        270,
+        317
+      ],
+      "opening_line": "Watch the reel change. It is the only moment the screen can blink."
+    },
+    "row_boss": {
+      "name": "Madame Splice",
+      "role": "warden",
+      "requires": [
+        "radio",
+        "row_a",
+        "row_b"
+      ],
+      "grants": [
+        "friend_milo"
+      ],
+      "text": "Milo joins the crew.",
+      "deck": [
+        4,
+        5,
+        6,
+        10
+      ],
+      "first_win_card": 10,
+      "tactic": "Spend a shielded turn attacking. Swap a fragile high-attack card behind Shield.",
+      "art": "art/warden_row.png",
+      "friend_portrait": "art/friend_milo.png",
+      "rescue_line": "Look at this frame. I thought it was ruined. You can see every one of us.",
+      "choice_band": [
+        318,
+        353
+      ],
+      "opening_line": "Smile again, Milo. This time nobody has to go home.",
+      "notebook": "The blurry photo is the only one where everybody is laughing."
+    },
+    "row_vault": {
+      "name": "Matinee Double",
+      "role": "lens keeper",
+      "requires": [
+        "chart",
+        "friend_milo"
+      ],
+      "grants": [
+        "lens_silverback"
+      ],
+      "text": "A strip of film shows the beach from inside a closed eye.",
+      "deck": [
+        5,
+        6,
+        9,
+        10
+      ],
+      "first_win_card": 6,
+      "tactic": "Favor outgoing Spark against a target at 1 HP. Announce the swap target.",
+      "choice_band": [
+        12,
+        36
+      ]
+    },
+    "bluff_a": {
+      "name": "Guy-Wire Crow",
+      "role": "lieutenant",
+      "requires": [
+        "radio"
+      ],
+      "grants": [
+        "bluff_a"
+      ],
+      "text": "First half of the ward breaks.",
+      "deck": [
+        11,
+        3,
+        9
+      ],
+      "first_win_card": 11,
+      "tactic": "Favor outgoing Spark against a target at 1 HP. Announce the swap target.",
+      "choice_band": [
+        37,
+        61
+      ],
+      "opening_line": "Get down from my wire. Your shadow is making static."
+    },
+    "bluff_b": {
+      "name": "Repeater Kid",
+      "role": "lieutenant",
+      "requires": [
+        "radio"
+      ],
+      "grants": [
+        "bluff_b"
+      ],
+      "text": "Second path rings clear.",
+      "deck": [
+        3,
+        9,
+        4
+      ],
+      "first_win_card": 3,
+      "tactic": "Favor Mend when a damaged reserve would gain 2 HP. Strike to pressure a healer.",
+      "choice_band": [
+        62,
+        86
+      ],
+      "opening_line": "Here. Here. Here. How many answers do you need?"
+    },
+    "bluff_boss": {
+      "name": "Auntie Carrier",
+      "role": "warden",
+      "requires": [
+        "radio",
+        "bluff_a",
+        "bluff_b"
+      ],
+      "grants": [
+        "friend_inez"
+      ],
+      "text": "Inez joins the crew.",
+      "deck": [
+        11,
+        3,
+        9,
+        6
+      ],
+      "first_win_card": 6,
+      "tactic": "Favor outgoing Spark against a target at 1 HP. Announce the swap target.",
+      "art": "art/warden_bluff.png",
+      "friend_portrait": "art/friend_inez.png",
+      "rescue_line": "When you said my name you waited for an answer. The radio never waited.",
+      "choice_band": [
+        87,
+        111
+      ],
+      "opening_line": "I can sound exactly like someone who misses you. Listen.",
+      "notebook": "Count the voices once more. There is somebody under the static."
+    },
+    "bluff_vault": {
+      "name": "Antenna Wren",
+      "role": "lens keeper",
+      "requires": [
+        "chart",
+        "friend_inez"
+      ],
+      "grants": [
+        "lens_carrier"
+      ],
+      "text": "Beneath the teacher calling names, Inez hears a calf calling back.",
+      "deck": [
+        3,
+        9,
+        4,
+        6
+      ],
+      "first_win_card": 9,
+      "tactic": "Favor Mend when a damaged reserve would gain 2 HP. Strike to pressure a healer.",
+      "choice_band": [
+        112,
+        136
+      ]
+    },
+    "hall_a": {
+      "name": "The Rib Porter",
+      "role": "lieutenant",
+      "requires": [
+        "radio"
+      ],
+      "grants": [
+        "hall_a"
+      ],
+      "text": "First half of the ward breaks.",
+      "deck": [
+        7,
+        8,
+        1
+      ],
+      "first_win_card": 7,
+      "tactic": "Favor Mend when a damaged reserve would gain 2 HP. Strike to pressure a healer.",
+      "choice_band": [
+        137,
+        161
+      ],
+      "opening_line": "Easy with that rib. Something is still breathing around it."
+    },
+    "hall_b": {
+      "name": "Glass Custodian",
+      "role": "lieutenant",
+      "requires": [
+        "radio"
+      ],
+      "grants": [
+        "hall_b"
+      ],
+      "text": "Second path rings clear.",
+      "deck": [
+        8,
+        1,
+        2
+      ],
+      "first_win_card": 8,
+      "tactic": "Favor Peek into a strong attacker. Alternate attacks and protective swaps.",
+      "choice_band": [
+        162,
+        221
+      ],
+      "opening_line": "Every case is empty until somebody gives it a name."
+    },
+    "hall_boss": {
+      "name": "Keeper Silt",
+      "role": "warden",
+      "requires": [
+        "radio",
+        "hall_a",
+        "hall_b"
+      ],
+      "grants": [
+        "friend_dev"
+      ],
+      "text": "Dev joins the crew.",
+      "deck": [
+        7,
+        8,
+        1,
+        6
+      ],
+      "first_win_card": 6,
+      "tactic": "Favor Mend when a damaged reserve would gain 2 HP. Strike to pressure a healer.",
+      "art": "art/warden_hall.png",
+      "friend_portrait": "art/friend_dev.png",
+      "rescue_line": "I kept cataloguing the footmarks. I could have just walked out in them.",
+      "choice_band": [
+        222,
+        269
+      ],
+      "opening_line": "Close the book and every last thing in it will be alone.",
+      "notebook": "The exhibit has my footprint. I can make another one."
+    },
+    "hall_vault": {
+      "name": "Cabinet Maw",
+      "role": "lens keeper",
+      "requires": [
+        "chart",
+        "friend_dev"
+      ],
+      "grants": [
+        "lens_calcite"
+      ],
+      "text": "The oldest specimen has a fresh heartbeat.",
+      "deck": [
+        8,
+        1,
+        2,
+        6
+      ],
+      "first_win_card": 1,
+      "tactic": "Favor Peek into a strong attacker. Alternate attacks and protective swaps.",
+      "choice_band": [
+        270,
+        317
+      ]
+    },
+    "bench_a": {
+      "name": "Bailiff Brine",
+      "role": "lieutenant",
+      "requires": [
+        "radio"
+      ],
+      "grants": [
+        "bench_a"
+      ],
+      "text": "First half of the ward breaks.",
+      "deck": [
+        5,
+        0,
+        8
+      ],
+      "first_win_card": 5,
+      "tactic": "Favor Peek into a strong attacker. Alternate attacks and protective swaps.",
+      "choice_band": [
+        318,
+        353
+      ],
+      "opening_line": "Please hold your breath until your number is called."
+    },
+    "bench_b": {
+      "name": "The Queue Eater",
+      "role": "lieutenant",
+      "requires": [
+        "radio"
+      ],
+      "grants": [
+        "bench_b"
+      ],
+      "text": "Second path rings clear.",
+      "deck": [
+        0,
+        8,
+        10
+      ],
+      "first_win_card": 0,
+      "tactic": "If an ally has fallen, favor swapping out Recall. Otherwise strike while healthy.",
+      "choice_band": [
+        12,
+        36
+      ],
+      "opening_line": "There used to be a last person in line. Delicious."
+    },
+    "bench_boss": {
+      "name": "Judge Undertow",
+      "role": "warden",
+      "requires": [
+        "radio",
+        "bench_a",
+        "bench_b"
+      ],
+      "grants": [
+        "friend_luz"
+      ],
+      "text": "Luz joins the crew.",
+      "deck": [
+        5,
+        0,
+        8,
+        3
+      ],
+      "first_win_card": 3,
+      "tactic": "Favor Peek into a strong attacker. Alternate attacks and protective swaps.",
+      "art": "art/warden_bench.png",
+      "friend_portrait": "art/friend_luz.png",
+      "rescue_line": "I was saving the last ticket for somebody who needed one. I think that was me.",
+      "choice_band": [
+        37,
+        61
+      ],
+      "opening_line": "If I let one passenger go, who is liable for the ocean?",
+      "notebook": "Return ticket, destination blank. We can fill that in ourselves."
+    },
+    "bench_vault": {
+      "name": "Skiff Notary",
+      "role": "lens keeper",
+      "requires": [
+        "chart",
+        "friend_luz"
+      ],
+      "grants": [
+        "lens_writglass"
+      ],
+      "text": "An exhibit stamp says the ferry has been missing for less than one minute.",
+      "deck": [
+        0,
+        8,
+        10,
+        3
+      ],
+      "first_win_card": 8,
+      "tactic": "If an ally has fallen, favor swapping out Recall. Otherwise strike while healthy.",
+      "choice_band": [
+        62,
+        86
+      ]
+    },
+    "vigil_a": {
+      "name": "Blink Hound",
+      "role": "lieutenant",
+      "requires": [
+        "beam"
+      ],
+      "grants": [
+        "vigil_a"
+      ],
+      "text": "First half of the ward breaks.",
+      "deck": [
+        9,
+        11,
+        3
+      ],
+      "first_win_card": 9,
+      "tactic": "If an ally has fallen, favor swapping out Recall. Otherwise strike while healthy.",
+      "choice_band": [
+        87,
+        111
+      ],
+      "opening_line": "One open eye for every child. Who will watch the water?"
+    },
+    "vigil_b": {
+      "name": "Retina Diver",
+      "role": "lieutenant",
+      "requires": [
+        "beam"
+      ],
+      "grants": [
+        "vigil_b"
+      ],
+      "text": "Second path rings clear.",
+      "deck": [
+        11,
+        3,
+        4
+      ],
+      "first_win_card": 11,
+      "tactic": "Spend a shielded turn attacking. Swap a fragile high-attack card behind Shield.",
+      "choice_band": [
+        112,
+        136
+      ],
+      "opening_line": "At the bottom of the pupil I found a second sky."
+    },
+    "vigil_boss": {
+      "name": "Vigil",
+      "role": "dream state",
+      "requires": [
+        "beam",
+        "vigil_a",
+        "vigil_b"
+      ],
+      "grants": [
+        "lesson_vigil"
+      ],
+      "text": "Inez answers. The dream state yields.",
+      "deck": [
+        9,
+        11,
+        3,
+        4,
+        6
+      ],
+      "first_win_card": 6,
+      "tactic": "If an ally has fallen, favor swapping out Recall. Otherwise strike while healthy.",
+      "art": "art/state_vigil.png",
+      "choice_band": [
+        137,
+        161
+      ],
+      "opening_line": "If I look away, the dark might move."
+    },
+    "vigil_keepsake": {
+      "name": "Memory postcard",
+      "role": "scene",
+      "requires": [
+        "lesson_vigil"
+      ],
+      "grants": [
+        "vigil_keepsake"
+      ],
+      "text": "A reed finally turns away."
+    },
+    "shelter_a": {
+      "name": "Latch Calf",
+      "role": "lieutenant",
+      "requires": [
+        "beam"
+      ],
+      "grants": [
+        "shelter_a"
+      ],
+      "text": "First half of the ward breaks.",
+      "deck": [
+        0,
+        7,
+        2
+      ],
+      "first_win_card": 0,
+      "tactic": "Spend a shielded turn attacking. Swap a fragile high-attack card behind Shield.",
+      "choice_band": [
+        162,
+        221
+      ],
+      "opening_line": "Doors only hurt people when they open."
+    },
+    "shelter_b": {
+      "name": "Cradle Crab",
+      "role": "lieutenant",
+      "requires": [
+        "beam"
+      ],
+      "grants": [
+        "shelter_b"
+      ],
+      "text": "Second path rings clear.",
+      "deck": [
+        7,
+        2,
+        5
+      ],
+      "first_win_card": 7,
+      "tactic": "Favor outgoing Spark against a target at 1 HP. Announce the swap target.",
+      "choice_band": [
+        222,
+        269
+      ],
+      "opening_line": "The shell fits six. Stop growing."
+    },
+    "shelter_boss": {
+      "name": "Shelter",
+      "role": "dream state",
+      "requires": [
+        "beam",
+        "shelter_a",
+        "shelter_b"
+      ],
+      "grants": [
+        "lesson_shelter"
+      ],
+      "text": "Nell answers. The dream state yields.",
+      "deck": [
+        0,
+        7,
+        2,
+        5,
+        1
+      ],
+      "first_win_card": 1,
+      "tactic": "Spend a shielded turn attacking. Swap a fragile high-attack card behind Shield.",
+      "art": "art/state_shelter.png",
+      "choice_band": [
+        270,
+        317
+      ],
+      "opening_line": "I held one moon too loosely. It went away."
+    },
+    "shelter_keepsake": {
+      "name": "Memory postcard",
+      "role": "scene",
+      "requires": [
+        "lesson_shelter"
+      ],
+      "grants": [
+        "shelter_keepsake"
+      ],
+      "text": "There is space inside the ribs."
+    },
+    "imitation_a": {
+      "name": "Paper Mouth",
+      "role": "lieutenant",
+      "requires": [
+        "beam"
+      ],
+      "grants": [
+        "imitation_a"
+      ],
+      "text": "First half of the ward breaks.",
+      "deck": [
+        4,
+        6,
+        9
+      ],
+      "first_win_card": 4,
+      "tactic": "Favor outgoing Spark against a target at 1 HP. Announce the swap target.",
+      "choice_band": [
+        318,
+        353
+      ],
+      "opening_line": "Give me your name. I want to try the mouth on."
+    },
+    "imitation_b": {
+      "name": "Stand-In Child",
+      "role": "lieutenant",
+      "requires": [
+        "beam"
+      ],
+      "grants": [
+        "imitation_b"
+      ],
+      "text": "Second path rings clear.",
+      "deck": [
+        6,
+        9,
+        5
+      ],
+      "first_win_card": 6,
+      "tactic": "Favor Mend when a damaged reserve would gain 2 HP. Strike to pressure a healer.",
+      "choice_band": [
+        12,
+        36
+      ],
+      "opening_line": "I know all the answers except what we laughed at."
+    },
+    "imitation_boss": {
+      "name": "Imitation",
+      "role": "dream state",
+      "requires": [
+        "beam",
+        "imitation_a",
+        "imitation_b"
+      ],
+      "grants": [
+        "lesson_imitation"
+      ],
+      "text": "Milo answers. The dream state yields.",
+      "deck": [
+        4,
+        6,
+        9,
+        5,
+        11
+      ],
+      "first_win_card": 11,
+      "tactic": "Favor outgoing Spark against a target at 1 HP. Announce the swap target.",
+      "art": "art/state_imitation.png",
+      "choice_band": [
+        37,
+        61
+      ],
+      "opening_line": "Tell me which face is mine after you all go."
+    },
+    "imitation_keepsake": {
+      "name": "Memory postcard",
+      "role": "scene",
+      "requires": [
+        "lesson_imitation"
+      ],
+      "grants": [
+        "imitation_keepsake"
+      ],
+      "text": "The photograph comes out blurry."
+    },
+    "grief_a": {
+      "name": "Keepsake Ray",
+      "role": "lieutenant",
+      "requires": [
+        "beam"
+      ],
+      "grants": [
+        "grief_a"
+      ],
+      "text": "First half of the ward breaks.",
+      "deck": [
+        1,
+        8,
+        2
+      ],
+      "first_win_card": 1,
+      "tactic": "Favor Mend when a damaged reserve would gain 2 HP. Strike to pressure a healer.",
+      "choice_band": [
+        62,
+        86
+      ],
+      "opening_line": "Hold this until the last ship comes back."
+    },
+    "grief_b": {
+      "name": "Hands of Salt",
+      "role": "lieutenant",
+      "requires": [
+        "beam"
+      ],
+      "grants": [
+        "grief_b"
+      ],
+      "text": "Second path rings clear.",
+      "deck": [
+        8,
+        2,
+        7
+      ],
+      "first_win_card": 8,
+      "tactic": "Favor Peek into a strong attacker. Alternate attacks and protective swaps.",
+      "choice_band": [
+        87,
+        111
+      ],
+      "opening_line": "We are reaching for the shape of a missing hand."
+    },
+    "grief_boss": {
+      "name": "Grief",
+      "role": "dream state",
+      "requires": [
+        "beam",
+        "grief_a",
+        "grief_b"
+      ],
+      "grants": [
+        "lesson_grief"
+      ],
+      "text": "Dev answers. The dream state yields.",
+      "deck": [
+        1,
+        8,
+        2,
+        7,
+        3
+      ],
+      "first_win_card": 3,
+      "tactic": "Favor Mend when a damaged reserve would gain 2 HP. Strike to pressure a healer.",
+      "art": "art/state_grief.png",
+      "choice_band": [
+        112,
+        136
+      ],
+      "opening_line": "I counted my pod until I counted myself twice."
+    },
+    "grief_keepsake": {
+      "name": "Memory postcard",
+      "role": "scene",
+      "requires": [
+        "lesson_grief"
+      ],
+      "grants": [
+        "grief_keepsake"
+      ],
+      "text": "The blank label stays blank."
+    },
+    "release_a": {
+      "name": "Last Knot",
+      "role": "lieutenant",
+      "requires": [
+        "beam",
+        "lesson_vigil",
+        "lesson_shelter",
+        "lesson_imitation",
+        "lesson_grief"
+      ],
+      "grants": [
+        "release_a"
+      ],
+      "text": "First half of the ward breaks.",
+      "deck": [
+        10,
+        1,
+        3
+      ],
+      "first_win_card": 10,
+      "tactic": "Favor Peek into a strong attacker. Alternate attacks and protective swaps.",
+      "choice_band": [
+        137,
+        161
+      ],
+      "opening_line": "Pull harder and the knot gets smaller."
+    },
+    "release_b": {
+      "name": "Little Gravity",
+      "role": "lieutenant",
+      "requires": [
+        "beam",
+        "lesson_vigil",
+        "lesson_shelter",
+        "lesson_imitation",
+        "lesson_grief"
+      ],
+      "grants": [
+        "release_b"
+      ],
+      "text": "Second path rings clear.",
+      "deck": [
+        1,
+        3,
+        5
+      ],
+      "first_win_card": 1,
+      "tactic": "If an ally has fallen, favor swapping out Recall. Otherwise strike while healthy.",
+      "choice_band": [
+        162,
+        221
+      ],
+      "opening_line": "A little longer. It is warm in here."
+    },
+    "release_boss": {
+      "name": "Release",
+      "role": "dream state",
+      "requires": [
+        "beam",
+        "lesson_vigil",
+        "lesson_shelter",
+        "lesson_imitation",
+        "lesson_grief",
+        "release_a",
+        "release_b"
+      ],
+      "grants": [
+        "lesson_release"
+      ],
+      "text": "Luz answers. The dream state yields.",
+      "deck": [
+        10,
+        1,
+        3,
+        5,
+        4
+      ],
+      "first_win_card": 4,
+      "tactic": "Favor Peek into a strong attacker. Alternate attacks and protective swaps.",
+      "art": "art/state_release.png",
+      "choice_band": [
+        222,
+        269
+      ],
+      "opening_line": "If I open my eye and you leave, will the picture leave too?"
+    },
+    "release_keepsake": {
+      "name": "Memory postcard",
+      "role": "scene",
+      "requires": [
+        "lesson_release"
+      ],
+      "grants": [
+        "release_keepsake"
+      ],
+      "text": "The seventh ticket is punched."
+    }
+  },
+  "avatar": {
+    "name": "player input",
+    "presets": [
+      "art/player_1.png",
+      "art/player_2.png",
+      "art/player_3.png",
+      "art/player_4.png",
+      "art/player_5.png",
+      "art/player_6.png"
+    ],
+    "patch": [
+      "wave",
+      "star",
+      "eye"
+    ],
+    "patch_sheet": "art/patches.png",
+    "patch_cell": [
+      16,
+      16
+    ],
+    "effect": "cosmetic"
+  }
+}

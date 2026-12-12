@@ -83,7 +83,7 @@ class Collection:
     def _migrate(self):
         d = self.data
         for k, v in (("unlocked", list(OPEN_FROM_START)), ("wins", {}), ("objectives", []), ("today", {}),
-                     ("found", []), ("log", []), ("club", {}), ("deck", []), ("signal", 0)):
+                     ("found", []), ("log", []), ("club", {}), ("deck", []), ("signal", 0), ("grants", {})):
             d.setdefault(k, v)
         # June's trade, accepted in the terminal game (or before this collection existed)
         if classic.traded() and not d.get("june_traded"):
@@ -147,6 +147,19 @@ class Collection:
         if save:
             self.save()
         return c
+
+    def grant(self, key, cid, pr="clear", source=""):
+        """A card given once and only once, however often it's asked for: The
+        Sixth Light's rewards go through here, keyed, so a save interrupted
+        between two files can be replayed safely. Returns (uid, new)."""
+        self.refresh()
+        given = self.data["grants"]
+        if key in given:
+            return given[key], False
+        uid = self.add(cid, pr, source, save=False)
+        given[key] = uid
+        self.save()
+        return uid, True
 
     def owned(self, cid, pr=None):
         return [c for c in self.data["cards"] if c["cid"] == cid and (pr is None or c["pr"] == pr)]

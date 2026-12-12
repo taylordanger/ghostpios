@@ -650,7 +650,79 @@ def choose_classic(me, foe, rng):
     return {"kind": "strike", "appeal": False}
 
 
-POLICIES = {"smart": choose, "classic": choose_classic}
+# -- The Sixth Light: rivals with one habit each ----------------------------------------------------------
+# Each campaign duel names a tactic. A rival plays it when the card or effect it
+# needs is on the table, and otherwise announces a plain Strike. (Offline only:
+# the club's server never plays these, so the JS port doesn't carry them.)
+def _swap_to(slot):
+    return {"kind": "swap", "slot": slot, "appeal": False}
+
+
+def _healthiest(side, slots):
+    best = slots[0]
+    for s in slots:
+        if side.hp[s] > side.hp[best]:
+            best = s
+    return best
+
+
+def tactic_lesson(me, foe, rng):
+    """The Fare Gull: Strike, then once, when hurt, swap so the outgoing Echo shows."""
+    a = me.active
+    if me.reserve and me.last_echo is None and me.hp[a] < me.max_hp(a):
+        return _swap_to(me.reserve[0])
+    return {"kind": "strike", "appeal": False}
+
+
+def tactic_recall(me, foe, rng):
+    """If an ally has fallen, swap the Recall card out. Otherwise Strike."""
+    if me.reserve and me.fallen and me.echo(me.active) == "Recall":
+        return _swap_to(_healthiest(me, me.reserve))
+    return {"kind": "strike", "appeal": False}
+
+
+def tactic_shield(me, foe, rng):
+    """Spend a guarded turn attacking; swap a fragile hitter in behind Shield."""
+    if not me.guard and me.echo(me.active) == "Shield":
+        frail = [s for s in me.reserve if me.card(s)["a"] >= 3 or (me.card(s)["a"] >= 2 and me.hp[s] <= 2)]
+        if frail:
+            return _swap_to(max(frail, key=lambda s: (me.card(s)["a"], -s)))
+    return {"kind": "strike", "appeal": False}
+
+
+def tactic_spark(me, foe, rng):
+    """Swap a Spark card out when the target is down to 1 HP."""
+    if me.reserve and me.echo(me.active) == "Spark" and foe.hp[foe.active] <= 1 and not foe.guard:
+        return _swap_to(_healthiest(me, me.reserve))
+    return {"kind": "strike", "appeal": False}
+
+
+def tactic_mend(me, foe, rng):
+    """Swap a Mend card out when a reserve ally would gain the full 2 HP."""
+    if me.echo(me.active) == "Mend":
+        hurt = [s for s in me.reserve if me.max_hp(s) - me.hp[s] >= 2]
+        if hurt:
+            return _swap_to(hurt[0])
+    return {"kind": "strike", "appeal": False}
+
+
+def tactic_peek(me, foe, rng):
+    """Peek into a strong attacker; swap out of a knockout to someone who can take it."""
+    if me.echo(me.active) == "Peek":
+        strong = [s for s in me.reserve if me.card(s)["a"] >= 3]
+        if strong:
+            return _swap_to(strong[0])
+    fa = foe.card(foe.active)["a"]
+    if me.hp[me.active] <= fa:
+        safe = [s for s in me.reserve if me.hp[s] > fa]
+        if safe:
+            return _swap_to(_healthiest(me, safe))
+    return {"kind": "strike", "appeal": False}
+
+
+POLICIES = {"smart": choose, "classic": choose_classic, "lesson": tactic_lesson, "announce": choose_classic,
+            "recall": tactic_recall, "shield": tactic_shield, "spark": tactic_spark, "mend": tactic_mend,
+            "peek": tactic_peek}
 
 KIND_NAMES = {"swap": "Swap", "contest": "Contest", "surface": "Surface", "proof": "Proof", "wake": "Wake-up Call",
               "passage": "Dawn Passage"}

@@ -47,6 +47,7 @@ from .timer import TimerApp  # noqa: E402
 from .writer import WriterApp  # noqa: E402
 from .clock import ClockApp  # noqa: E402
 from .deadair import DeadAirApp  # noqa: E402
+from .sixth_light import SixthLightApp  # noqa: E402
 
 
 # --- terminal -----------------------------------------------------------------
@@ -735,7 +736,7 @@ BUILT_IN = [("web", "Web"), ("feeds", "Feeds"), ("tides", "Tides & weather"), ("
             ("writer", "Writer"), ("bench", "Bench (serial monitor)"), ("gallery", "Gallery"), ("timer", "Timer"),
             ("shelf", "Shelf"), ("clock", "Time & date"), ("stats", "Stats")]
 # Games get their own heading, after the Pi's tools (as in the Dead Air handoff's launcher patch).
-GAMES = [("deadair", "Dead Air Trading Club"), ("adventures", "Adventures")]
+GAMES = [("deadair", "Dead Air Trading Club"), ("sixthlight", "The Sixth Light"), ("adventures", "Adventures")]
 # Text programs with no menu entry of their own, listed when they're installed.
 TEXT_PROGRAMS = [("w3m (text web)", ["w3m", "https://lite.duckduckgo.com/lite/"], "w3m"),
                  ("Lynx (text web)", ["lynx", "https://lite.duckduckgo.com/lite/"], "lynx")]
@@ -908,7 +909,7 @@ def _settings(shell):
     return TerminalApp(shell, command=cmd, title="settings", kind="settings")
 
 
-APP_TYPES = {"deadair": DeadAirApp, "clock": ClockApp, "web": WebApp, "feeds": FeedsApp, "tides": TidesApp, "inbox": InboxApp, "writer": WriterApp,
+APP_TYPES = {"deadair": DeadAirApp, "sixthlight": SixthLightApp, "clock": ClockApp, "web": WebApp, "feeds": FeedsApp, "tides": TidesApp, "inbox": InboxApp, "writer": WriterApp,
              "bench": BenchApp, "adventures": AdventuresApp, "gallery": GalleryApp, "timer": TimerApp,
              "shelf": ShelfApp, "terminal": TerminalApp, "notes": NotesApp, "stats": StatsApp, "files": FilesApp,
              "reader": ReaderApp, "ghostie": GhostieApp, "apps": AppsApp, "settings": _settings}

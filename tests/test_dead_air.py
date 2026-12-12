@@ -111,8 +111,8 @@ snap("01-hub")
 col = app.col
 check("a new player starts with the original four, in their deck, and 300 Signal",
       col.deck() == [[0, "clear"], [1, "clear"], [2, "clear"], [3, "clear"]] and col.signal == 300)
-check("the hub: town, cards, deck, packs, club, log, rules", app.options()[:7] ==
-      ["town", "binder", "deck", "packs", "club", "log", "rules"])
+check("the hub: town, the story, cards, deck, packs, club, log, rules", app.options()[:8] ==
+      ["town", "story", "binder", "deck", "packs", "club", "log", "rules"])
 check("354 cards in six packs, 2,832 prints to collect", len(C.registry()) == 354
       and len(C.registry()) * len(P.KEYS) == 2832 and len(C.registry().packs) == 6)
 
@@ -215,7 +215,8 @@ snap("10-trade")
 key("enter")
 trade = os.path.join(os.environ["HOME"], ".local/share/ghostink/dead-air-trade")
 check("accepting keeps the classic trade file, and swaps the cards in your collection",
-      os.path.exists(trade) and app.col.deck()[1] == [4, "clear"] and not app.col.owned(1))
+      os.path.exists(trade) and app.col.deck()[1] == [4, "clear"]
+      and all(c["from"] != "starter" for c in app.col.owned(1)))   # (June's prize can be a Low Tide of its own)
 check("June uses Low Tide in rematches", R.deck(R.BY_KEY["june"]) == [[5, "clear"], [1, "clear"], [6, "clear"]])
 shell._remove(app)
 

@@ -1,7 +1,7 @@
 """Dead Air Trading Club, on the panel.
 
 A hub, then: duels in town (Port Signal, Strange Signal and Midnight Court
-rivals), your cards (by set and department, every print), your deck, packs to
+rivals), the story (The Sixth Light, in sixth_light.py), your cards (by set and department, every print), your deck, packs to
 tune in, the online club, a log, and the rules. The rules themselves are in
 ghostink/club/engine.py; the classic terminal game is ghostink/dead_air.py.
 
@@ -310,6 +310,9 @@ class DeadAirApp(App):
             return town_art(pic[1], size) if isinstance(pic[1], str) else Art.tile("port_signal", pic[1], size)
         if kind == "unknown":
             return silhouette(pic[1], size)
+        if kind == "sl":
+            from .sixth_light import story_art
+            return story_art(pic[1], size)
         return None
 
     def pic(self, img, d, tile, x, y, what=None, frame=True):
@@ -458,9 +461,10 @@ class HubScreen(Screen):
 
     def options(self):
         opts = ["resume"] if save_path().exists() else []
-        return opts + ["town", "binder", "deck", "packs", "club", "log", "rules", "leave"]
+        return opts + ["town", "story", "binder", "deck", "packs", "club", "log", "rules", "leave"]
 
-    LABELS = {"resume": "Resume duel", "town": "Duel in town", "binder": "Your cards", "deck": "Your deck",
+    LABELS = {"resume": "Resume duel", "town": "Duel in town", "story": "The Sixth Light", "binder": "Your cards",
+              "deck": "Your deck",
               "packs": "Tune in a pack", "club": "The Club (online)", "log": "Signal & finds",
               "rules": "How to play", "leave": "Leave"}
 
@@ -469,6 +473,9 @@ class HubScreen(Screen):
         reg = C.registry()
         if opt == "resume":
             return Session.saved_label()
+        if opt == "story":
+            from .sixth_light import progress_label
+            return progress_label()
         if opt == "binder":
             return f"{len(col.distinct() & set(reg.cards))}/{len(reg)}"
         if opt == "deck":
@@ -493,6 +500,9 @@ class HubScreen(Screen):
                     pass
         elif opt == "town":
             a.push(TownScreen(a))
+        elif opt == "story":
+            from .sixth_light import TitleScreen
+            a.push(TitleScreen(a))
         elif opt == "binder":
             a.push(GroupsScreen(a))
         elif opt == "deck":
@@ -820,6 +830,8 @@ class DuelScreen(Screen):
     def after(self):
         s = self.session
         if s.over and isinstance(self.app.top, DuelScreen):
+            if hasattr(s, "after_duel"):            # The Sixth Light has its own aftermath
+                return s.after_duel(self)
             self.app.home()
             self.app.push(ResultScreen(self.app, s))
 
@@ -1307,6 +1319,8 @@ class LeaveScreen(Screen):
 
     def select(self, opt):
         a = self.app
+        if opt != "keep" and hasattr(self.session, "leave"):
+            return self.session.leave(opt)
         if opt == "keep":
             a.pop()
         elif opt == "save":
@@ -1330,12 +1344,12 @@ class LeaveScreen(Screen):
         d.rectangle([bx0 + 3, by0 + 3, bx0 + bw + 3, by0 + bh + 3], fill=B)
         d.rectangle([bx0, by0, bx0 + bw, by0 + bh], fill=Wt, outline=B, width=2)
         d.text(((2 * bx0 + bw) // 2, by0 + 6), "Leave the duel?", font=F12B, fill=B, anchor="ma")
-        labels = {"keep": "Keep playing", "save": "Save & leave", "forfeit": "Forfeit"}
+        labels = {"keep": "Keep playing", "save": "Save & leave", "forfeit": getattr(self.session, "flee", "Forfeit")}
         a.buttons(d, bx0 + 8, by0 + bh - 26, bx0 + bw - 8, [(labels[o], i) for i, o in enumerate(self.options())],
                   focused)
 
     def compact(self):
-        labels = {"keep": "Keep playing", "save": "Save & leave", "forfeit": "Forfeit"}
+        labels = {"keep": "Keep playing", "save": "Save & leave", "forfeit": getattr(self.session, "flee", "Forfeit")}
         return None, ["Leave the duel?", "> " + labels[self.options()[self.sel]]]
 
 
@@ -1741,8 +1755,12 @@ class DeckScreen(Screen):
     title = "Your deck"
     kind = "deck"
 
+    def __init__(self, app, holder=None):
+        super().__init__(app)
+        self.holder = holder or app.col     # who keeps the deck: the club, or The Sixth Light
+
     def options(self):
-        uids = self.app.col.deck_uids()
+        uids = self.holder.deck_uids()
         return uids + (["add"] if len(uids) < E.DECK_MAX else []) + ["back"]
 
     def select(self, opt):
@@ -1750,9 +1768,9 @@ class DeckScreen(Screen):
         if opt == "back":
             return a.pop()
         if opt == "add":
-            a.push(PickScreen(a))
+            a.push(PickScreen(a, self.holder))
         else:
-            a.push(SlotScreen(a, opt))
+            a.push(SlotScreen(a, opt, self.holder))
 
     def draw(self, img, d, box, focused, wide):
         a = self.app
@@ -1760,7 +1778,7 @@ class DeckScreen(Screen):
         bold_text(d, (x0, y0), "YOUR DECK")
         d.text((x1, y0), "the first card leads", font=F12, fill=B, anchor="ra")
         y = y0 + 18
-        uids = a.col.deck_uids()
+        uids = self.holder.deck_uids()
         rowh = 52 if (y1 - y0 - 44) >= 52 * len(uids) else 32
         size = 48 if rowh >= 52 else 24
         for i, opt in enumerate(self.options()):
@@ -1787,7 +1805,7 @@ class DeckScreen(Screen):
     def compact(self):
         opt = self.options()[self.sel]
         if opt in ("add", "back"):
-            return None, ["< Add a card >" if opt == "add" else "< Back >", f"{len(self.app.col.deck())} in your deck"]
+            return None, ["< Add a card >" if opt == "add" else "< Back >", f"{len(self.holder.deck())} in your deck"]
         cp = self.app.col.get(opt)
         c = C.registry()[cp["cid"]]
         return ("cards", c.id, cp["pr"]), [f"< {self.sel + 1}. {c.name} >", f"{c.attack} ATK {c.health} HP {c.echo}"]
@@ -1796,9 +1814,10 @@ class DeckScreen(Screen):
 class SlotScreen(Screen):
     kind = "slot"
 
-    def __init__(self, app, uid):
+    def __init__(self, app, uid, holder=None):
         super().__init__(app)
         self.uid = uid
+        self.holder = holder or app.col
         cp = app.col.get(uid)
         self.title = C.registry()[cp["cid"]].name
 
@@ -1810,14 +1829,14 @@ class SlotScreen(Screen):
     def select(self, opt):
         a = self.app
         if opt == "up":
-            a.col.move_in_deck(self.uid, -1)
+            self.holder.move_in_deck(self.uid, -1)
         elif opt == "down":
-            a.col.move_in_deck(self.uid, 1)
+            self.holder.move_in_deck(self.uid, 1)
         elif opt == "out":
-            if len(a.col.deck_uids()) <= 1:
+            if len(self.holder.deck_uids()) <= 1:
                 a.shell.say(["A deck needs", "at least one card."], 5)
             else:
-                a.col.toggle_deck(self.uid)
+                self.holder.toggle_deck(self.uid)
                 a.pop()
         else:
             a.pop()
@@ -1827,7 +1846,7 @@ class SlotScreen(Screen):
         x0, y0, x1, y1 = box
         cp = a.col.get(self.uid)
         a.pic(img, d, card_art(cp["cid"], 96, cp["pr"]), x0 + 1, y0 + 1, ("cards", cp["cid"]))
-        uids = a.col.deck_uids()
+        uids = self.holder.deck_uids()
         pos = uids.index(self.uid) + 1 if self.uid in uids else 0
         bold_text(d, (x0 + 108, y0), self.title)
         d.text((x0 + 108, y0 + 16), f"Number {pos} of {len(uids)} in your deck.", font=F12, fill=B)
@@ -1842,12 +1861,16 @@ class PickScreen(Screen):
     title = "Add a card"
     kind = "pick"
 
+    def __init__(self, app, holder=None):
+        super().__init__(app)
+        self.holder = holder or app.col
+
     def options(self):
         col = self.app.col
         reg = C.registry()
         best = {}
         for c in col.cards:                        # one row per card: its rarest print
-            if c["cid"] not in reg or not col.can_add(c["uid"]):
+            if c["cid"] not in reg or not self.holder.can_add(c["uid"]):
                 continue
             k = c["cid"]
             if k not in best or P.KEYS.index(c["pr"]) > P.KEYS.index(best[k]["pr"]):
@@ -1858,7 +1881,7 @@ class PickScreen(Screen):
     def select(self, opt):
         a = self.app
         if opt != "back":
-            a.col.toggle_deck(opt)
+            self.holder.toggle_deck(opt)
         a.pop()
 
     def draw(self, img, d, box, focused, wide):
