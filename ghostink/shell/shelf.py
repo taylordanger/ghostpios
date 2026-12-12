@@ -67,6 +67,8 @@ class ShelfApp(App):
         return os.path.splitext(os.path.basename(self.path))[0] if self.path and self.view != "shelves" else "shelf"
 
     def _open(self, path):
+        from ..club import earn
+        earn.event("shelf")                          # Dead Air: a card might be on the shelf
         self.path = path
         self.cols, self.items = read_shelf(path)
         self.sort_col, self.filter = 0, None

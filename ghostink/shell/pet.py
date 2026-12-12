@@ -209,6 +209,8 @@ class Pet:
         fed = st.extra.setdefault("fed", {})
         fed[name] = fed.get(name, 0) + 1
         self.save(force=True)
+        from ..club import earn
+        earn.event("ghostie")                        # Dead Air: Signal for looking after Ghostie
         return says
 
     def pet(self):
@@ -221,6 +223,8 @@ class Pet:
         st.pets += 1
         st.joy = min(100.0, st.joy + 12)
         self.save(force=True)
+        from ..club import earn
+        earn.event("ghostie")
         return random.choice([["*purrs*", "Ghosts don't", "purr. And yet."], ["Ooh, chilly hands.", "Again!", ""],
                               ["You're my favourite", "mortal.", ""]])
 

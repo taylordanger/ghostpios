@@ -116,6 +116,9 @@ def fire(shell, t):
     else:
         title, lines = "Time's up", [t["name"], "Ghostie's been", "counting."]
     shell.alert("warning", title, [ln for ln in lines if ln], seconds=300)
+    if t.get("kind") != "alarm" and not (t.get("kind") == "pomo" and t.get("phase") != "work"):
+        from ..club import earn
+        earn.event("timer")                          # Dead Air: Signal for a finished focus or countdown
 
 
 class TimerApp(App):

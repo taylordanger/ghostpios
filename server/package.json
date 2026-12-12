@@ -1,0 +1,14 @@
+{
+  "name": "dead-air-club",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "schema:local": "wrangler d1 execute dead-air-club --local --file=./schema.sql",
+    "schema:remote": "wrangler d1 execute dead-air-club --remote --file=./schema.sql"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}

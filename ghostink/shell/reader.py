@@ -277,6 +277,9 @@ class ReaderApp(App):
         self.pos = lay.starts[max(0, min(len(lay.starts) - 1, k))]
         self.last_page = lay.page_for(self.pos)
         self._save()
+        if self.last_page > i:
+            from ..club import earn
+            earn.event("reader")                 # Dead Air: Signal for reading, and cards between the pages
 
     def _chapter_jump(self, d):
         c = max(0, min(len(self.book.chapters) - 1, self.pos[0] + d))

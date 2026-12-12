@@ -79,6 +79,7 @@ class Config:
     place: str = ""              # Tides & weather: a US town, ZIP or "lat,lon" ("" = ask in the app)
     tide_station: str = ""       # a NOAA tide station id, instead of the nearest one
     inbox: str = "on"            # Send to Ghostie: the little page for your phone (off to close it)
+    dead_air_club: str = ""      # the Dead Air club's address (https://...workers.dev); blank = the default
     inbox_port: int = 8475
     bench_baud: int = 115200     # Bench's first baud rate
     writer_author: str = ""      # the author written into Writer's EPUBs

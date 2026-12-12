@@ -110,6 +110,9 @@
 #after_hours = 5           # minutes with no input before the scenes; 0 = never
 #after_hours_every = 90    # seconds on each scene
 
+# Dead Air's online club (see server/README.md to put one on the air)
+#dead_air_club = https://dead-air-club.<you>.workers.dev
+
 # Desktop mode
 #desktop_session =       # blank = the Pi's own labwc desktop
 #desktop_tweaks = yes    # switch off blinking cursors and animations

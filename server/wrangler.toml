@@ -1,0 +1,9 @@
+# The Dead Air club, on Cloudflare Workers. See server/README.md.
+name = "dead-air-club"
+main = "src/worker.js"
+compatibility_date = "2025-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "dead-air-club"
+database_id = "REPLACE-WITH-THE-ID-FROM-wrangler-d1-create"

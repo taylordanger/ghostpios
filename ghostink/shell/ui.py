@@ -121,6 +121,8 @@ class Shell:
         self.timers = Timers()
         from .clock import Clock
         self.clock = Clock(cfg, say=self.say)
+        from ..club import earn
+        earn.set_notify(lambda lines: self.say(lines, 10))   # Dead Air: cards found around the OS
         self.inbox = None               # Send to Ghostie, started with the shell
         self._ghost_shown = None
         # GhostPiOS After Hours: the boot reel, and the scenes when nobody's about

@@ -1,0 +1,19 @@
+{
+ "pack": "Port Signal",
+ "order": 0,
+ "about": "The original twelve.",
+ "cards": [
+  {"id": 0, "name": "Ghostie Under Glass", "set": "Port Signal", "attack": 1, "health": 4, "echo": "Shield", "flavor": "Takes the hits so you don't have to, a little.", "sheet": "../../cards.png", "rect": [0, 0, 96, 96]},
+  {"id": 1, "name": "Low Tide", "set": "Port Signal", "attack": 1, "health": 5, "echo": "Recall", "flavor": "Everything comes back with the tide.", "sheet": "../../cards.png", "rect": [96, 0, 96, 96]},
+  {"id": 2, "name": "Bell Buoy", "set": "Port Signal", "attack": 2, "health": 3, "echo": "Mend", "flavor": "Rings for the ones still out there.", "sheet": "../../cards.png", "rect": [192, 0, 96, 96]},
+  {"id": 3, "name": "Fog Hound", "set": "Port Signal", "attack": 2, "health": 2, "echo": "Spark", "flavor": "Follows the foghorn home. Usually.", "sheet": "../../cards.png", "rect": [288, 0, 96, 96]},
+  {"id": 4, "name": "Marquee Moth", "set": "Port Signal", "attack": 3, "health": 1, "echo": "Peek", "flavor": "Drawn to the brightest name on the marquee.", "sheet": "../../cards.png", "rect": [0, 96, 96, 96]},
+  {"id": 5, "name": "Ticket Phantom", "set": "Port Signal", "attack": 2, "health": 3, "echo": "Shield", "flavor": "Your ticket was never torn.", "sheet": "../../cards.png", "rect": [96, 96, 96, 96]},
+  {"id": 6, "name": "Silver Screen", "set": "Port Signal", "attack": 1, "health": 5, "echo": "Spark", "flavor": "The film keeps running after everyone's gone.", "sheet": "../../cards.png", "rect": [192, 96, 96, 96]},
+  {"id": 7, "name": "Crab Pot King", "set": "Port Signal", "attack": 2, "health": 4, "echo": "Mend", "flavor": "Rules the bottom of the harbour, pot by pot.", "sheet": "../../cards.png", "rect": [288, 96, 96, 96]},
+  {"id": 8, "name": "Brine Widow", "set": "Port Signal", "attack": 3, "health": 2, "echo": "Recall", "flavor": "Mourns at the waterline every night.", "sheet": "../../cards.png", "rect": [0, 192, 96, 96]},
+  {"id": 9, "name": "Cinder Gull", "set": "Port Signal", "attack": 2, "health": 2, "echo": "Peek", "flavor": "Sees the next wave before it breaks.", "sheet": "../../cards.png", "rect": [96, 192, 96, 96]},
+  {"id": 10, "name": "Lighthouse Lens", "set": "Port Signal", "attack": 4, "health": 5, "echo": "Shield", "flavor": "Four hundred candles of attention.", "sheet": "../../cards.png", "rect": [192, 192, 96, 96]},
+  {"id": 11, "name": "Last Broadcast", "set": "Port Signal", "attack": 2, "health": 4, "echo": "Spark", "flavor": "Still on the air when the station isn't.", "sheet": "../../cards.png", "rect": [288, 192, 96, 96]}
+ ]
+}

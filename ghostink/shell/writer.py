@@ -174,6 +174,12 @@ class WriterApp(App):
             fh.write("\n".join(self.paras))
         os.replace(self.path + ".tmp", self.path)
         self.saved = True
+        words = count_words("\n".join(self.paras))
+        fresh = (words - self.start_words - getattr(self, "_paid", 0)) // 25
+        if fresh > 0:                               # Dead Air: Signal for every 25 new words
+            from ..club import earn
+            self._paid = getattr(self, "_paid", 0) + fresh * 25
+            earn.event("writer", fresh)
 
     def close(self):
         if self.view == "edit" and not self.saved:

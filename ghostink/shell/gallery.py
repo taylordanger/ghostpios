@@ -87,6 +87,9 @@ class GalleryApp(App):
         if self.pics:
             self.i = (self.i + n) % len(self.pics)
             self.shown_at = time.monotonic()
+            if not self.slideshow:
+                from ..club import earn
+                earn.event("gallery")                # Dead Air: cards hide behind pictures
 
     def key(self, ev):
         if self.view == "list":

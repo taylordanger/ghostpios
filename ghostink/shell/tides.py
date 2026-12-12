@@ -294,6 +294,8 @@ class TidesApp(App):
         self.asking = None if self.svc.place else LineInput("WHERE ARE YOU?")
         self._seen = 0.0
         self.svc.maybe_refresh()
+        from ..club import earn
+        earn.event("tides")                          # Dead Air: Signal for checking the tides
 
     @property
     def esc_closes(self):

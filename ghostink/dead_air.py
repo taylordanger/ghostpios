@@ -1,9 +1,9 @@
 """Dead Air Trading Club. Run directly with Python 3 in a terminal.
 
-The rules live here (cards, decks, Side, Duel) and are shared: the terminal
-version below plays them with curses, and GhostPiOS's illustrated version
-(ghostink/shell/deadair.py) draws them on the panel with the card art in
-art/dead_air."""
+The classic game: June, Kit and Wren, the original twelve cards, played with
+curses. The panel game (ghostink/shell/deadair.py) plays these same three with
+ghostink/club/engine.py, which has every pack's rules; tests/test_club_engine.py
+checks the two agree. June's trade is kept here (trade_path) for both."""
 import curses
 import random
 import textwrap

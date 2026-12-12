@@ -227,6 +227,8 @@ class FeedsApp(App):
     def _open_item(self, url, item):
         item["read"] = True
         self._save()
+        from ..club import earn
+        earn.event("feeds")                          # Dead Air: Signal for a post, and cards in it
         from . import web
         body = item.get("html") or ""
         web_app = self.shell.open_app("web")

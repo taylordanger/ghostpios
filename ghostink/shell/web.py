@@ -984,6 +984,9 @@ class WebApp(App):
                                               "Ghostie can't show this kind of file."]), None
 
     def _show(self, doc, raw=None, pos=(0, 0)):
+        if doc is not None and doc is not getattr(self, "doc", None):
+            from ..club import earn
+            earn.event("web")                        # Dead Air: Signal for reading, and cards in the page
         self.doc = doc
         self.pos = pos
         self.layouts = {}
