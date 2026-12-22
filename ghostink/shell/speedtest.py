@@ -1,0 +1,474 @@
+"""Panel speed test: how fast can the 4.2" go before the picture turns to soup?
+
+It borrows the panel from the shell, works out how the controller behaves (one
+question for you, the rest by stopwatch), then walks down the same corridor
+again and again, each time pushing the ink for less. After each walk you say
+how it looked. The answers, and the measured speeds, are kept in
+~/.local/share/ghostink/speedtest.json and on the last screen.
+
+What's being compared is in ../panels/turbo.py: one push per picture (`pulse`),
+or several small ones the picture can change its mind between (`nudge`).
+"""
+
+import json
+import logging
+import math
+import os
+import queue
+import time
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+from ..mirror import guarded
+from ..panels import turbo as T
+from . import deck, gfx
+from .appbase import App
+from .gfx import B, F12, F12B, F14B, Wt
+
+log = logging.getLogger("ghostink.speedtest")
+
+W, H = T.W, T.H
+RESULTS = os.path.expanduser("~/.local/share/ghostink/speedtest.json")
+WALK_S = 6.0                      # one walk down the corridor
+INK_LIMIT_S = 240                 # of actual pushing, however many times you say "again"
+LOOP_FPS = 30
+VERDICTS = {"3": "good", "2": "playable", "1": "soup"}
+
+
+# ============================================================================================================
+# The corridor. Solid black and white only: dither is the first thing a weak push loses.
+def corridor(t):
+    """What you see `t` seconds in, 400 by 300, as a PIL picture."""
+    im = Image.new("1", (W, H), Wt)
+    d = ImageDraw.Draw(im)
+    view = 248
+    cx, cy = 200 + int(26 * math.sin(t * 1.7)), 118 + int(5 * math.sin(t * 9))
+    z0 = t * 2.2                                              # tiles walked
+
+    def ring(z):
+        s = 190 / max(0.25, z)
+        return cx - s * 1.25, cy - s * 0.80, cx + s * 1.25, cy + s * 0.85
+    d.rectangle((0, 0, W, cy), fill=B)                        # the ceiling is lost in the dark
+    far = 9
+    cells = [(k, k - z0) for k in range(int(z0) + far, int(z0) - 1, -1)]
+    for k, z in cells:                                         # back to front, a tile at a time
+        near, back = max(0.28, z), z + 1
+        if back <= 0.28:
+            continue
+        ax0, ay0, ax1, ay1 = ring(near)
+        bx0, by0, bx1, by1 = ring(back)
+        dark = k % 3 == 0                                      # every third tile is an open side passage
+        d.polygon([(ax0, ay1), (ax1, ay1), (bx1, by1), (bx0, by1)], fill=B if k % 2 else Wt)
+        d.polygon([(ax0, ay0), (ax1, ay0), (bx1, by0), (bx0, by0)], fill=B)
+        for fx, bx, side in ((ax0, bx0, -1), (ax1, bx1, 1)):
+            d.polygon([(fx, ay0), (bx, by0), (bx, by1), (fx, ay1)], fill=B if dark else Wt, outline=B)
+            if not dark and abs(fx - bx) > 14:                 # a stripe along the wall, and its edge
+                for a, b in ((0.42, 0.50),):
+                    d.polygon([(fx, ay0 + (ay1 - ay0) * a), (bx, by0 + (by1 - by0) * a), (bx, by0 + (by1 - by0) * b),
+                               (fx, ay0 + (ay1 - ay0) * b)], fill=B)
+                d.line((bx, by0, bx, by1), fill=B, width=max(1, int(6 / max(0.6, z))))
+        if z > 0.5:                                             # a lamp in the ceiling
+            lw = (bx1 - bx0) * 0.12
+            d.polygon([(cx - lw * 1.3, by0 - (by0 - ay0) * 0.5), (cx + lw * 1.3, by0 - (by0 - ay0) * 0.5),
+                       (cx + lw, by0), (cx - lw, by0)], fill=Wt)
+    # Something's coming the other way, stepping side to side
+    left = WALK_S - t % WALK_S
+    mz = 0.75 + left * 0.95
+    s = 190 / mz
+    mx, foot, tall = cx + math.sin(t * 3.1) * s * 0.55, cy + s * 0.85, s * 1.15
+    _monster(d, mx, foot, tall, t)
+    d.rectangle((0, view, W, H), fill=B)                      # the cockpit
+    d.line((0, view + 1, W, view + 1), fill=Wt, width=2)
+    gun = 200 + int(8 * math.sin(t * 4.5))
+    d.polygon([(gun - 26, view), (gun - 12, view - 52), (gun + 12, view - 52), (gun + 26, view)], fill=B, outline=Wt)
+    d.rectangle((gun - 5, view - 62, gun + 5, view - 48), fill=B, outline=Wt)
+    return im
+
+
+def _monster(d, x, foot, h, t):
+    """Horns, a grin and long arms: made to read as a shape at any size."""
+    w = h * 0.34
+    top = foot - h
+    e = max(2, h * 0.025)
+
+    def blob(pts, fill):
+        d.polygon([(x + u * w, top + v * h) for u, v in pts], fill=fill)
+    swing = 0.10 * math.sin(t * 6)
+    body = [(-0.5, .22), (-1.0, .34), (-1.25, .62 + swing), (-1.0, .66 + swing), (-.72, .46), (-.62, .72), (-.70, 1.0), (-.18, 1.0),
+            (-.08, .78), (.08, .78), (.18, 1.0), (.70, 1.0), (.62, .72), (.72, .46), (1.0, .66 - swing), (1.25, .62 - swing), (1.0, .34),
+            (.5, .22), (.52, .06), (.86, -.08), (.62, .13), (.34, .02), (-.34, .02), (-.62, .13), (-.86, -.08), (-.52, .06)]
+    pts = [(x + u * w, top + v * h) for u, v in body]
+    d.line(pts + pts[:2], fill=Wt, width=int(e * 3), joint="curve")
+    d.polygon(pts, fill=B)
+    for s in (-1, 1):
+        blob([(s * .10, .13), (s * .36, .08), (s * .34, .16), (s * .14, .18)], Wt)
+    blob([(-.34, .22), (.34, .22), (.22, .31), (.11, .25), (0, .32), (-.11, .25), (-.22, .31)], Wt)
+
+
+def cockpit_label(im, big, small):
+    d = ImageDraw.Draw(im)
+    gfx.big_text(im, (62, 258), big, scale=2, invert=True)
+    d.text((388, 262), small, font=F14B, fill=Wt, anchor="ra")
+    d.text((388, 280), "PANEL SPEED TEST", font=F12, fill=Wt, anchor="ra")
+    return im
+
+
+# ============================================================================================================
+def plan(m):
+    """[(method, frames, rate, depth)] to try, gentle to rude, from what `measure` found."""
+    rates = m["frame_ms"]
+    fine = max(rates)                                          # the quickest speed that's real: the finest steps
+    ms = rates[fine]
+
+    def frames(want):
+        return max(1, min(T.MAX_PUSH_FRAMES, round(want / ms)))
+    out = []
+    for total in (200, 140, 100, 70, 50):
+        out.append(("pulse", frames(total), fine, 1))
+    for push, depth in ((40, 4), (30, 4), (20, 6), (10, 10)):
+        out.append(("nudge", frames(push), fine, depth))
+    seen, keep = set(), []
+    for o in out:                                               # a slow panel may round two of them together
+        if o not in seen:
+            seen.add(o)
+            keep.append(o)
+    return keep
+
+
+class Quit(Exception):
+    pass
+
+
+class Test:
+    """The whole sitting, run on the mirror's thread. `keys` brings key names from the shell."""
+
+    def __init__(self, keys, name="", flip=False, clock=time.perf_counter):
+        self.keys, self.name, self.flip, self.clock = keys, name, flip, clock
+        self.out = {"when": time.strftime("%Y-%m-%d %H:%M"), "panel": name, "runs": []}
+        self.why = ""
+
+    # -- the panel, politely ---------------------------------------------------------------------------------------
+    def ask(self, show, img, allowed):
+        """An ordinary clean screen, and one of the keys it offers. Esc gives up."""
+        while not self.keys.empty():
+            self.keys.get_nowait()
+        show(img)
+        while True:
+            k = self.keys.get()
+            if k == "esc":
+                raise Quit
+            if k in allowed:
+                return k
+
+    def quitting(self):
+        while not self.keys.empty():
+            if self.keys.get_nowait() == "esc":
+                raise Quit
+
+    def __call__(self, show, panel):
+        t = None
+        try:
+            t = T.open_turbo(panel, self.flip)
+            self._sit(show, t)
+        except Quit:
+            self.why = "stopped"
+        except Exception as exc:  # noqa: BLE001  the shell gets its panel back whatever happens
+            log.exception("speed test")
+            self.why = str(exc)[:80] or type(exc).__name__
+        finally:
+            try:
+                if t is not None:
+                    t.leave()
+            except Exception as exc:  # noqa: BLE001  the full refresh below resets the chip anyway
+                log.info("leaving turbo: %s", exc)
+            for shade in (Wt, B, Wt):                          # scrub: the panel's own full refreshes, both ways
+                show(Image.new("1", (W, H), shade))
+            if self.out["runs"]:
+                self.save()
+
+    def save(self):
+        try:
+            os.makedirs(os.path.dirname(RESULTS), exist_ok=True)
+            with open(RESULTS + ".tmp", "w", encoding="utf-8") as fh:
+                json.dump(self.out, fh, indent=1)
+            os.replace(RESULTS + ".tmp", RESULTS)
+        except OSError as exc:
+            log.info("couldn't keep the results: %s", exc)
+
+    # -- the sitting --------------------------------------------------------------------------------------------------
+    def _sit(self, show, t):
+        show(notice("LISTENING TO THE PANEL", "Timing the chip. Nothing should move for a few seconds."))
+        guarded(t.enter)
+        m = t.measure()
+        t.leave()
+        self.out["dead_ms"] = round(m["dead_ms"], 1)
+        self.out["frame_ms"] = {T.RATE_HZ[r]: round(v, 2) for r, v in m["frame_ms"].items()}
+        stock = m["frame_ms"][T.STOCK_RATE]
+        while True:
+            show(boxes_page())
+            guarded(t.enter)
+            t.boxes(stock)
+            t.leave()
+            k = self._key("1234r0")
+            if k == "0":
+                raise RuntimeError("no box went dark: this panel doesn't take our table")
+            if k != "r":
+                break
+        t.learned(int(k) - 1)
+        # Prove it: a square that comes and goes, done in small pushes
+        show(Image.new("1", (W, H), Wt))
+        guarded(t.enter)
+        best = max(m["frame_ms"])
+        t.start(max(1, round(40 / m["frame_ms"][best])), best, 6)
+        square = np.zeros((H, W), bool)
+        square[90:210, 140:260] = True
+        t.settle(square)
+        time.sleep(0.8)
+        t.settle(np.zeros((H, W), bool))
+        t.leave()
+        if self.ask(show, question("DID A BLACK SQUARE COME AND GO?", ["y  yes, more or less", "n  no, something else"]),
+                    "yn") == "n":
+            raise RuntimeError("the pushes went the wrong way: tell Claude which box you picked")
+        self.out["box"] = int(k)
+        self.ask(show, question("NOW THE CORRIDOR", ["Six seconds at a time, faster each time.", "Then say how it looked.", "",
+                                                     "space  start      esc  stop at any point"]), (" ", "space", "enter"))
+        film = [np.asarray(corridor(i / LOOP_FPS), dtype=bool) for i in range(int(WALK_S * LOOP_FPS))]
+        runs = plan(m)
+        i, hz = 0, 10_000_000
+        while i < len(runs):
+            how = runs[i]
+            fps = self.walk(show, t, film, how, m, hz, f"{i + 1}/{len(runs)}")
+            k = self.ask(show, question(f"{how[0].upper()}, {fps:.1f} A SECOND. HOW WAS IT?", [
+                "3  good: I could read everything", "2  playable: smeary, but I knew what I was looking at",
+                "1  soup", "", "r  show me again"]), "123r")
+            if t.driven_s > INK_LIMIT_S:
+                break
+            if k == "r":
+                continue
+            self.note(how, m, fps, VERDICTS[k])
+            i += 1
+        best = self.best()
+        if best is not None and t.driven_s <= INK_LIMIT_S:      # the same again with the data line at its rated top speed
+            how = tuple(best["how"])
+            fps = self.walk(show, t, film, how, m, 20_000_000, "wire")
+            k = self.ask(show, question("SAME AGAIN, FASTER WIRE. ANY SPECKLES OR TEARS?", [
+                "n  no, it looked the same", "y  yes, there was junk on it"]), "ny")
+            self.out["wire_20mhz"] = {"clean": k == "n", "fps": round(fps, 1)}
+        self.save()
+        self.ask(show, results_page(self.out), (" ", "space", "enter"))
+
+    def _key(self, allowed):
+        """A key, with the panel left as it is."""
+        while True:
+            k = self.keys.get()
+            if k == "esc":
+                raise Quit
+            if k in allowed:
+                return k
+
+    def note(self, how, m, fps, verdict):
+        method, frames, rate, depth = how
+        push = frames * m["frame_ms"][rate]
+        self.out["runs"].append({"method": method, "push_ms": round(push), "depth": depth, "fps": round(fps, 1),
+                                 "to_black_ms": round((push + m["dead_ms"]) * depth), "verdict": verdict,
+                                 "how": list(how)})
+        self.save()
+
+    def best(self):
+        """The fastest one you called good, or failing that, playable."""
+        for v in ("good", "playable"):
+            runs = [r for r in self.out["runs"] if r["verdict"] == v]
+            if runs:
+                return max(runs, key=lambda r: r["fps"])
+        return None
+
+    def walk(self, show, t, film, how, m, hz, tag):
+        """Six seconds of corridor at one setting. Returns pictures a second."""
+        method, frames, rate, depth = how
+        label = cockpit_label(Image.new("1", (W, H), B), method.upper(), tag)
+        bar = np.asarray(label, dtype=bool)[252:]
+        show(Image.new("1", (W, H), Wt))
+        guarded(t.enter, hz)
+        t.start(frames, rate, depth)
+        n, t0 = 0, self.clock()
+        while (now := self.clock() - t0) < WALK_S:
+            pic = film[min(len(film) - 1, int(now * LOOP_FPS))].copy()
+            pic[252:] = bar
+            t.step(~pic)
+            n += 1
+            self.quitting()
+        took = self.clock() - t0
+        t.settle(~pic)
+        time.sleep(0.6)
+        t.settle(np.zeros((H, W), bool))                      # back to white by the same road, so the charge comes out even
+        t.leave()
+        return n / took
+
+
+# -- pages, shown with the panel's own ordinary refresh ----------------------------------------------------------------
+def _page(title):
+    im = Image.new("1", (W, H), Wt)
+    d = ImageDraw.Draw(im)
+    d.rectangle((0, 0, W, 22), fill=B)
+    d.text((10, 4), title, font=F14B, fill=Wt)
+    return im, d
+
+
+def notice(title, text):
+    im, d = _page(title)
+    for i, ln in enumerate(gfx.wrap(text, 370)):
+        d.text((14, 120 + i * 15), ln, font=F12, fill=B)
+    return im
+
+
+def question(title, lines):
+    im, d = _page(title)
+    for i, ln in enumerate(lines):
+        key, gap, rest = ln.partition("  ")
+        y = 70 + i * 30
+        if gap and len(key) <= 5:
+            w = int(d.textlength(key, font=F14B)) + 14
+            d.rectangle((24, y - 3, 24 + w, y + 18), outline=B, width=2)
+            d.text((31, y), key, font=F14B, fill=B)
+            d.text((34 + w, y + 1), rest, font=F12B, fill=B)
+        else:
+            d.text((24, y), ln, font=F12B, fill=B)
+    d.text((388, 282), "esc: stop and go home", font=F12, fill=B, anchor="ra")
+    return im
+
+
+def boxes_page():
+    im = Image.new("1", (W, H), Wt)
+    d = ImageDraw.Draw(im)
+    for n in range(4):
+        x, y = n % 2 * 200, n // 2 * 150
+        gfx.big_text(im, (x + 100, y + 30), str(n + 1), scale=3)
+    for i, ln in enumerate(("One of these is about to go dark.", "Press its number.  r: again  0: none did")):
+        w = int(d.textlength(ln, font=F12B))
+        d.text((200 - w // 2, 136 + i * 14), ln, font=F12B, fill=B)
+    return im
+
+
+def results_page(out):
+    im, d = _page("HOW FAST YOUR PANEL GOES")
+    cols = ((14, "METHOD"), (84, "PUSH"), (142, "TO BLACK"), (216, "PER SECOND"), (306, "YOU SAID"))
+    for x, t in cols:
+        d.text((x, 28), t, font=F12B, fill=B)
+    y = 44
+    best = max((r for r in out["runs"] if r["verdict"] == "good"), key=lambda r: r["fps"], default=None) or \
+        max((r for r in out["runs"] if r["verdict"] == "playable"), key=lambda r: r["fps"], default=None)
+    for r in out["runs"]:
+        on = r is best
+        if on:
+            deck.bar(d, (8, y - 1, 392, y + 13))
+        ink = Wt if on else B
+        for (x, _), t in zip(cols, (r["method"], f"{r['push_ms']} ms", f"{r['to_black_ms']} ms", f"{r['fps']:.1f}", r["verdict"])):
+            d.text((x, y), t, font=F12B if on else F12, fill=ink)
+        y += 16
+    y = max(y + 6, 208)
+    wire = out.get("wire_20mhz")
+    lines = [f"Dead time a push: {out['dead_ms']} ms.  A frame: " +
+             ", ".join(f"{v} ms at {k} Hz" for k, v in out["frame_ms"].items())]
+    if wire:
+        lines.append(f"Data line at 20 MHz: {'clean' if wire['clean'] else 'junk, stay at 10'}, {wire['fps']} a second.")
+    lines += ["Kept in ~/.local/share/ghostink/speedtest.json", "Take a photo of this one. Enter goes home."]
+    for ln in [w for t in lines for w in gfx.wrap(t, 372)][:6]:
+        d.text((14, y), ln, font=F12, fill=B)
+        y += 14
+    return im
+
+
+# ============================================================================================================
+class SpeedTestApp(App):
+    title = "speed test"
+    kind = "speedtest"
+    dark = True
+
+    def __init__(self, shell):
+        super().__init__(shell)
+        self.test = None
+        self.keys = queue.Queue()
+        self.done = False
+
+    @property
+    def grabs(self):
+        return self.test is not None and not self.done
+
+    @property
+    def keeps_awake(self):
+        return self.grabs
+
+    def ready(self):
+        """'' if it can run here, or why not."""
+        m = self.shell.mirror
+        if m is None or not T.supported(m.panel):
+            return 'This one\'s only for the Waveshare 4.2" V2, on a real Pi.'
+        if m.rotate % 180:
+            return "Turn the panel back to landscape first (rotate = 0)."
+        return ""
+
+    def hint(self):
+        return "enter: start  esc: back" if not self.ready() else "esc: back"
+
+    def key(self, ev):
+        if self.grabs:
+            self.keys.put(ev.char.lower() if ev.char and ev.char.strip() else ev.name)
+            return True
+        if ev.name == "enter" and not self.ready():
+            self.keys = queue.Queue()
+            m = self.shell.mirror
+            self.test, self.done = Test(self.keys, m.panel.name, flip=m.rotate % 360 == 180), False
+
+            def sit(show, panel):
+                try:
+                    self.test(show, panel)
+                finally:
+                    self.done = True
+                    self.shell.dirty()
+            self.shell.mirror.lend(sit)
+            return True
+        return False
+
+    def close(self):
+        self.keys.put("esc")                                  # closed some other way: hand the panel back
+
+    def saved(self):
+        try:
+            with open(RESULTS, encoding="utf-8") as fh:
+                out = json.load(fh)
+            return out if out["runs"] else None
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def draw(self, img, d, box, focused):
+        x0, y0, x1, y1 = box
+        wide = x1 - x0 >= 340 and y1 - y0 >= 200
+        tx = x1 - 172 if wide else x1
+        deck.heading(d, x0, y0, tx, "PANEL SPEED TEST")
+        out = self.saved()
+        no = self.ready()
+        lines = ["Pushes the ink faster than it's meant to go, to see where the picture falls apart.", "",
+                 "You'll walk down the same corridor about ten times and say how each one looked. Five minutes or so.", "",
+                 "The voltages stay as they are, the pushes are kept even, and it scrubs the panel after. It's still "
+                 "harder on the ink than reading a book.", ""]
+        if self.test is not None and self.test.why:
+            lines = [f"It stopped: {self.test.why}.", "The panel's back on its own settings.", ""] + lines[2:4]
+        lines.append(no or "Enter starts it. Esc stops it at any point.")
+        y = y0 + 20
+        for t in [w for ln in lines for w in (gfx.wrap(ln, tx - x0) or [""])]:
+            if y + 13 > y1:
+                break
+            d.text((x0, y), t, font=F12B if t.startswith(("Enter starts", "It stopped")) else F12, fill=B)
+            y += 13
+        if not wide:
+            return
+        if out is None:
+            pic = corridor(3.6).resize((160, 120), Image.BOX).convert("L").point(lambda v: 255 if v > 110 else 0).convert("1")
+            img.paste(pic, (x1 - 160, y0 + 20))
+            deck.keep((x1 - 160, y0 + 20, x1 - 1, y0 + 139))
+            return
+        d.text((x1 - 160, y0), f"LAST TIME, {out['when'][5:10]}", font=F12B, fill=B)
+        for i, r in enumerate(out["runs"][:12]):
+            d.text((x1 - 160, y0 + 20 + i * 15), f"{r['method']} {r['push_ms']}ms", font=F12, fill=B)
+            d.text((x1, y0 + 20 + i * 15), f"{r['fps']:.1f}/s {r['verdict']}", font=F12, fill=B, anchor="ra")

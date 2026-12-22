@@ -77,6 +77,26 @@ class Mirror:
         self.stats = {"full": 0, "partial": 0}
         self.done = (None, None)        # (source frame tag, when) of the last refresh to finish
         self._rest_tag = None
+        self._job = None                # somebody else's turn with the panel (see lend)
+
+    def lend(self, fn):
+        """Let fn(show, panel) have the panel to itself, on the mirror's own thread.
+        `show(picture)` puts a PIL picture up with a full refresh. The shell's
+        screen comes back, freshly drawn, when fn returns or fails."""
+        self._job = fn
+
+    def _run_job(self):
+        fn, self._job = self._job, None
+
+        def show(img):
+            mono = np.asarray(img.convert("1"), dtype=bool)
+            self._guarded(self.panel.show_full, self.panel.encode(to_native(mono, self.rotate)))
+        try:
+            fn(show, self.panel)
+        except Exception:  # noqa: BLE001  whatever went wrong, the panel comes back to the shell
+            log.exception("the borrowed panel")
+        self.shown = None
+        self.full_request.set()
 
     def request_full(self):
         self.full_request.set()
@@ -123,6 +143,8 @@ class Mirror:
         last_push = started
 
         while not stop.is_set():
+            if self._job is not None:
+                self._run_job()
             now = time.monotonic()
             # A sleep request follows the final frame. If it arrives during raw(),
             # wait for the next sample so the sleep message cannot wake the panel.

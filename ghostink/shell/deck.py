@@ -72,6 +72,8 @@ GLYPHS.update({
     "add": _etch("         ", "   XXX   ", "   X X   ", " XXX XXX ", " X     X ", " XXX XXX ", "   X X   ", "   XXX   ",
                  "         "),
 })
+GLYPHS["speedtest"] = _etch("  XXXXX  ", " X  X  X ", "X  X X  X", "X     X X", "XX   X XX", "X   X   X", "X  XXX  X", " X     X ",
+                            "  XXXXX  ")
 GLYPHS["network"] = GLYPHS["airwaves"]
 GLYPHS["update-ghostpios"] = GLYPHS["ghostie"]
 

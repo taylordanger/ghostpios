@@ -55,6 +55,7 @@ from .sixth_light import SixthLightApp  # noqa: E402
 from .airwaves import AirwavesApp  # noqa: E402
 from .navigator import NavigatorApp  # noqa: E402
 from .sensors import SensorsApp  # noqa: E402
+from .speedtest import SpeedTestApp  # noqa: E402
 
 
 # --- terminal -----------------------------------------------------------------
@@ -886,7 +887,7 @@ STARTER = [("thonny", "Thonny (Python IDE)"), ("chromium", "Chromium (web)"),
 # The shell's own apps beyond the desktop icons, at the top of Apps.
 BUILT_IN = [("web", "Web"), ("feeds", "Feeds"), ("tides", "Tides & weather"), ("inbox", "Send to Ghostie"),
             ("writer", "Writer"), ("bench", "Bench (serial monitor)"), ("gallery", "Gallery"), ("timer", "Timer"),
-            ("shelf", "Shelf"), ("clock", "Time & date"), ("stats", "Stats")]
+            ("shelf", "Shelf"), ("clock", "Time & date"), ("stats", "Stats"), ("speedtest", "Panel speed test")]
 # Games get their own heading, after the Pi's tools (as in the Dead Air handoff's launcher patch).
 # The field kit: what the Pi can hear, feel and find.
 FIELD = [("navigator", "Navigator (GPS)"), ("airwaves", "Airwaves (Wi-Fi tools)"), ("sensors", "Sensors & level")]
@@ -1081,7 +1082,8 @@ class AppsApp(App):
              "writer": "A quiet page and a word count.", "bench": "A serial monitor for the board on your desk.",
              "gallery": "Your pictures, dithered for the panel.", "timer": "Pomodoros, countdowns and alarms.",
              "shelf": "Lists of the things you own.", "clock": "The time, its zone, and who set it.",
-             "stats": "The Pi's vital signs.", "navigator": "Where you are, on a map that works offline.",
+             "stats": "The Pi's vital signs.",
+             "speedtest": "How fast can the ink go? For science, and Doom.", "navigator": "Where you are, on a map that works offline.",
              "airwaves": "Who's on the air, and how good your signal is.", "sensors": "Damp, tilt and tremors.",
              "deadair": "Card duels in Port Signal, after midnight.", "sixthlight": "Dead Air's story. Mind the gull.",
              "adventures": "Text adventures, played with frotz.", "settings": "Raspberry Pi OS's own settings.",
@@ -1179,7 +1181,7 @@ def _settings(shell):
 
 APP_TYPES = {"deadair": DeadAirApp, "sixthlight": SixthLightApp, "clock": ClockApp, "web": WebApp, "feeds": FeedsApp,
              "tides": TidesApp, "inbox": InboxApp, "writer": WriterApp, "airwaves": AirwavesApp,
-             "navigator": NavigatorApp, "sensors": SensorsApp,
+             "navigator": NavigatorApp, "sensors": SensorsApp, "speedtest": SpeedTestApp,
              "bench": BenchApp, "adventures": AdventuresApp, "gallery": GalleryApp, "timer": TimerApp,
              "shelf": ShelfApp, "terminal": TerminalApp, "notes": NotesApp, "stats": StatsApp, "files": FilesApp,
              "reader": ReaderApp, "ghostie": GhostieApp, "apps": AppsApp, "settings": _settings}

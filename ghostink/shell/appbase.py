@@ -9,6 +9,7 @@ class App:
     dark = False               # white on black: True turns the drawing over, "native" paints its own black
     host = ""                  # who keeps the empty side of the screen company (deck.HOSTS)
     stage_box = None           # where they are in this frame, set while drawing
+    grabs = False              # True while every key, F1 and the shortcuts included, belongs to the app
     keeps_awake = False        # True while it's worth watching without touching anything (no idle scenes)
 
     def __init__(self, shell):

@@ -756,6 +756,11 @@ class Shell:
         if self.pointer_on and not self.drag:       # typing hides the pointer
             self.pointer_on = False
             self.dirty()
+        app = self._focused_app()
+        if app is not None and app.grabs:
+            app.key(ev)
+            self.dirty()
+            return
         c = ev.combo()
         if self.notice and not self.confirm:
             self.notice = None

@@ -467,6 +467,12 @@ Each panel gets its own private copy of Waveshare's driver with its own pins, so
 
 If the panel stops answering (a loose BUSY wire, say), ghostink exits with a clear message instead of hanging.
 
+### Panel speed test (4.2" V2 only)
+
+Apps → *Panel speed test* finds out how fast your panel can go before the picture turns to soup. It takes about five minutes: it asks which of four boxes went dark, walks you down the same corridor at nine settings, asks how each one looked, and keeps the answers in `~/.local/share/ghostink/speedtest.json`.
+
+It loads its own timing table into the controller, the way Waveshare's 4-gray mode does, and pushes the ink in shorter bursts than a normal refresh. The voltages are left exactly as Waveshare's driver sets them, every push is paid back by an equal one the other way, the data line stays within the controller's 20 MHz rating, and there's a limit on the total. Esc stops it at any point, and however it ends the panel is reset to its own settings and scrubbed. It's still harder on the ink than reading a book, and so far it has only met a simulated controller. How it works is written up in `ghostink/panels/turbo.py`.
+
 ## Config
 
 All settings live in `ghostink.txt` on the boot partition, so you can edit them from any computer. `ghostink.txt.example` documents every key.
@@ -532,6 +538,7 @@ Tests:
 - `tests/test_dead_air.py`: Dead Air on the panel: Apps → Games, town and its rivals, duels (portraits, inspecting without spending a turn, a blocked hit, knockouts, forfeit, victory, save and resume), June's trade in separate home folders, packs, deck, Heat, a court objective and unlock, Signal and hidden cards from Reader, Writer, Web and Ghostie, every screen at six panel sizes, the art in an installed copy, and the terminal game
 - `tests/test_deck.py`: the shared look: how much of the panel an app gets, black and paper screens, what stays as drawn (faces, card art, QR codes), the parts bay by arrows and by two buttons, and that home to a black screen stays a quick refresh
 - `tests/test_launcher.py`, `tests/test_sleep_frame.py`: the launcher and menu at nine sizes, and the last frame before the panel sleeps
+- `tests/test_turbo.py`: the panel speed test on a simulated controller, through Waveshare's real driver: every way round the chip might be, no voltage touched, every push paid back, and the panel put right however it ends
 - `tests/test_senses.py`: every accelerometer and humidity chip on a pretend I2C bus, NMEA from the textbook and from a noisy line, a GPS over a pseudo-terminal, UDP and a make-believe gpsd, gestures from synthetic motion, and what the shell does about each
 - `tests/test_field_kit.py`: the town, Navigator, Airwaves and Sensors, with a fake `nmcli`, `iw`, `ip` and `ping`, a local server pretending to be Overpass, QR codes read back by a decoder (needs OpenCV), the Starlight Navigator bridge on a pretend board, and every screen at seven panel sizes
 - `tests/test_sixth_light.py`: The Sixth Light from the launcher to the ending, walked with the arrow keys and following the NEXT sign: making a kid, fleeing and beating the Fare Gull, a reward offer that survives a restart and pays exactly once, a lost duel and its retry, quitting between two duels and in the middle of one, the door that opens a lamp at a time, all five rescues, the lens in several orders, a save from before the rooms existed, the reveal, the ending's lock, the way home from the dream, rematches and binder contracts, every screen at six panel sizes, and the campaign's own checker
