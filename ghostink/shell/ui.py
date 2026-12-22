@@ -33,7 +33,7 @@ from . import gfx
 from .apps import APP_TYPES, NotesApp, ReaderApp, TerminalApp
 from .gfx import (B, CURSOR, F12, F12B, F14B, HEART_S, HEART_S_EMPTY, ICONS, MENU_S, MINI_GHOST, POINTER,
                   WIFI_S, Wt, ghost_pose, sprite)
-from . import afterhours, clock, pocket, town
+from . import afterhours, clock, kana, launcher, pocket, town
 from .pet import Pet, Sprites, draw_ghost
 from .keys import DeviceEvent, Keyboard, MotionEvent, MouseEvent
 from ..senses import Senses
@@ -47,12 +47,14 @@ HOME_ART = {"terminal": "terminal", "notes": "doc", "files": "folder", "settings
             "web": "search"}
 HOME_ICONS = [("terminal", "Terminal"), ("notes", "Notes"), ("files", "Files"), ("reader", "Reader"),
               ("apps", "Apps"), ("settings", "Settings"), ("web", "Web"), ("ghostie", "Ghostie")]
+LAUNCHER = HOME_ICONS + launcher.EXTRAS
+HOME_STYLES = ("launcher", "town", "icons")
 MENU = [("About ghostpios", "", "about"), None,
         ("Terminal", "ctrl+alt+T", "open:terminal"), ("Notes", "ctrl+alt+N", "open:notes"),
         ("Files", "ctrl+alt+F", "open:files"), ("Reader", "", "open:reader"), ("Web", "ctrl+alt+W", "open:web"),
         ("Apps", "ctrl+alt+A", "open:apps"), ("Settings", "", "open:settings"), ("Stats", "", "open:stats"), None,
         ("Exorcise screen", "ctrl+alt+R", "exorcise"), ("Sleep panel", "ctrl+alt+S", "sleep"), None,
-        ("Home: town or icons", "", "home-style"), ("Restart", "", "restart"), ("Shut down", "", "poweroff")]
+        ("Change home", "", "home-style"), ("Restart", "", "restart"), ("Shut down", "", "poweroff")]
 MENU_ROWS = [i for i, m in enumerate(MENU) if m]
 SLEEPY_AFTER_S = 40
 RESTART_FLAG = "/tmp/ghostink-restart"
@@ -126,10 +128,12 @@ class Shell:
         earn.set_notify(lambda lines: self.say(lines, 10))   # Dead Air: cards found around the OS
         self.inbox = None               # Send to Ghostie, started with the shell
         self._ghost_shown = None
-        # Port Signal, the home screen
+        # The three home styles remember their own selection.
         self.town = town.Town()
         self.town_sel = town.FIRST
-        self.town_on = str(getattr(cfg, "home", "town")).lower() != "icons"
+        style = str(getattr(cfg, "home", "launcher")).lower()
+        self.home_style = style if style in HOME_STYLES else "launcher"
+        self.launch_sel = 0
         # GPS, motion and air; gestures arrive in the same queue as keys
         self.senses = Senses(cfg, on_gesture=lambda g: self.keyboard.events.put(MotionEvent(g)))
         self.turned = False             # held upside down: the picture's turned to match
@@ -494,12 +498,19 @@ class Shell:
             self._face_slept = True
             self.say(["Face down.", "I'll keep quiet.", "Pick me up."], seconds=3600)
             self._freeze_after_render = True
-        elif g.startswith("tilt") and self.view == "home" and self._town_live() and not self.menu:
-            self.town_sel = town.move(self.town_sel, g[5:], town.fits((self.W, self.H)))
-            self.dirty()
+        elif g.startswith("tilt") and self.view == "home" and not self.menu:
+            if self._town_live():
+                self.town_sel = town.move(self.town_sel, g[5:], town.fits((self.W, self.H)))
+                self.dirty()
+            elif self.home_style == "launcher":
+                self._move_launcher(g[5:])
 
     def _town_live(self):
-        return self.town_on
+        return self.home_style == "town"
+
+    def _move_launcher(self, key):
+        self.launch_sel = launcher.move(self.launch_sel, key, launcher.capacity(self.BOTTOM - self.TOP), len(LAUNCHER))
+        self.dirty()
 
     def say(self, lines, seconds=20):
         self.toast, self.toast_until = lines[:3], time.monotonic() + seconds
@@ -642,6 +653,9 @@ class Shell:
         self.menu = False
         self.dirty()
 
+    def _next_home(self):
+        return HOME_STYLES[(HOME_STYLES.index(self.home_style) + 1) % len(HOME_STYLES)]
+
     def run_action(self, action):
         self.menu = False
         if action.startswith("open:"):
@@ -655,10 +669,10 @@ class Shell:
         elif action == "exorcise":
             self.exorcise()
         elif action == "home-style":
-            self.town_on = not self.town_on
+            self.home_style = self._next_home()
             from .. import config as configmod
             try:
-                configmod.save_state({"home": "town" if self.town_on else "icons"})
+                configmod.save_state({"home": self.home_style})
             except OSError as exc:
                 log.info("couldn't keep the home style: %s", exc)
             self.go_home()
@@ -834,6 +848,11 @@ class Shell:
                 if ev.dy >= 0:
                     self.py = max(0, min(self.H - 1, (1 - ev.dy if self.turned else ev.dy) * self.H))
             self.pointer_on = True
+            if self.menu and self.pscreen == 0:
+                for box, i in self.hits.get("menu_items", []):
+                    if self._inside(box, self.px, self.py):
+                        self.menu_sel = i
+                        break
             self.dirty()
             x, y = int(self.px), int(self.py)
             if self.drag:
@@ -849,7 +868,16 @@ class Shell:
         x, y = int(self.px), int(self.py)
         self.pointer_on = True
         if ev.kind == "wheel":
-            if self._spread_live() and not self.menu:
+            if self.menu:
+                pos = MENU_ROWS.index(self.menu_sel)
+                self.menu_sel = MENU_ROWS[(pos - ev.steps) % len(MENU_ROWS)]
+                self.dirty()
+                return
+            if self.view == "home" and self.home_style == "launcher" and self.pscreen == 0:
+                self.launch_sel = (self.launch_sel - ev.steps) % len(LAUNCHER)
+                self.dirty()
+                return
+            if self._spread_live():
                 self.spread_app.wheel(ev.steps, x, y)
                 self.dirty()
                 return
@@ -939,6 +967,10 @@ class Shell:
                 self.confirm = None
             return
         if self.menu:
+            for box, i in self.hits.get("menu_pages", []):
+                if self._inside(box, x, y):
+                    self.menu_sel = i
+                    return
             for box, i in self.hits.get("menu_items", []):
                 if self._inside(box, x, y):
                     self.run_action(MENU[i][2])
@@ -958,6 +990,9 @@ class Shell:
             self.go_home()
             return
         if self.view == "home" or not self.apps:
+            if self.home_style == "launcher":
+                self._click_launcher(x, y, button)
+                return
             for box, i in self.hits.get("icons", []):
                 if self._inside(box, x, y):
                     if self._town_live():
@@ -998,6 +1033,34 @@ class Shell:
         elif button == "right":
             self.menu, self.menu_sel = True, MENU_ROWS[0]
 
+    def _click_launcher(self, x, y, button):
+        if button == "right":
+            self.menu, self.menu_sel = True, MENU_ROWS[0]
+            return
+        if button != "left":
+            return
+        if "message" in self.hits and self._inside(self.hits["message"], x, y):
+            if self.toast:
+                self.toast = None
+            else:
+                self.open_app("ghostie")
+            return
+        if "menu" in self.hits and self._inside(self.hits["menu"], x, y):
+            self.menu, self.menu_sel = True, MENU_ROWS[0]
+            return
+        if "open" in self.hits and self._inside(self.hits["open"], x, y):
+            self.open_app(LAUNCHER[self.launch_sel][0])
+            return
+        for box, key in self.hits.get("launcher_pages", []):
+            if self._inside(box, x, y):
+                self._move_launcher(key)
+                return
+        for box, i in self.hits.get("icons", []):
+            if self._inside(box, x, y):
+                self.launch_sel = i
+                self.open_app(LAUNCHER[i][0])
+                return
+
     def go_home(self):
         self.view, self.menu, self.screen_focus = "home", False, 0
         self.dirty()
@@ -1015,6 +1078,15 @@ class Shell:
         self.dirty()
 
     def _home_key(self, ev):
+        if self.home_style == "launcher":
+            if ev.name in ("left", "right", "up", "down"):
+                self._move_launcher(ev.name)
+            elif ev.name == "enter":
+                self.open_app(LAUNCHER[self.launch_sel][0])
+            elif ev.name == "esc":
+                self.toast = None
+                self.dirty()
+            return
         if self._town_live():
             if ev.name in ("left", "right", "up", "down"):
                 self.town_sel = town.move(self.town_sel, ev.name, town.fits((self.W, self.H)))
@@ -1191,6 +1263,8 @@ class Shell:
         used, total = self.info.mem
         x = 4
         for name, frac in (("CPU", self.info.cpu), ("MEM", used / total)):
+            if x + 55 > W - 80:
+                break
             d.text((x, y + 2), name, font=F12B, fill=Wt)
             x += 22
             x += gfx.segments(d, x, y + 4, 8, max(1, round(frac * 8)), w=3, h=8, invert=True) + 6
@@ -1217,7 +1291,7 @@ class Shell:
             app = self.apps[self.active]
             title = f"{app.title} · {app.name()}" if getattr(app, "named", False) else app.title.capitalize()
         else:
-            title = "Home"
+            title = "GHOSTPIOS" if self.home_style == "launcher" else "Home"
         x = W - 2
         # right to left: menu, time, network, temperature, battery, Ghostie's hearts
         x -= 13
@@ -1261,6 +1335,9 @@ class Shell:
         while title and d.textlength(title, font=F12B) > room:
             title = title[:-1]
         d.text((24, 1), title, font=F12B, fill=Wt)
+        if title == "GHOSTPIOS" and room >= 140:
+            gfx.slashes(d, 102, 4, 8, n=2, w=3, gap=3, ink=Wt)
+            kana.draw(d, 126, 4, "ゴースト", Wt)
 
     def _draw_alert(self, img, d, kind, title, lines, button):
         """An alert panel in the middle of the screen. Returns its button's box."""
@@ -1292,6 +1369,8 @@ class Shell:
             x += gfx.slashes(d, x, y + 3, STRIP - 4, n=3, w=3, gap=2, slant=5, ink=Wt) + 4
         used, total = self.info.mem
         for name, frac in (("CPU", self.info.cpu), ("MEM", used / total)):
+            if x + 55 > W - 80:
+                break
             d.text((x, y + 2), name, font=F12, fill=Wt)
             x += 21
             x += gfx.segments(d, x, y + 4, 6, max(1, round(frac * 6)), w=3, h=8, invert=True) + 4
@@ -1342,6 +1421,11 @@ class Shell:
             town.bubble(d, (x0, self.TOP + 2, min(self.W - 6, x0 + w), self.TOP + 8 + 13 * len(lines[:3])), lines)
 
     def _draw_home(self, img, d):
+        if self.home_style == "launcher":
+            # Keep persistent pet messages clear of the page controls on narrow displays.
+            lines = self.toast or (self.pet.lines() if self.W >= 264 else None)
+            self.hits.update(launcher.draw(img, d, self.TOP, self.BOTTOM, LAUNCHER, self.launch_sel, lines))
+            return
         if self._town_live():
             return self._draw_town(img, d)
         pitch = max(56, min(80, (self.BOTTOM - 24) // ((len(HOME_ICONS) + 1) // 2)))
@@ -1423,30 +1507,59 @@ class Shell:
             gfx.dialogue(img, d, (bx1 - 206, by1 - 56, bx1, by1), "GHOSTIE", self.toast)
 
     def _draw_menu(self, img, d):
-        x0, y0, wdt = 2, BAR + 1, 196
-        hgt = sum(5 if it is None else 15 for it in MENU) + 14
-        ix0, iy0, ix1, _ = gfx.rpg_box(d, (x0, y0, x0 + wdt, y0 + hgt))
-        y = iy0
+        # Page by selection so moving the pointer cannot scroll the list under a click.
+        w = min(202, self.W - 6)
+        space = self.BOTTOM - self.TOP
+        full = space >= len(MENU_ROWS) * 15 + 34
+        count = len(MENU_ROWS) if full else max(1, (space - 36) // 15)
+        start = MENU_ROWS.index(self.menu_sel) // count * count
+        rows = MENU_ROWS[start:start + count]
+        h = count * 15 + (30 if full else 32)
+        y0 = self.TOP + (space - h) // 2
+        if self.W >= 340 and full:
+            # Keep the Rain Check portrait at its original pixel density.
+            d.rectangle((0, self.TOP - 1, self.W, self.BOTTOM - 1), fill=B)
+            art = afterhours.picture("rain_check")
+            width = min(art.width, self.W - w - 7)
+            left = min(art.width - width, 222 - width // 2)
+            offset = (self.W - width - w - 7) // 2
+            y0_art = self.TOP + max(0, (space - art.height) // 2)
+            img.paste(art.crop((left, 0, left + width, min(space, art.height))), (w + 7 + offset, y0_art))
+        x, y, right, _ = gfx.rpg_box(d, (2, y0, w + 2, y0 + h))
         items = []
-        for i, it in enumerate(MENU):
-            if it is None:
-                gfx.checker(img, (ix0, y + 2, ix1, y + 3))
+        for i in rows:
+            if full and i and MENU[i - 1] is None:
+                gfx.checker(img, (x, y + 2, right, y + 3))
                 y += 5
-                continue
-            name, key, _ = it
-            items.append(((ix0 - 2, y, ix1 + 2, y + 14), i))
-            if self.pointer_on and ix0 - 2 <= self.px <= ix1 + 2 and y <= self.py <= y + 14:
-                self.menu_sel = i
-            if i == self.menu_sel:
-                d.rectangle([ix0 - 2, y, ix1 + 2, y + 14], fill=B)
-                sprite(img, CURSOR, ix0, y + 4, scale=1, invert=True)
-                d.text((ix0 + 9, y + 1), name, font=F12B, fill=Wt)
-                d.text((ix1, y + 1), key, font=F12, fill=Wt, anchor="ra")
-            else:
-                d.text((ix0 + 9, y + 1), name, font=F12, fill=B)
-                d.text((ix1, y + 1), key, font=F12, fill=B, anchor="ra")
+            name, key, action = MENU[i]
+            if action == "home-style":
+                name = "Switch to " + self._next_home()
+            box = (x - 2, y, right + 2, y + 14)
+            items.append((box, i))
+            selected = i == self.menu_sel
+            ink = Wt if selected else B
+            if selected:
+                d.rectangle(box, fill=B)
+                sprite(img, CURSOR, x, y + 4, scale=1, invert=True)
+            if d.textlength(name, font=F12B) + d.textlength(key, font=F12) > right - x - 15:
+                key = ""
+            name = gfx.fit_text(d, name, F12B, right - x - 10)
+            d.text((x + 10, y + 1), name, font=F12B if selected else F12, fill=ink)
+            d.text((right, y + 1), key, font=F12, fill=ink, anchor="ra")
             y += 15
         self.hits["menu_items"] = items
+        if not full:
+            y += (count - len(rows)) * 15 + 1
+            mid = (x + right) // 2
+            pages = (len(MENU_ROWS) + count - 1) // count
+            d.rectangle((x - 2, y, right + 2, y + 14), fill=B)
+            d.text((x, y + 1), "< PREV", font=F12B, fill=Wt)
+            d.text((mid, y + 1), f"{start // count + 1}/{pages}", anchor="ma", font=F12, fill=Wt)
+            d.text((right, y + 1), "NEXT >", anchor="ra", font=F12B, fill=Wt)
+            self.hits["menu_pages"] = [
+                ((x - 2, y, mid - 15, y + 14), MENU_ROWS[start - 1]),
+                ((mid + 15, y, right + 2, y + 14), MENU_ROWS[start + count] if start + count < len(MENU_ROWS) else MENU_ROWS[0]),
+            ]
 
     def _draw_exorcise(self, img, d, size=None):
         W, H = size or (self.W, self.H)

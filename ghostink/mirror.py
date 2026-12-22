@@ -124,6 +124,9 @@ class Mirror:
 
         while not stop.is_set():
             now = time.monotonic()
+            # A sleep request follows the final frame. If it arrives during raw(),
+            # wait for the next sample so the sleep message cannot wake the panel.
+            sleep_requested = self.sleep_request.is_set()
             raw = self.source.raw()
             if not np.array_equal(raw, last_raw):
                 last_raw = raw
@@ -136,7 +139,7 @@ class Mirror:
             if self.shown is None and first_change is None and (
                     now - started >= STARTUP_GRACE_S or getattr(self.source, "ready", False)):
                 forced = True  # nothing new drawn (or the source is ready now): show what there is
-            if self.sleep_request.is_set() and first_change is None and not forced:
+            if sleep_requested and first_change is None and not forced:
                 self.sleep_request.clear()
                 if self.panel.awake:
                     self._guarded(self.panel.sleep)
