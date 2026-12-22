@@ -45,14 +45,16 @@ ghostink draws every frame of the shell itself, in pure black and white, sized t
 
 A keyboard is all you need. A mouse works too: click icons, tabs and menu items, a window's **[x]** to close it or **[_]** to tuck it away and go home; right-click outside a window for the ghost menu; the wheel scrolls lists and turns reader pages. In lists, click once to pick and again to open (e-paper is too slow for double-clicks). The pointer hides while you type. Each move costs a quick partial refresh, so it hops rather than glides; `mouse_speed` in `ghostink.txt` sets how far.
 
-**Home is Port Signal**, the town, at night. The buildings are the apps, and they're lit by what's really going on: a lamp in the print shop for every to-do, the mast by your Wi-Fi, the sea by the tide, the lighthouse by the GPS, the moon by the moon. Arrows walk between them, by where they stand; Enter goes in. Prefer a plain grid? F1 → *Home: town or icons*, or `home = icons`.
+**Home opens on the launcher.** Each chip holds a different app symbol. Press ↑ or ↓ to choose an app and Enter to open it. Press ← or → to turn pages, or click a page arrow. The wheel moves through the list. A single click opens a row. The After Hours portrait stays still as the selection moves.
+
+Open F1 to change the home style. Choose *Switch to town* for Port Signal, where buildings open apps and the lights reflect Wi-Fi, GPS and to-dos. From town, *Switch to icons* brings up the grid. From the grid, *Switch to launcher* brings back the portrait. An explicit `home` setting in the boot file takes priority on restart.
 
 ### Keyboard shortcuts
 
 | Key | Does |
 |---|---|
 | **F1** (or Super / Menu) | the ghost menu: apps, exorcise, sleep, restart, shut down |
-| arrows + **Enter** | pick a building on the home screen, and go in |
+| arrows + **Enter** | choose an app on the home screen and open it |
 | **Ctrl+Alt+T / N / F** | open Terminal / Notes / Files |
 | **Ctrl+Alt+A** | open Apps |
 | **Ctrl+Alt+W** | open Web |
@@ -267,7 +269,7 @@ With an accelerometer, the whole shell answers to it:
 | lay it **face down** | goes to sleep |
 | **pick it up** | wakes |
 | turn it **upside down** | the picture turns over |
-| **tilt** it right or left, and back | next page or last page in the Reader; along the street in town |
+| **tilt** it right or left, and back | turn pages in the Reader or launcher, or move along the street in town |
 
 `gestures` in `ghostink.txt` picks which ones you want.
 
@@ -469,7 +471,7 @@ full_every = 40
 idle_cleanup_s = 45
 sleep_after_s = 120
 dither = auto             # off / bayer / fs
-home = town               # or icons
+home = launcher           # or town, icons
 gps = auto                # or off, demo, wifi, gpsd, /dev/ttyACM0
 gestures = all            # any of: shake facedown lift flip tilt; or off
 ```

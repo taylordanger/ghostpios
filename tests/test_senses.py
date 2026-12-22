@@ -310,7 +310,7 @@ off.start()
 check("senses = off starts nothing", not off.threads and off.gps.want == "off")
 
 # --- what the shell does about it --------------------------------------------------------------------------------------
-sh = Shell(configmod.Config(panel="mock", inbox="off", timezone="off", senses="off"), (400, 300))
+sh = Shell(configmod.Config(home="town", panel="mock", inbox="off", timezone="off", senses="off"), (400, 300))
 do = lambda name: sh.on_motion(MotionEvent(name))  # noqa: E731
 sh.render()
 do("shake")

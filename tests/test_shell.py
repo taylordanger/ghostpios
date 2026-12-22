@@ -106,7 +106,7 @@ snap("07-stats")
 check("stats opened from the menu", shell.apps[shell.active].kind == "stats")
 
 kb.press(11, (K.LEFTALT,))             # alt+0: home
-shell.home_sel = 7
+shell.launch_sel = 7
 kb.press(K.ENTER)                      # Ghostie
 kb.press(K.ENTER)
 snap("08-ghostie")

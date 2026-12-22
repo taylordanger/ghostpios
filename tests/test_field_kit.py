@@ -85,8 +85,8 @@ for wide in (True, False):
                 seen.add(to)
                 todo.append(to)
     check(f"the arrows reach every building ({'the whole town' if wide else 'one street'})", seen == set(range(len(town.KINDS))))
-sh = shell()
-check("the shell opens on the town", sh.view == "home" and sh._town_live())
+sh = shell(home="town")
+check("home = town opens on the town", sh.view == "home" and sh._town_live())
 snap(sh, "town")
 check("every building can be clicked", len(sh.hits["icons"]) == len(town.KINDS))
 sh.town_sel = town.KINDS.index("navigator")
@@ -374,7 +374,7 @@ sh.stop()
 
 # --- every screen, every size ------------------------------------------------------------------------------------------
 for size in ((400, 300), (640, 384), (800, 480), (300, 400), (264, 176), (296, 128), (250, 122)):
-    sh = shell(size, senses="demo")
+    sh = shell(size, senses="demo", home="town")
     sh.senses.start()
     until(lambda: sh.senses.air.fresh and sh.senses.gps.fresh())
     blank = []

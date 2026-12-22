@@ -113,8 +113,8 @@
 # Dead Air's online club (see server/README.md to put one on the air)
 #dead_air_club = https://dead-air-club.<you>.workers.dev
 
-# The home screen: the town of Port Signal, or the plain icon grid.
-#home = town               # or: icons (F1 > Home: town or icons switches it too)
+# F1 cycles through the launcher, Port Signal and the plain icon grid.
+#home = launcher           # or town, icons
 
 # The senses. Everything wired up is found on its own; Apps > Sensors > Wiring
 # shows which pin goes where.

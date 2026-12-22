@@ -310,6 +310,15 @@ def big_text(img, xy, text, scale=2, f=F16B, anchor="ma", invert=False):
     return big.width, big.height
 
 
+def fit_text(d, text, font, width):
+    if d.textlength(text, font=font) <= width:
+        return text
+    text = text[:max(0, width)]
+    while text and d.textlength(text + "...", font=font) > width:
+        text = text[:-1]
+    return text + "..." if text else ""
+
+
 def tag(d, xy, text, f=F12, anchor="ma", inverse=False):
     x, y = xy
     l, t, r, b = d.textbbox((x, y), text, font=f, anchor=anchor)
@@ -919,6 +928,7 @@ def window(img, d, box, title, active=True):
     rpg_box(d, box, shadow=active)
     btn = window_buttons(box)
     bar = (x0 + 5, y0 + 5, x1 - 5, y0 + 18)
+    title = fit_text(d, title, F12B if active else F12, btn["min"][0] - x0 - 15)
     if active:
         d.rectangle(bar, fill=B)
         tw = int(d.textlength(title, font=F12B))
