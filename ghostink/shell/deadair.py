@@ -10,6 +10,7 @@ Prev / Next (arrows, or GPIO buttons), Select (Enter), Back (Esc). At
 one picture and a few lines per screen, with longer text on a second page.
 """
 
+import copy
 import json
 import random
 import textwrap
@@ -779,6 +780,48 @@ def _stat_line(side, i):
     return f"{c['a']} ATK  {max(0, side.hp[i])}/{side.max_hp(i)} HP"
 
 
+def vitals(d, x, y, side, i, x1, right=False):
+    """ATK as a number, health as pips you can count."""
+    hp, top = max(0, side.hp[i]), side.max_hp(i)
+    atk = f"ATK {side.card(i)['a']}"
+    step = 7 if top <= 8 else 5
+    width = 36 + top * step + 4 + 18
+    flags = _flags(side, i).strip()
+    if right:
+        x = x1 - width
+        if flags:
+            d.text((x - 5, y), flags, font=F12B, fill=B, anchor="ra")
+    d.text((x, y), atk, font=F12B, fill=B)
+    for k in range(top):
+        bx = x + 37 + k * step
+        d.rectangle([bx, y + 2, bx + step - 3, y + 9], fill=B if k < hp else Wt, outline=B)
+    d.text((x + 38 + top * step, y), str(hp), font=F12B, fill=B)
+    if flags and not right:
+        d.text((x + width - 2, y), flags, font=F12B, fill=B)
+
+
+def forecast(session, action):
+    """What a move does, worked out by playing it on a copy: 'them 3>2, you 4>2'.
+    '' when it can't be known (a live opponent)."""
+    duel = getattr(session, "duel", None)
+    if duel is None or getattr(session, "online", False) or duel.over:
+        return ""
+    try:
+        after = E.RivalDuel(None, None, duel.T, state=copy.deepcopy(duel.state()))
+        after.act(action)
+    except Exception:  # noqa: BLE001  a hint is never worth a crash
+        return ""
+    out = []
+    for side, new, who in ((duel.enemy, after.enemy, "them"), (duel.player, after.player, "you")):
+        for i in range(len(side.hp)):
+            a, b = max(0, side.hp[i]), max(0, new.hp[i])
+            if a != b and (i == side.active or i in side.reserve):
+                out.append((who if i == side.active else side.name(i)) + f" {a}>{b}" + (" (falls)" if b == 0 else ""))
+    if not out:
+        return "nobody's hurt this turn"
+    return ", ".join(out[:3])
+
+
 class DuelScreen(Screen):
     kind = "duel"
 
@@ -795,7 +838,7 @@ class DuelScreen(Screen):
         return ["strike"] + (["more"] if MovesScreen.available(s) else []) + list(me.reserve)
 
     def hint(self):
-        return "enter: strike/inspect  esc: leave"
+        return "enter: do it  esc: leave"
 
     def back(self):
         self.app.push(LeaveScreen(self.app, self.session))
@@ -864,7 +907,7 @@ class DuelScreen(Screen):
         if me.appeal:
             gfx.tag(d, (mx0 + 30, y0), "APPEAL", F12B, anchor="la", inverse=True)
         bold_text(d, (mx0, y0 + 13), me.name(pi)[:cols])
-        d.text((mx0, y0 + 26), (_stat_line(me, pi) + _flags(me, pi))[:cols], font=F12, fill=B)
+        vitals(d, mx0, y0 + 27, me, pi, mx1)
         law = me.card(pi)["o"]
         marks_row(d, mx0, y0 + 39, me, pi, cols, prefer=getattr(s, "prefer", None))
         # them
@@ -874,8 +917,7 @@ class DuelScreen(Screen):
         d.text((mx1, y0 + 52), head[-cols:], font=F12B, fill=B, anchor="ra")
         name = foe.name(fi)[:cols]
         bold_text(d, (mx1 - len(name) * CELL_W - 1, y0 + 65), name)
-        line = (_stat_line(foe, fi) + _flags(foe, fi))[-cols:]
-        d.text((mx1, y0 + 78), line, font=F12, fill=B, anchor="ra")
+        vitals(d, mx0, y0 + 79, foe, fi, mx1, right=True)
         flaw = foe.card(fi)["o"]
         if foe.appeal:
             gfx.tag(d, (mx0 + 2, y0 + 91), "APPEAL", F12B, anchor="la", inverse=True)
@@ -884,7 +926,7 @@ class DuelScreen(Screen):
         ty = y0 + PSZ + 5
         intent = s.intent()
         if intent:
-            tag = f" NEXT: {intent.upper()} "
+            tag = f" THEY'LL {intent.upper()} "
         else:
             tag = " YOUR MOVE " if s.my_turn else " THEIR MOVE "
         tw = int(d.textlength(tag, font=F12B))
@@ -916,17 +958,20 @@ class DuelScreen(Screen):
                 gfx.tag(d, (rx + 3, ry + 36), "W", F12B, anchor="la", inverse=True)
             if dsel == idx:
                 d.rectangle([rx - 4, ry - 3, rx + 51, ry + 52], outline=B, width=2 if focused else 1)
-            d.text((rx + 24, ry + 52), f"{max(0, me.hp[slot])} HP", font=F12, fill=B, anchor="ma")
+            d.text((rx + 24, ry + 52), f"{me.card(slot)['a']}A {max(0, me.hp[slot])}HP", font=F12, fill=B, anchor="ma")
             a.hit((rx - 4, ry - 3, rx + 51, ry + 64), idx)
             rx += 62
         if 0 <= dsel < len(opts):
             o = opts[dsel]
             if o == "strike":
-                label = f"Strike for {me.card(pi)['a']}"
+                label = "Strike: " + (forecast(s, {"kind": "strike"}) or f"hit for {me.card(pi)['a']}")
             elif o == "more":
                 label = "More: " + ", ".join(MovesScreen.names(s))
             else:
-                label = f"Inspect {me.name(o)}" + (" (Wanted)" if me.wanted[o] else "")
+                echo = me.echo(pi)
+                then = forecast(s, {"kind": "swap", "slot": o, "appeal": False})
+                label = f"Swap in {me.name(o)}, {echo} goes off" + (" (Wanted)" if me.wanted[o] else "") + \
+                    (f": {then}" if then else "")
             d.text((x0, y1 - 12), ("> " + label)[: (x1 - x0) // CELL_W], font=F12B, fill=B)
         if "Precedent" in (law, flaw) and s.my_turn and not s.busy:
             d.text((x1, y1 - 12), f"memory: you {me.last_echo or '-'}, them {foe.last_echo or '-'}", font=F12,
@@ -951,11 +996,14 @@ class DuelScreen(Screen):
         nxt = s.intent() or ("your move" if s.my_turn else "their move")
         pi, fi = me.active, foe.active
         flaw = foe.law()
+        then = "" if o == "more" else forecast(s, {"kind": "strike"} if o == "strike" else
+                                               {"kind": "swap", "slot": o, "appeal": False})
+        then = then and "Does: " + then
         lines = [f"> {pick} {opts.index(o) + 1}/{len(opts)} | {nxt}",
                  f"You {me.card(pi)['a']}A {max(0, me.hp[pi])}HP{' G' if me.guard else ''}{' AP' if me.appeal else ''}"
                  f" | Them {foe.card(fi)['a']}A {max(0, foe.hp[fi])}HP{' G' if foe.guard else ''}"
                  + (f" {flaw} x{foe.ink[fi]}" if flaw else ""),
-                 f"{me.name(pi)} v {foe.name(fi)}", s.last]
+                 *([then] if then else []), f"{me.name(pi)} v {foe.name(fi)}", s.last]
         return pic, lines
 
 

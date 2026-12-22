@@ -121,6 +121,28 @@ def enable_i2c(boot):
     return "turned on"
 
 
+def load_i2c_dev(root):
+    """/dev/i2c-1 only appears once this module's loaded (raspi-config does the same)."""
+    path = _p(root, "etc/modules-load.d/ghostink.conf")
+    if not os.path.exists(path):
+        _write(path, "# ghostink: battery boards and sensors on I2C\ni2c-dev\n")
+
+
+def enable_gps_uart(boot):
+    """The Pi 5's serial port on GPIO 14 and 15, for a GPS module. Its boot console has
+    a connector of its own, so nothing else wants these pins; older Pis are left
+    alone (raspi-config > Interface Options > Serial Port), because theirs does."""
+    path = os.path.join(boot, "config.txt")
+    text = _read(path)
+    if re.search(r"^[ \t]*dtparam=uart0(=on)?[ \t]*$", text, re.M):
+        return "already on"
+    txt = os.path.join(boot, "ghostink.txt")
+    if os.path.exists(txt) and re.search(r"^[ \t]*buttons[ \t]*=.*:1[45]\b", _read(txt), re.M):
+        return "left off (GPIO 14 or 15 is a button)"
+    _write(path, text.rstrip("\n") + "\n\n# ghostink: a GPS on GPIO 14/15\n[pi5]\ndtparam=uart0=on\n[all]\n")
+    return "turned on (Pi 5)"
+
+
 def set_ghostink_txt(boot, updates):
     path = os.path.join(boot, "ghostink.txt")
     if os.path.exists(path):
@@ -221,6 +243,8 @@ def console(root, panel=None, mode="shell"):
     boot = boot_dir(root)
     report.append("SPI " + enable_spi(boot))
     report.append("I2C " + enable_i2c(boot))
+    load_i2c_dev(root)
+    report.append("GPS serial port " + enable_gps_uart(boot))
     updates = {"mode": mode}
     if panel:
         updates["panel"] = panel

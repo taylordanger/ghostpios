@@ -1,0 +1,450 @@
+{
+ "about": "The small-time duelists who stand between you and each boss, and the card art everybody wears in a room. Merged into campaign.json by ghostink/club/sixth_light.py.",
+ "crew": [
+  {
+   "id": "flats_c1",
+   "map": "flats",
+   "node": "c1",
+   "label": "Gangplank",
+   "name": "The Spoonbill Duelist",
+   "face": 45,
+   "deck": [
+    45,
+    2
+   ],
+   "tactic": "Favor outgoing Spark when you're down to 1 HP. Otherwise it Strikes.",
+   "opening_line": "En garde! ...You're shorter than the last passenger.",
+   "text": "It salutes with the spoon and steps off the gangplank.",
+   "signal": 25
+  },
+  {
+   "id": "flats_c2",
+   "map": "flats",
+   "node": "c2",
+   "label": "Bar Car",
+   "name": "The Anchovy Accordion",
+   "face": 55,
+   "deck": [
+    55,
+    1
+   ],
+   "tactic": "Favor Mend when a friend on its bench is badly hurt. Otherwise it Strikes.",
+   "opening_line": "One song, one duel. The song's the same as yesterday's.",
+   "text": "The accordion lets out a long breath. It sounds relieved.",
+   "signal": 25
+  },
+  {
+   "id": "flats_c3",
+   "map": "flats",
+   "node": "c3",
+   "label": "Bilge Hatch",
+   "name": "The Soup Ladle Diver",
+   "face": 57,
+   "deck": [
+    57,
+    2,
+    9
+   ],
+   "tactic": "If an ally has fallen, it swaps out so Recall brings help. Otherwise it Strikes.",
+   "opening_line": "I went down for the soup. That was years ago.",
+   "text": "It climbs up the ladder, looks at the sky, and doesn't go back down.",
+   "signal": 40
+  },
+  {
+   "id": "row_c1",
+   "map": "row",
+   "node": "c1",
+   "label": "Box Office",
+   "name": "The Rabbit Ear Rabbit",
+   "face": 76,
+   "deck": [
+    76,
+    9
+   ],
+   "tactic": "Favor Peek into a strong attacker, and out of a knockout. Otherwise it Strikes.",
+   "opening_line": "Hold still. I get better reception when you hold still.",
+   "text": "The picture on its ears clears for a second. Then it hops off.",
+   "signal": 25
+  },
+  {
+   "id": "row_c2",
+   "map": "row",
+   "node": "c2",
+   "label": "Rewind Room",
+   "name": "The Rewind Jackal",
+   "face": 62,
+   "deck": [
+    62,
+    6
+   ],
+   "tactic": "If an ally has fallen, it swaps out so Recall brings help. Otherwise it Strikes.",
+   "opening_line": "We've had this duel before. You lose it better every time.",
+   "text": "The tape runs off the reel. It can't take that one back.",
+   "signal": 25
+  },
+  {
+   "id": "row_c3",
+   "map": "row",
+   "node": "c3",
+   "label": "Last Row",
+   "name": "The End Credits Crow",
+   "face": 86,
+   "deck": [
+    86,
+    5,
+    4
+   ],
+   "tactic": "Favor Peek into a strong attacker, and out of a knockout. Otherwise it Strikes.",
+   "opening_line": "Nobody stays for the names. I stay for the names.",
+   "text": "It reads your name out loud, once, and flies up to the rafters.",
+   "signal": 40
+  },
+  {
+   "id": "bluff_c1",
+   "map": "bluff",
+   "node": "c1",
+   "label": "Rain Shelter",
+   "name": "The Drizzle Drummer",
+   "face": 149,
+   "deck": [
+    149,
+    9
+   ],
+   "tactic": "Favor outgoing Spark when you're down to 1 HP. Otherwise it Strikes.",
+   "opening_line": "Tap, tap, tap. That's not me. I only copy it.",
+   "text": "It stops drumming. The tapping doesn't.",
+   "signal": 25
+  },
+  {
+   "id": "bluff_c2",
+   "map": "bluff",
+   "node": "c2",
+   "label": "Kennel",
+   "name": "The Hailstone Hound",
+   "face": 138,
+   "deck": [
+    138,
+    3
+   ],
+   "tactic": "Favor outgoing Spark when you're down to 1 HP. Otherwise it Strikes.",
+   "opening_line": "Bark first. Then hail.",
+   "text": "It melts into a wet, friendly dog and follows you to the gate.",
+   "signal": 25
+  },
+  {
+   "id": "bluff_c3",
+   "map": "bluff",
+   "node": "c3",
+   "label": "Weathercock",
+   "name": "The Weather Vane Witch",
+   "face": 143,
+   "deck": [
+    143,
+    11,
+    2
+   ],
+   "tactic": "Favor Peek into a strong attacker, and out of a knockout. Otherwise it Strikes.",
+   "opening_line": "Wind's from the north, which means you're lying about something.",
+   "text": "The vane swings round and points at the top of the hill.",
+   "signal": 40
+  },
+  {
+   "id": "hall_c1",
+   "map": "hall",
+   "node": "c1",
+   "label": "Cloakroom",
+   "name": "The Trilobite Usher",
+   "face": 127,
+   "deck": [
+    127,
+    1
+   ],
+   "tactic": "Favor Peek into a strong attacker, and out of a knockout. Otherwise it Strikes.",
+   "opening_line": "Coats, bags, shells. Everything you came in with.",
+   "text": "It hands you back a coat that isn't yours, and bows.",
+   "signal": 25
+  },
+  {
+   "id": "hall_c2",
+   "map": "hall",
+   "node": "c2",
+   "label": "Guided Tour",
+   "name": "The Docent With No Face",
+   "face": 113,
+   "deck": [
+    113,
+    6
+   ],
+   "tactic": "Favor Peek into a strong attacker, and out of a knockout. Otherwise it Strikes.",
+   "opening_line": "On your left, a child. On your right, another. Please don't feed them.",
+   "text": "The tour group applauds. There's nobody in the tour group.",
+   "signal": 25
+  },
+  {
+   "id": "hall_c3",
+   "map": "hall",
+   "node": "c3",
+   "label": "Bone Room",
+   "name": "The Curator of Knuckles",
+   "face": 130,
+   "deck": [
+    130,
+    7,
+    2
+   ],
+   "tactic": "Favor outgoing Spark when you're down to 1 HP. Otherwise it Strikes.",
+   "opening_line": "I'm missing a set of knuckles. Show me your hands.",
+   "text": "It counts its tray again and comes out one short, and lets it go.",
+   "signal": 40
+  },
+  {
+   "id": "bench_c1",
+   "map": "bench",
+   "node": "c1",
+   "label": "Time Clock",
+   "name": "The Timecard Mummy",
+   "face": 16,
+   "deck": [
+    16,
+    1
+   ],
+   "tactic": "If an ally has fallen, it swaps out so Recall brings help. Otherwise it Strikes.",
+   "opening_line": "You clocked in at 3:17. So did I. When's yours up?",
+   "text": "It punches out, unwinds a little, and lies down for a nap.",
+   "signal": 25
+  },
+  {
+   "id": "bench_c2",
+   "map": "bench",
+   "node": "c2",
+   "label": "Records",
+   "name": "The Rubber Stamp Golem",
+   "face": 24,
+   "deck": [
+    24,
+    5
+   ],
+   "tactic": "Spend a shielded turn attacking. It swaps a fragile hitter in behind Shield.",
+   "opening_line": "DENIED. That's just my face. Go on, then.",
+   "text": "It stamps your hand. APPROVED.",
+   "signal": 25
+  },
+  {
+   "id": "bench_c3",
+   "map": "bench",
+   "node": "c3",
+   "label": "Holding Cell",
+   "name": "The Keyring Jailer",
+   "face": 33,
+   "deck": [
+    33,
+    9,
+    2
+   ],
+   "tactic": "Spend a shielded turn attacking. It swaps a fragile hitter in behind Shield.",
+   "opening_line": "One of these opens the front door. I forget which. Want to play for a guess?",
+   "text": "It drops the whole ring. Every key on it is yours.",
+   "signal": 40
+  },
+  {
+   "id": "vigil_c1",
+   "map": "vigil",
+   "node": "c1",
+   "label": "Lost Lenses",
+   "name": "The Glass Eye Collector",
+   "face": 134,
+   "deck": [
+    134,
+    3,
+    11
+   ],
+   "tactic": "Favor outgoing Spark when you're down to 1 HP. Otherwise it Strikes.",
+   "opening_line": "I have your left one already. Look.",
+   "text": "It puts the eye back in the jar, facing the wall.",
+   "signal": 40
+  },
+  {
+   "id": "vigil_c2",
+   "map": "vigil",
+   "node": "c2",
+   "label": "Looking Pool",
+   "name": "The Puddle Telescope",
+   "face": 148,
+   "deck": [
+    148,
+    9,
+    4
+   ],
+   "tactic": "Favor Peek into a strong attacker, and out of a knockout. Otherwise it Strikes.",
+   "opening_line": "Shh. It's watching you. I'm watching it.",
+   "text": "The pool ripples and shows you the ceiling of a ferry cabin.",
+   "signal": 40
+  },
+  {
+   "id": "shelter_c1",
+   "map": "shelter",
+   "node": "c1",
+   "label": "Soft Landing",
+   "name": "The Soap Bubble Pilot",
+   "face": 102,
+   "deck": [
+    102,
+    5,
+    2
+   ],
+   "tactic": "Spend a shielded turn attacking. It swaps a fragile hitter in behind Shield.",
+   "opening_line": "Don't touch the sides! Nothing gets in. Nothing's ever got out.",
+   "text": "Pop. The pilot looks surprised to be breathing.",
+   "signal": 40
+  },
+  {
+   "id": "shelter_c2",
+   "map": "shelter",
+   "node": "c2",
+   "label": "Blanket Fort",
+   "name": "The Quilted Comet",
+   "face": 99,
+   "deck": [
+    99,
+    5,
+    7
+   ],
+   "tactic": "Spend a shielded turn attacking. It swaps a fragile hitter in behind Shield.",
+   "opening_line": "Tucked in is tucked in. No exceptions.",
+   "text": "A corner of the quilt comes untucked. Stars get in.",
+   "signal": 40
+  },
+  {
+   "id": "imitation_c1",
+   "map": "imitation",
+   "node": "c1",
+   "label": "Copy Room",
+   "name": "The Carbon Copy Twins",
+   "face": 21,
+   "deck": [
+    21,
+    4,
+    6
+   ],
+   "tactic": "If an ally has fallen, it swaps out so Recall brings help. Otherwise it Strikes.",
+   "opening_line": "Hello. Hello. We're you. We're you.",
+   "text": "One of them forgets the next line. They both look glad.",
+   "signal": 40
+  },
+  {
+   "id": "imitation_c2",
+   "map": "imitation",
+   "node": "c2",
+   "label": "Dubbing Booth",
+   "name": "The Dubbing Deck Doppelganger",
+   "face": 84,
+   "deck": [
+    84,
+    9,
+    5
+   ],
+   "tactic": "Favor outgoing Spark when you're down to 1 HP. Otherwise it Strikes.",
+   "opening_line": "Say something. We'll say it better.",
+   "text": "They open their mouths and your own voice comes out, saying goodnight.",
+   "signal": 40
+  },
+  {
+   "id": "grief_c1",
+   "map": "grief",
+   "node": "c1",
+   "label": "Lost & Found",
+   "name": "The Lost Mitten Medium",
+   "face": 97,
+   "deck": [
+    97,
+    1,
+    8
+   ],
+   "tactic": "Favor Peek into a strong attacker, and out of a knockout. Otherwise it Strikes.",
+   "opening_line": "Somebody's hand was in me once. I keep the shape.",
+   "text": "It closes its fingers round nothing, gently, and stops looking.",
+   "signal": 40
+  },
+  {
+   "id": "grief_c2",
+   "map": "grief",
+   "node": "c2",
+   "label": "The Drawer",
+   "name": "The Odd Sock",
+   "face": 111,
+   "deck": [
+    111,
+    2,
+    7
+   ],
+   "tactic": "If an ally has fallen, it swaps out so Recall brings help. Otherwise it Strikes.",
+   "opening_line": "There were two of us.",
+   "text": "It sits on the edge of the drawer and lets you sit there too.",
+   "signal": 40
+  },
+  {
+   "id": "release_c1",
+   "map": "release",
+   "node": "c1",
+   "label": "Airlock",
+   "name": "The Detergent Astronaut",
+   "face": 90,
+   "deck": [
+    90,
+    2,
+    1
+   ],
+   "tactic": "Spend a shielded turn attacking. It swaps a fragile hitter in behind Shield.",
+   "opening_line": "Rinse, then float. Everybody forgets to rinse.",
+   "text": "It pushes off from the wall and doesn't come down.",
+   "signal": 40
+  },
+  {
+   "id": "release_c2",
+   "map": "release",
+   "node": "c2",
+   "label": "Night Light",
+   "name": "The Sock Puppet Moon",
+   "face": 87,
+   "deck": [
+    87,
+    3,
+    5
+   ],
+   "tactic": "If an ally has fallen, it swaps out so Recall brings help. Otherwise it Strikes.",
+   "opening_line": "If I stop talking, does the hand go away?",
+   "text": "The moon goes quiet. It stays up anyway.",
+   "signal": 40
+  }
+ ],
+ "faces": {
+  "first_duel": 213,
+  "flats_a": 9,
+  "flats_b": 294,
+  "flats_vault": 150,
+  "row_a": 131,
+  "row_b": 272,
+  "row_vault": 275,
+  "bluff_a": 171,
+  "bluff_b": 267,
+  "bluff_vault": 258,
+  "hall_a": 225,
+  "hall_b": 13,
+  "hall_vault": 19,
+  "bench_a": 234,
+  "bench_b": 68,
+  "bench_vault": 164,
+  "keel_keeper": 335,
+  "wick_keeper": 204,
+  "vigil_a": 3,
+  "vigil_b": 251,
+  "shelter_a": 79,
+  "shelter_b": 126,
+  "imitation_a": 185,
+  "imitation_b": 178,
+  "grief_a": 247,
+  "grief_b": 172,
+  "release_a": 239,
+  "release_b": 276
+ }
+}

@@ -281,6 +281,13 @@ class ReaderApp(App):
             from ..club import earn
             earn.event("reader")                 # Dead Air: Signal for reading, and cards between the pages
 
+    def motion(self, name):
+        """A quick lean and back turns the page."""
+        if name.startswith("tilt") and self.view == "book" and self._last_layout is not None:
+            self._turn(1 if name == "tilt-right" else -1)
+            return True
+        return False
+
     def _chapter_jump(self, d):
         c = max(0, min(len(self.book.chapters) - 1, self.pos[0] + d))
         self.pos = (c, 0, 0)

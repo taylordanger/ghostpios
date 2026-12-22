@@ -92,6 +92,14 @@ class Config:
     after_hours_every: int = 90  # seconds on each scene
     pet_sprites: str = ""        # folder of Ghostie frames (happy_1.png, ...); "" = yours or the shipped ones; builtin
 
+    # The home screen, and the senses (GPS, accelerometer, humidity)
+    home: str = "town"           # town: Port Signal, where the buildings are the apps. icons: the plain grid
+    senses: str = "auto"         # auto: use whatever's wired up. demo: make it all up. off
+    gps: str = "auto"            # auto | off | demo | gpsd | wifi (UDP 10110) | /dev/ttyACM0 ...
+    dht_pin: int = -1            # GPIO of a DHT11 or DHT22, e.g. 4 (I2C sensors are found on their own)
+    air_offset: float = 0        # degrees C added to the thermometer, if the Pi warms it
+    gestures: str = "all"        # any of: shake facedown lift flip tilt; or off
+
     # Simulated panel, for developing on a desktop.
     mock_dir: str = "/tmp/ghostink-mock"
     mock_size: str = "400x300"

@@ -37,6 +37,7 @@ SERVICE = {"nell": "Routes", "milo": "Reel", "inez": "Rosters", "dev": "Lens", "
 LENSES = (("floodmark", "Floodmark"), ("silverback", "Silverback"), ("carrier", "Carrier"),
           ("calcite", "Calcite"), ("writglass", "Writ Glass"), ("keel", "Keel Prism"), ("wick", "Wick Prism"))
 LENS_NAME = dict(LENSES)
+DISTRICTS = ("flats", "row", "bluff", "hall", "bench")
 STATES = ("vigil", "shelter", "imitation", "grief", "release")
 # Playtest knobs. Heat: extra HP on every rival card, by role (the town's Heat, the
 # same rule). Stall: a duel nobody can win (two Ghosties shrugging off 1-attack
@@ -96,6 +97,10 @@ class Story:
         self.title = data["title"]
         self.maps = data["maps"]
         self.events = data["events"]
+        extra = json.loads((self.root / "data" / "crew.json").read_text(encoding="utf-8"))
+        self._add_crew(extra["crew"])
+        for eid, cid in extra["faces"].items():
+            self.events[eid]["face"] = cid
         self.spawn = tuple(data["spawn"])
         self.starter = list(data["starter_cards"])
         self.avatar = data["avatar"]
@@ -114,6 +119,31 @@ class Story:
         for eid, ev in self.events.items():
             for f in ev["grants"]:
                 self.granted_by.setdefault(f, eid)
+
+    def _add_crew(self, crew):
+        """The small fry: each stands in a boss's room, and the boss's door counts them too."""
+        for c in crew:
+            m, eid = self.maps[c["map"]], c["id"]
+            m["nodes"][c["node"]] = {"label": c["label"], "event": eid, "xy": m["nodes"]["fork"]["xy"]}
+            m["edges"].append({"a": "fork", "b": c["node"], "requires": []})
+            self.events[eid] = {"name": c["name"], "role": "small fry", "requires": self.events[c["map"] + "_a"][
+                "requires"], "grants": [eid], "text": c["text"], "deck": c["deck"], "first_win_card": c["face"],
+                "tactic": c["tactic"], "opening_line": c["opening_line"], "signal": c["signal"], "face": c["face"]}
+            boss = self.events[c["map"] + "_boss"]
+            boss["requires"] = boss["requires"] + [eid]
+            for e in m["edges"]:
+                if {e["a"], e["b"]} == {"seal", "boss"}:
+                    e["requires"] = e["requires"] + [eid]
+
+    def room(self, mid):
+        """Everybody (and everything) in a place, in the order they stand."""
+        here = {n: v["event"] for n, v in self.maps[mid]["nodes"].items() if "event" in v}
+        order = ["beach", "chart", "pier", "well", "tower", "c1", "c2", "c3", "a", "b", "boss", "vault", "home"]
+        return [here[n] for n in order if n in here]
+
+    def door(self, mid):
+        """Who has to be beaten before this place's boss will see you."""
+        return [e for e in self.room(mid) if self.events[e]["role"] in ("small fry", "lieutenant")]
 
     @classmethod
     def load(cls):
@@ -279,6 +309,9 @@ class Campaign:
             return []
         got = []
         for item in out:
+            if "signal" in item:
+                self.col.grant_signal(item["key"], item["signal"])
+                continue
             uid, new = self.col.grant(item["key"], item["cid"], item.get("pr", "clear"),
                                       "The Sixth Light: " + item.get("why", ""))
             if item.get("deck") and uid not in self.data["deck"] and len(self.data["deck"]) < E.DECK_MAX:
@@ -471,6 +504,58 @@ class Campaign:
                 6: "Send both signals from the Beam Cradle.",
                 7: "Free travel. The radio takes requests."}[step]
 
+    def beaten(self, mid):
+        """(how many of the boss's people are beaten, how many there are)."""
+        door = self.story.door(mid)
+        return sum(self.cleared(e) for e in door), len(door)
+
+    def _next_in(self, mid):
+        """Who to see next in a boss's room: the smallest fry still standing, then the boss."""
+        for e in self.story.door(mid) + [mid + "_boss"]:
+            if self.state(e) == "open":
+                return e
+        return None
+
+    def next_goal(self):
+        """(map, event or None, what to do) for the sign that's always on screen."""
+        f, ev = self.flags, self.story.events
+        step = self.step_for(f)
+        if step == 0:
+            return "camp", "first_duel", "Beat the Fare Gull. It's only got two cards."
+        if step in (1, 5):
+            names = DISTRICTS if step == 1 else STATES
+            left = [m for m in names if not self.cleared(m + "_boss") and (m != "release" or self._next_in(m))]
+            m = self.map if self.map in left else max(left, key=lambda k: (self.beaten(k)[0], -names.index(k)))
+            e = self._next_in(m)
+            place = self.story.maps[m]["title"]
+            if self.map != m:
+                n, of = self.beaten(m)
+                who = FRIEND_NAME[self.friend_of(m + "_boss")]
+                return m, e, (f"Go to {place}. {who}'s in there." if step == 1 else f"Go to {place}.") if not n else \
+                    f"Go back to {place}: {of - n} left before the boss."
+            if e == m + "_boss":
+                return m, e, f"The door's open. Beat {ev[e]['name']}."
+            return m, e, f"Beat {ev[e]['name']}."
+        if step == 2:
+            return "camp", "assemble_chart", "All five are home. Turn the photo over at camp."
+        if step == 3:
+            keepers = [e for e in ev if any(g.startswith("lens_") for g in ev[e]["grants"]) and not self.cleared(e)]
+            e = min(keepers, key=lambda k: self.story.at[k][0] != self.map)
+            m = self.story.at[e][0]
+            return m, e, (f"Win the glass off {ev[e]['name']}." if m == self.map else
+                          f"Go to {self.story.maps[m]['title'] if m != 'camp' else 'camp'}: glass, held by "
+                          f"{ev[e]['name']}.")
+        if step == 4:
+            return "camp", "ignite", "All seven pieces. Light the tower at camp."
+        if step == 6:
+            return "inner", "ending", "Every state's settled. Go to the Beam Cradle."
+        return self.map, None, "It's over, and it's all still here. Rematch anybody."
+
+    def rank(self, eid):
+        """Stars over somebody's head: 1 small fry, 2 lieutenants, 3 keepers, 4 bosses."""
+        return {"tutorial": 1, "small fry": 1, "lieutenant": 2, "lens keeper": 3, "warden": 4,
+                "dream state": 4}.get(self.story.events[eid]["role"], 0)
+
     @property
     def done(self):
         return "home" in self.flags
@@ -523,6 +608,9 @@ class Campaign:
 
     def heat(self, eid):
         ev = self.story.events[eid]
+        if ev["role"] == "small fry":            # the third one in is the tough one; three friends out and word gets round
+            dream = self.story.realm(self.story.at[eid][0]) == "dream"
+            return 1 if dream else (len(ev["deck"]) > 2) + (len(self.friends()) >= 3)
         if ev["role"] == "lieutenant" and self.story.realm(self.story.at[eid][0]) == "dream":
             return DREAM_LIEUTENANT_HEAT
         return HEAT.get(ev["role"], 0)
@@ -578,8 +666,12 @@ class Campaign:
             out["flags"] = sorted(self.flags - before)
             key = f"sl:first:{eid}"
             self.data["outbox"].append({"key": key, "cid": ev["first_win_card"], "why": ev["name"]})
-            self.data["pending"] = {"event": eid, "cids": self.draft(eid), "key": f"sl:pick:{eid}"}
-            out["draft"] = self.data["pending"]["cids"]
+            if ev.get("signal"):                 # small fry pay in Signal and their own card, no pick
+                self.data["outbox"].append({"key": f"sl:signal:{eid}", "signal": ev["signal"], "why": ev["name"]})
+                out["signal"] = ev["signal"]
+            else:
+                self.data["pending"] = {"event": eid, "cids": self.draft(eid), "key": f"sl:pick:{eid}"}
+                out["draft"] = self.data["pending"]["cids"]
             card = ev["first_win_card"]
         else:
             n = self.data["rematches"].get(eid, 0) + 1

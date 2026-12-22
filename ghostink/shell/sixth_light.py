@@ -124,14 +124,16 @@ def progress_label():
 
 def to_map(app):
     """Back down the stack to the map (or put one up), then whatever's owed."""
+    from .sixth_light_map import RoomScreen
     for i in range(len(app.stack) - 1, -1, -1):
-        if isinstance(app.stack[i], MapScreen):
+        if isinstance(app.stack[i], RoomScreen):
             del app.stack[i + 1:]
+            app.top.focus_goal()
             break
     else:
         while len(app.stack) > 1 and not isinstance(app.top, TitleScreen):
             app.stack.pop()
-        app.push(MapScreen(app))
+        app.push(RoomScreen(app))
     flow(app)
 
 
@@ -632,7 +634,8 @@ def resume(app):
     c.load()
     if not c.ready:
         return
-    app.push(MapScreen(app))
+    from .sixth_light_map import RoomScreen
+    app.push(RoomScreen(app))
     saved = c.saved_duel()
     if saved:
         eid, mode, duel = saved
@@ -726,7 +729,8 @@ class CreateScreen(Screen):
         c.start(self.name.strip() or NAMES[0], self.lead, self.face, self.patch)
         title = next((k for k, scr in enumerate(a.stack) if isinstance(scr, TitleScreen)), len(a.stack) - 2)
         del a.stack[title + 1:]
-        a.push(MapScreen(a))
+        from .sixth_light_map import RoomScreen
+        a.push(RoomScreen(a))
         a.push(SceneScreen(a, opening_pages(a), seen="scene:intro", done=lambda: arrive(a)))
 
     def label(self, opt):
@@ -779,214 +783,23 @@ class CreateScreen(Screen):
 
 
 # ============================================================================================================
-class MapScreen(Screen):
-    """Where you are: the board, the way on, what's here."""
-
-    kind = "sl-map"
-
-    @property
-    def camp(self):
-        return camp_of(self.app)
-
-    @property
-    def title(self):
-        return self.camp.story.maps[self.camp.map]["title"]
-
-    def options(self):
-        c = self.camp
-        opts = []
-        eid = c.story.event_at(c.loc)
-        if eid and c.state(eid) == "open":             # what's waiting comes first; what's done, after the roads
-            opts.append(("event", eid))
-        if c.loc == SL.Campaign.CAMP and "radio" in c.flags:
-            opts.append(("friends",))
-        for there, miss in c.exits():
-            opts.append(("go", there, tuple(miss)))
-        if eid and c.state(eid) != "open":
-            opts.append(("event", eid))
-        if c.can_warp():
-            opts.append(("camp",))
-        opts.append(("menu",))
-        return opts
-
-    def chip(self, opt):
-        c = self.camp
-        k = opt[0]
-        if k == "event":
-            ev = c.story.events[opt[1]]
-            st = c.state(opt[1])
-            duel = "deck" in ev
-            return {"open": "DUEL" if duel else "LOOK", "cleared": "REMATCH" if duel else "AGAIN",
-                    "locked": "WAIT"}[st]
-        if k == "go":
-            there = opt[1]
-            if there[0] != c.map:
-                return c.story.maps[there[0]]["title"]
-            return c.story.label(there)
-        return {"friends": "FRIENDS", "camp": "CAMP", "menu": "MENU"}[k]
-
-    def describe(self, opt):
-        c = self.camp
-        st = c.story
-        k = opt[0]
-        if k == "event":
-            eid = opt[1]
-            ev = st.events[eid]
-            s = c.state(eid)
-            if s == "locked":
-                return f"{ev['name']}. Not yet: " + ", ".join(st.flag_name(f) for f in c.missing(eid)) + "."
-            if "deck" in ev:
-                if s == "cleared":
-                    return f"{ev['name']} again. Win a card off them."
-                return f"{ev['name']}, {ev['role']}. Talk, look them over, or deal."
-            return ev["name"] + ("." if s == "open" else " (again).")
-        if k == "go":
-            there, miss = opt[1], opt[2]
-            name = st.label(there) if there[0] == c.map else st.maps[there[0]]["title"]
-            if miss:
-                return f"{name}: " + ", ".join(st.flag_name(f) for f in miss) + " first."
-            if there[0] != c.map:
-                m = st.maps[there[0]]
-                return f"Take the path to {m['title']}" + (f", {m['controller']}'s ground." if there[0] in
-                                                            SL.INTRO else ".")
-            eid = st.event_at(there)
-            out = f"Go to {name}"
-            if eid:
-                s = c.state(eid)
-                out += {"open": f": {st.events[eid]['name']} waits.", "cleared": " (done).",
-                        "locked": "."}[s]
-            return out + ("" if eid else ".")
-        if k == "friends":
-            got = c.friends()
-            return ("At the fire: " + ", ".join(SL.FRIEND_NAME[f] for f in got) + ".") if got else \
-                "The fire's yours alone, for now."
-        if k == "camp":
-            return "Walk back to the Lunch Tin Camp."
-        return "Notebook, photo, deck, lens, save."
-
-    def select(self, opt):
-        a = self.app
-        c = self.camp
-        k = opt[0]
-        if k == "event":
-            a.push(EventScreen(a, opt[1]))
-        elif k == "friends":
-            a.push(CampScreen(a))
-        elif k == "go":
-            if opt[2]:
-                a.shell.say(_wrap("Not yet: " + ", ".join(c.story.flag_name(f) for f in opt[2]), 22)[:3], 6)
-                return
-            c.go(opt[1])
-            self.sel = 0
-            arrive(a)
-        elif k == "camp":
-            c.travel(SL.Campaign.CAMP)
-            self.sel = 0
-            arrive(a)
-        else:
-            a.push(MenuScreen(a))
-
-    def back(self):
-        self.app.push(MenuScreen(self.app))
-        return True
-
-    def hint(self):
-        return "enter: go  esc: notebook"
-
-    def draw(self, img, d, box, focused, wide):
-        a = self.app
-        c = self.camp
-        x0, y0, x1, y1 = box
-        w, h = x1 - x0, y1 - y0
-        opts = self.options()
-        sel = min(self.sel, len(opts) - 1)
-        roomy = w >= 600 and h >= 280
-        crop = (0, 0, 400, 300) if (roomy and h >= 300) else CROP
-        im = map_image(c.map).crop(crop)
-        mx = x0 if roomy else x0 + max(0, (w - im.width) // 2)
-        my = y0
-        img.paste(im, (mx, my))
-        ox, oy = mx - crop[0], my - crop[1]
-        nodes = c.story.maps[c.map]["nodes"]
-        for n, v in nodes.items():                     # a tick by everything done here
-            e = v.get("event")
-            if e and c.cleared(e):
-                tx, ty = ox + v["xy"][0] + 9, oy + v["xy"][1] - 15
-                d.line([tx, ty + 3, tx + 2, ty + 5, tx + 6, ty], fill=B, width=2)
-        hx, hy = nodes[c.loc[1]]["xy"]
-        hx, hy = hx + ox, hy + oy
-        d.ellipse([hx - 13, hy - 13, hx + 13, hy + 13], outline=B, width=2)
-        d.ellipse([hx - 16, hy - 16, hx + 16, hy + 16], outline=B)
-        for i, opt in enumerate(opts):
-            if opt[0] == "go" and opt[1][0] == c.map:
-                nx, ny = nodes[opt[1][1]]["xy"]
-                nx, ny = nx + ox, ny + oy
-                a.hit((nx - 11, ny - 11, nx + 11, ny + 11), i)
-                if i == sel and focused:
-                    d.ellipse([nx - 10, ny - 10, nx + 10, ny + 10], fill=B)
-                    d.text((nx, ny - 6), str(c.story.number(opt[1])), font=F12B, fill=Wt, anchor="ma")
-                    ly = ny - 28 if ny - 28 > my + 2 else ny + 13
-                    gfx.tag(d, (max(mx + 40, min(mx + im.width - 40, nx)), ly), c.story.label(opt[1]), F12B,
-                            inverse=True)
-        here = f"HERE: {c.story.label(c.loc)}"
-        if roomy:
-            lx = mx + im.width + 8
-            bold_text(d, (lx, y0), here[: (x1 - lx) // CELL_W])
-            items = [(self.chip(o), "x" if (o[0] == "go" and o[2]) else "", i) for i, o in enumerate(opts)]
-            rows = max(1, (y1 - y0 - 40) // 16)
-            start = max(0, sel - rows + 1)
-            a.menu(d, lx, y0 + 18, x1, items[start:start + rows], focused, row=16)
-            ty = my + im.height + 4
-            ty = para(d, x0, ty, mx + im.width, y1 - 14, "> " + self.describe(opts[sel]), font=F12B)
-            d.text((x0, y1 - 13), c.objective()[: w // CELL_W], font=F12, fill=B)
-            return
-        # the narrow layout: chips under the board, then what the chosen one does, then the objective
-        cy = my + im.height + 1
-        chips = []
-        for i, o in enumerate(opts):
-            t = self.chip(o)
-            chips.append((t, int(d.textlength(t, font=F12B)) + 10, i))
-        total = sum(cw + 4 for _, cw, _ in chips)
-        start = 0
-        if total > w:                                 # slide along to keep the chosen one in view
-            acc = sum(cw + 4 for _, cw, i in chips if i < sel)
-            start = max(0, min(acc - w // 3, total - w))
-        x = x0 - start
-        for t, cw, i in chips:
-            cbox = (x, cy, x + cw, cy + 13)
-            if x + cw >= x0 and x <= x1:
-                o = opts[i]
-                locked = o[0] == "go" and o[2]
-                if i == sel:
-                    d.rectangle(cbox, fill=B if focused else Wt, outline=B)
-                    d.text((x + 5, cy), t, font=F12B, fill=Wt if focused else B)
-                else:
-                    d.rectangle(cbox, outline=B)
-                    if locked:
-                        gfx.checker(img, (x + 1, cy + 11, x + cw, cy + 13))
-                    d.text((x + 5, cy), t, font=F12, fill=B)
-                a.hit((max(x0, cbox[0]), cbox[1], min(x1, cbox[2]), cbox[3]), i)
-            x += cw + 4
-        d.text((x0, cy + 14), ("> " + self.describe(opts[sel]))[: w // CELL_W], font=F12B, fill=B)
-        d.text((x0, cy + 27), (here + "  |  " + c.objective())[: w // CELL_W], font=F12, fill=B)
-
-    def compact(self):
-        c = self.camp
-        opts = self.options()
-        o = opts[min(self.sel, len(opts) - 1)]
-        pic = None
-        if o[0] == "event":
-            pic = event_face(c, o[1])
-        return pic, [f"< {self.chip(o)} > {self.sel + 1}/{len(opts)}", self.describe(o),
-                     f"Here: {c.story.label(c.loc)}, {self.title}", c.objective()]
+def opening(c, eid):
+    """What they say when you walk up, or ''."""
+    if eid == "first_duel":
+        return "Fare. One passenger, one fare. You're wet, so you're a passenger. Pay in cards."
+    return clean(c.story.events[eid].get("opening_line") or "")
 
 
 def event_face(c, eid):
     ev = c.story.events[eid]
+    if "face" in ev:
+        return ("cards", ev["face"])
     if ev.get("art"):
         if ev["art"] == "art/ending.png" and not c.cleared("ending"):
             return ("sl", "art/place_tower.png")
         return ("sl", ev["art"])
+    if eid == "ignite":
+        return ("sl", "art/place_tower.png")
     if "deck" in ev:
         return ("cards", ev["deck"][0])
     if eid == "assemble_chart":
@@ -1022,9 +835,9 @@ class EventScreen(Screen):
         if "deck" not in self.ev:
             return (["scene"] if st != "locked" else []) + ["leave"]
         if st == "locked":
-            return ["talk", "inspect", "leave"]
+            return ["inspect", "talk", "leave"]
         saved = c.data.get("duel")
-        return ["talk", "inspect", "resume" if saved and saved.get("event") == self.eid else "duel", "leave"]
+        return ["resume" if saved and saved.get("event") == self.eid else "duel", "inspect", "talk", "leave"]
 
     def label(self, opt):
         st = self.camp.state(self.eid)
@@ -1034,7 +847,7 @@ class EventScreen(Screen):
             return {"open": "Do it", "cleared": "Again"}.get(st, "Look")
         if opt == "duel":
             return "Rematch" if st == "cleared" else "Duel"
-        return {"talk": "Talk", "inspect": "Inspect", "leave": "Leave", "resume": "Resume"}[opt]
+        return {"talk": "Talk", "inspect": "Their cards", "leave": "Leave", "resume": "Resume"}[opt]
 
     def select(self, opt):
         a = self.app
@@ -1074,15 +887,13 @@ class EventScreen(Screen):
         first = c.confirm(self.eid)
         a.pop()
         a.push(SceneScreen(a, scene_pages(a, self.eid), seen="scene:" + self.eid if first else None,
-                           done=lambda: flow(a)))
+                           done=lambda: to_map(a)))
 
     def talk_pages(self):
         c = self.camp
         ev = self.ev
         face = event_face(c, self.eid)
-        line = ev.get("opening_line")
-        if self.eid == "first_duel":
-            line = "Fare. One passenger, one fare. You're wet, so you're a passenger. Pay in cards."
+        line = opening(c, self.eid)
         pages = [{"pic": face, "who": ev["name"], "text": ('"' + clean(line) + '"') if line else
                   "It doesn't talk. It waits for you to deal."}]
         g = c.guide(self.eid)
@@ -1123,13 +934,13 @@ class EventScreen(Screen):
             y = para(d, tx, y, x1, y1 - 24, "Not yet: " + ", ".join(c.story.flag_name(f) for f in c.missing(
                 self.eid)) + ".", font=F12B)
         if "deck" in ev:
-            line = ev.get("opening_line") or ""
-            if line and c.seen("talk:" + self.eid):
+            line = opening(c, self.eid)
+            if line:
                 y = para(d, tx, y, x1, y + 3 * LINE, '"' + clean(line) + '"') + 3
             if st == "open":
                 reg = C.registry()
-                y = para(d, tx, y, x1, y1 - 24, f"First win: {reg[ev['first_win_card']].name}, plus a card "
-                                                f"of your choice.") + 3
+                y = para(d, tx, y, x1, y1 - 24, f"First win: {reg[ev['first_win_card']].name}, plus "
+                         + (f"{ev['signal']} Signal." if ev.get("signal") else "a card of your choice.")) + 3
             elif st == "cleared":
                 con = c.data.get("contract")
                 if con and con.get("event") == self.eid:
@@ -1191,7 +1002,8 @@ class RosterScreen(Screen):
         heat = c.heat(self.eid)
         if heat:
             out.append(f"HEAT: every card of theirs has +{heat} HP.")
-        out.append(f"First win: {reg[ev['first_win_card']].name}, and a pick from " + " / ".join(groups[:2]) + ".")
+        out.append(f"First win: {reg[ev['first_win_card']].name}, and "
+                   + (f"{ev['signal']} Signal." if ev.get("signal") else "a pick from " + " / ".join(groups[:2]) + "."))
         out.append("Rematches pay one of their cards. A loss costs nothing.")
         return out
 
@@ -1382,7 +1194,14 @@ class AfterDuelScreen(Screen):
             out.append(clean(ev["text"]))
             if card:
                 spare = len(c.col.owned(card[0])) > 1
-                out.append(f"They surrender {reg[card[0]].name}" + (" (a spare to trade)." if spare else "."))
+                out.append(f"They hand over {reg[card[0]].name}" + (" (a spare to trade)" if spare else "")
+                           + (f" and {o['signal']} Signal." if o.get("signal") else "."))
+            mid = c.story.at[self.s.eid][0]
+            n, of = c.beaten(mid)
+            if of and ev["role"] in ("small fry", "lieutenant") and not c.cleared(mid + "_boss"):
+                boss = c.story.events[mid + "_boss"]["name"]
+                out.append(f"That's everyone. {boss}'s door swings open." if n == of else
+                           f"Another lamp lights on {boss}'s door: {n} of {of}.")
         elif card:
             what = "Contract kept" if o.get("mode") == "contract" else "Rematch prize"
             out.append(f"{what}: {reg[card[0]].name}.")
@@ -1536,14 +1355,14 @@ class MenuScreen(Screen):
 
     def options(self):
         c = camp_of(self.app)
-        opts = ["photo", "deck", "chart"]
+        opts = ["photo", "deck"] + (["map"] if "radio" in c.flags else [])
         if "chart" in c.flags:
             opts.append("lens")
         if c.loc == SL.Campaign.CAMP and "radio" in c.flags:
             opts.append("friends")
         return opts + ["rules", "quit", "back"]
 
-    LABELS = {"photo": "Class photo", "deck": "Story deck", "chart": "Island chart", "lens": "Lantern housing",
+    LABELS = {"photo": "Class photo", "deck": "Story deck", "map": "Island map", "lens": "Lantern housing",
               "friends": "Friends at camp", "rules": "How to play", "quit": "Save & quit", "back": "Back"}
 
     def right(self, opt):
@@ -1562,8 +1381,10 @@ class MenuScreen(Screen):
             a.push(PhotoScreen(a))
         elif opt == "deck":
             a.push(story_deck(a))
-        elif opt == "chart":
-            a.push(ChartScreen(a))
+        elif opt == "map":
+            from .sixth_light_map import IslandScreen
+            a.pop()
+            a.push(IslandScreen(a))
         elif opt == "lens":
             a.push(LensScreen(a))
         elif opt == "friends":
@@ -1651,40 +1472,6 @@ class LensScreen(Screen):
     def compact(self):
         c = camp_of(self.app)
         return None, [f"Lantern housing {len(c.lenses())}/7"] + self.hints()
-
-
-class ChartScreen(Screen):
-    """The overview: the island from camp; after the beam, the dream too."""
-
-    title = "Chart"
-    kind = "sl-chart"
-
-    def __init__(self, app):
-        super().__init__(app)
-        self.which = "overview_dream" if (camp_of(app).beam() and camp_of(app).story.realm(
-            camp_of(app).map) == "dream") else "overview_island"
-
-    def options(self):
-        return ["flip", "back"] if camp_of(self.app).beam() else ["back"]
-
-    def select(self, opt):
-        if opt == "flip":
-            self.which = "overview_island" if self.which == "overview_dream" else "overview_dream"
-        else:
-            self.app.pop()
-
-    def draw(self, img, d, box, focused, wide):
-        a = self.app
-        x0, y0, x1, y1 = box
-        im = fit_image(map_image(self.which), x1 - x0, y1 - y0 - 20)
-        img.paste(im, (x0 + (x1 - x0 - im.width) // 2, y0))
-        labels = [("Other chart", i) if o == "flip" else ("Back", i) for i, o in enumerate(self.options())]
-        a.buttons(d, x0, y1 - 18, x1, labels, focused)
-
-    def compact(self):
-        c = camp_of(self.app)
-        return None, ["Chart", "Camp: Attendance Cove. Districts: " + ", ".join(
-            c.story.maps[m]["title"] for m in ("flats", "row", "bluff", "hall", "bench"))]
 
 
 # ============================================================================================================

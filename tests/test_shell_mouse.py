@@ -70,6 +70,7 @@ from ghostink.mirror import Mirror  # noqa: E402
 from ghostink.panels.mock import MockPanel  # noqa: E402
 from ghostink.shell import keys as K  # noqa: E402
 from ghostink.shell.keys import KeyEvent  # noqa: E402
+from ghostink.shell.town import KINDS  # noqa: E402
 from ghostink.shell.ui import Shell, ShellSource  # noqa: E402
 
 OUT = "/tmp/ghostink-mouse-test"
@@ -127,7 +128,7 @@ icons = dict((i, box) for box, i in shell.hits["icons"])
 point(200, 200)
 wait()
 check("moving the mouse shows the pointer", shell.pointer_on)
-click_at(*center(icons[4]))                       # Apps
+click_at(*center(icons[KINDS.index("apps")]))     # the arcade in the town
 snap("01-apps")
 check("clicking the Apps icon opens Apps", active() and active().kind == "apps")
 apps = active()

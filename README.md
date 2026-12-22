@@ -45,12 +45,14 @@ ghostink draws every frame of the shell itself, in pure black and white, sized t
 
 A keyboard is all you need. A mouse works too: click icons, tabs and menu items, a window's **[x]** to close it or **[_]** to tuck it away and go home; right-click outside a window for the ghost menu; the wheel scrolls lists and turns reader pages. In lists, click once to pick and again to open (e-paper is too slow for double-clicks). The pointer hides while you type. Each move costs a quick partial refresh, so it hops rather than glides; `mouse_speed` in `ghostink.txt` sets how far.
 
+**Home is Port Signal**, the town, at night. The buildings are the apps, and they're lit by what's really going on: a lamp in the print shop for every to-do, the mast by your Wi-Fi, the sea by the tide, the lighthouse by the GPS, the moon by the moon. Arrows walk between them, by where they stand; Enter goes in. Prefer a plain grid? F1 → *Home: town or icons*, or `home = icons`.
+
 ### Keyboard shortcuts
 
 | Key | Does |
 |---|---|
 | **F1** (or Super / Menu) | the ghost menu: apps, exorcise, sleep, restart, shut down |
-| arrows + **Enter** | pick an icon on the home screen |
+| arrows + **Enter** | pick a building on the home screen, and go in |
 | **Ctrl+Alt+T / N / F** | open Terminal / Notes / Files |
 | **Ctrl+Alt+A** | open Apps |
 | **Ctrl+Alt+W** | open Web |
@@ -74,6 +76,7 @@ A keyboard is all you need. A mouse works too: click icons, tabs and menu items,
 - **Stats** (in the F1 menu): CPU, memory, temperature, disk, IP address and uptime. Updates every 10 s.
 - **Ghostie**: your pet. Feed it, pet it, lose at hide and seek. [More below](#ghostie).
 - **Settings**: Raspberry Pi OS's own `raspi-config`, in a window: Wi-Fi country, SSH, interfaces, localisation, boot options, the lot.
+- **Navigator**, **Airwaves** and **Sensors**: the field kit. [More below](#the-field-kit).
 - **Apps**: everything else.
   - *GhostPiOS*: the shell's other apps: Web, Feeds, Tides & weather, Send to Ghostie, Writer, Bench, Gallery, Timer, Shelf, Time & date and Stats. [More below](#more-apps).
   - *Raspberry Pi*: Settings, Wi-Fi & network (`nmtui`), **Update ghostpios** (pulls the latest from GitHub and restarts the shell), Update everything (`apt full-upgrade`).
@@ -154,11 +157,17 @@ Your collection is in `~/.local/share/ghostink/dead-air/` (readable only by you:
 
 **The Sixth Light** (Apps → Games, or *The Sixth Light* in the Dead Air hub): Dead Air's story. Your class falls asleep on the ferry home and wakes inside something huge and lost. Make a kid (boy or girl, one of six faces, a name, a jacket patch), wake on the beach and pay the Fare Gull, then work through it:
 
-- **Five districts**, any order. Two lieutenants guard each one's warden; beat both, then the warden, and a friend signs out: Nell, Milo, Inez, Dev, Luz. Each comes back to camp with a field note, a corner of the class photo and something to offer at the fire: routes, a replay reel, rival rosters, the lens, deck and trades.
+- **An island seen from above.** Every place is a building with a lamp for each person left to beat. The one the story wants next has a flag on it, and a sign along the bottom of every map says what to do next, in words.
+- **Rooms you walk around in.** Arrows walk, Enter talks to whoever you're facing, and **Tab** walks you straight to whoever has the **!** over them. Step off the mat at the bottom to leave.
+- **Five districts**, any order. Three small-time duelists hang around each one, two or three cards apiece, quick to beat and paid in Signal. Then two lieutenants. Each one you beat lights a lamp over the boss's door, and when they're all lit it opens. Beat the boss and a friend signs out: Nell, Milo, Inez, Dev, Luz. Each comes back to camp with a field note, a corner of the class photo and something to offer by the fire: routes, a replay reel, rival rosters, the lens, deck and trades.
 - **Seven pieces of lens glass** once the photo's turned over, each held by a keeper, any order. Then light the tower. What's behind the eyelid stays off the maps until you do.
-- **Five states** of the dream, the last one after the other four, then the ending at the Beam Cradle. After it the save stays finished and open: rematches, and **binder contracts** (name a card you don't have, beat a boss for it).
+- **Five states** of the dream, each with two more small fry in it, the last one after the other four, then the ending at the Beam Cradle. After it the save stays finished and open: rematches, and **binder contracts** (name a card you don't have, beat a boss for it).
 
-It's the town's duel engine and duel screen, so every rule applies. Each rival plays one readable habit, and its next move is on screen before yours. Wardens, keepers and the dream's lieutenants get +1 HP a card, the dream's five states +2. A loss costs nothing and offers a retry, the deck, or camp. A first win pays the rival's card plus a pick of three you don't own (the offer is saved before it's shown, so a restart brings back the same three); a rematch pays one of the rival's cards. Cards go into your one collection, each exactly once. The story keeps its own deck (five different cards, starting with Ghostie, Fog Hound, Marquee Moth, Ticket Phantom and Low Tide) and its own save, `~/.local/share/ghostink/dead-air/sixth-light.json`; a new story never touches your cards. The maps are drawn at their own size from 400×300 up; small panels get the same choices as a list. The design, maps and art are in `ghostink/art/dead_air/sixth_light`, with its own checker (`tools/check_campaign.py`).
+It's the town's duel engine and duel screen, so every rule applies. Each rival plays one readable habit, its next move is on screen before yours, and under each of your moves is what it'll do to both of you. Wardens, keepers and the dream's lieutenants get +1 HP a card, the dream's five states +2. A loss costs nothing and offers a retry, the deck, or camp. A first win over a lieutenant or better pays the rival's card plus a pick of three you don't own (the offer is saved before it's shown, so a restart brings back the same three); a rematch pays one of the rival's cards. Cards go into your one collection, each exactly once. The story keeps its own deck (five different cards, starting with Ghostie, Fog Hound, Marquee Moth, Ticket Phantom and Low Tide) and its own save, `~/.local/share/ghostink/dead-air/sixth-light.json`; a new story never touches your cards. The maps are drawn at their own size from 400×300 up; small panels, and panels with only GPIO buttons, step from person to person instead of walking. The design, maps and art are in `ghostink/art/dead_air/sixth_light`, with its own checker (`tools/check_campaign.py`).
+
+<div align="center">
+<img src="docs/sixth-light-simulated.png" alt="Four Sixth Light screens: the island from above, a room to walk around in, camp with the rescued friends, and a room in the dream" width="820">
+</div>
 
 The classic game runs in a plain terminal: `python3 /opt/ghostink/ghostink/dead_air.py` (or from the Terminal app). June, Kit and Wren play exactly as they do on the panel, and the two share June's trade.
 
@@ -194,6 +203,73 @@ Its state lives in `~/.local/share/ghostink/ghostie.json`. Delete that and you g
 **The art** is Ghostie OS's: 38 frames cut from its sprite sheet, in colour, in `ghostink/shell/sprites/ghostie/`. On the panel dark lines go black, mid tones like the cookie and the tears become a checker, the pink goes white, and a black outline goes round the shape.
 
 To swap in your own, put PNGs named `<mood>_<n>.png` in `~/.local/share/ghostink/sprites/ghostie/`, or point `pet_sprites` in `ghostink.txt` at a folder. Moods: `happy`, `content`, `sleepy`, `hungry`, `sad`, `spooked`, `glitched`, `mischievous`, `worried`, `eating`, `hiding` (the sheet's names `idle`, `blink`, `surprised`, `sweat` and `back` work too). Make every frame the same size, with the ghost standing at the bottom middle and about a fifth of the height free above its head for z's and sparks. Missing moods borrow the nearest one. `pet_sprites = builtin` brings back the original 16×20 pixel ghost.
+
+## The field kit
+
+Three apps for taking a Pi outside, each run by somebody from Dead Air's story. All of it is optional, and all of it can be tried first with nothing plugged in: **p** in Sensors pretends, and *Demo walk* in Navigator strolls round Port Signal, a town that's on no real map.
+
+<div align="center">
+<img src="docs/field-kit-simulated.png" alt="Four GhostPiOS screens: the town home screen, Navigator's map, Airwaves' skyline and Sensors' humidity graph" width="820">
+</div>
+
+### Navigator
+
+Where you are, on a map that works with no signal.
+
+- **Map**: you, your trail, the streets, and which way to turn for the place you're headed. **+ -** zoom, arrows look around, **space** comes back to you, **m** marks the spot, **h** turns the map to face the way you're going, **b** heads back to where you started, **x** saves the trail as GPX in `~/trails`, **w** colours the trail by how good the Wi-Fi was.
+- **Stars**: the satellites overhead, joined into a constellation. Bigger star, clearer voice.
+- **Places**: your marks and what's on the map, nearest first. Enter goes there.
+- **Maps**: fetch an area once over Wi-Fi (1.5, 4 or 10 km around you, or around the town set in Tides & weather) and it stays on the card. Map data © OpenStreetMap contributors.
+- **Plug in**: which GPS to listen to. The choice is remembered.
+
+Your trail, marks and maps never leave the card. The trail file is readable only by you.
+
+| GPS | How |
+|---|---|
+| A module on the Pi's pins (GT-U7, NEO-6M...) | module TX → GPIO 15 (pin 10), VCC → 3.3 V, GND. Found on its own on a Pi 5; reboot once after updating, so the port turns on. On older Pis, turn the port on and its login shell off in `raspi-config` → Interface → Serial Port |
+| USB, or a board that talks NMEA over USB | plug it in, then pick it in *Plug in*. Ones that call themselves a GPS are found on their own |
+| [Starlight Navigator](https://hackaday.io/project/207568-starlight-navigator-gps-epaper-map) | `extras/starlight_bridge/code.py` passes the GT-U7 through the RP2040's USB cable, with the DHT11's readings alongside. `extras/starlight_bridge/esp32_wifi` does it over Wi-Fi from an ESP32 |
+| Over the network | anything that sends NMEA to UDP port 10110. Phone apps can too |
+| `gpsd` | used if it's running |
+
+### Airwaves
+
+Who's on the air, and how good your own signal is.
+
+- **Skyline**: every network in range as a tower. Where it stands is its channel, how tall it is is how loud, so a crowded channel looks crowded.
+- **Hunt**: one network, warmer or colder as you walk about. Good for finding the dead spot in the kitchen.
+- **Link**: your own connection tested a hop at a time (router, internet, names), and which one's to blame.
+- **Home**: what's on your own network, and what's new since last time. **n** names things.
+- **Share**: a QR code that lets a phone join your Wi-Fi. It takes itself off the glass after two minutes, with a full refresh so it leaves no ghost.
+
+It listens, and looks after your own network. It doesn't join, jam or break into anybody else's.
+
+### Sensors
+
+- **Air**: temperature, humidity and dew point, with a day or a week on a graph, and a warning when it's damp enough to worry about.
+- **Level**: a spirit level. **c** teaches it which way up the chip is mounted, in two poses.
+- **Seismo**: a seismograph, for tables, trains and earthquakes.
+- **Wiring**: which pins are free, and what's been found on them.
+
+| Sensor | Wiring |
+|---|---|
+| Accelerometer: LIS3DH, ADXL345, MPU-6050, LSM6DS3/DSO or MMA8451 | I2C: SDA → GPIO 2 (pin 3), SCL → GPIO 3 (pin 5), 3.3 V, GND. Found on its own |
+| Humidity: SHT4x, SHT3x, AHT20 or BME280 | the same four wires. Found on its own |
+| DHT11 or DHT22 | data → GPIO 4 (pin 7), 3.3 V, GND, then `dht_pin = 4` in `ghostink.txt` |
+
+### It knows how it's being held
+
+With an accelerometer, the whole shell answers to it:
+
+| Do this | It does this |
+|---|---|
+| **shake** it | exorcise: wipes the ghosting |
+| lay it **face down** | goes to sleep |
+| **pick it up** | wakes |
+| turn it **upside down** | the picture turns over |
+| **tilt** it right or left, and back | next page or last page in the Reader; along the street in town |
+
+`gestures` in `ghostink.txt` picks which ones you want.
 
 ## Pocket mode
 
@@ -393,6 +469,9 @@ full_every = 40
 idle_cleanup_s = 45
 sleep_after_s = 120
 dither = auto             # off / bayer / fs
+home = town               # or icons
+gps = auto                # or off, demo, wifi, gpsd, /dev/ttyACM0
+gestures = all            # any of: shake facedown lift flip tilt; or off
 ```
 
 ## Commands
@@ -439,7 +518,9 @@ Tests:
 - `tests/test_pet.py`: Ghostie over days of fake time: hunger, moods, feeding, petting, hide and seek, exorcisms, absences, sprite packs
 - `tests/test_after_hours.py`: the boot reel on a simulated panel that takes its time (the four frames in order, each held after the panel finishes it, a key skipping it), the idle scenes (when they start, the panel sleeping between them, getting the screen back, alarms and slideshows), every picture fitted to small, portrait and big panels, and `ghostink shell` itself starting on 400×300 and 250×122
 - `tests/test_dead_air.py`: Dead Air on the panel: Apps → Games, town and its rivals, duels (portraits, inspecting without spending a turn, a blocked hit, knockouts, forfeit, victory, save and resume), June's trade in separate home folders, packs, deck, Heat, a court objective and unlock, Signal and hidden cards from Reader, Writer, Web and Ghostie, every screen at six panel sizes, the art in an installed copy, and the terminal game
-- `tests/test_sixth_light.py`: The Sixth Light from the launcher to the ending: making a kid, fleeing and beating the Fare Gull, a reward offer that survives a restart and pays exactly once, a lost duel and its retry, quitting between two lieutenants and in the middle of a duel, all five rescues, the lens in two orders, the reveal, the ending's lock, the way home from the dream, rematches and binder contracts, every screen at six panel sizes, and the campaign's own checker
+- `tests/test_senses.py`: every accelerometer and humidity chip on a pretend I2C bus, NMEA from the textbook and from a noisy line, a GPS over a pseudo-terminal, UDP and a make-believe gpsd, gestures from synthetic motion, and what the shell does about each
+- `tests/test_field_kit.py`: the town, Navigator, Airwaves and Sensors, with a fake `nmcli`, `iw`, `ip` and `ping`, a local server pretending to be Overpass, QR codes read back by a decoder (needs OpenCV), the Starlight Navigator bridge on a pretend board, and every screen at seven panel sizes
+- `tests/test_sixth_light.py`: The Sixth Light from the launcher to the ending, walked with the arrow keys and following the NEXT sign: making a kid, fleeing and beating the Fare Gull, a reward offer that survives a restart and pays exactly once, a lost duel and its retry, quitting between two duels and in the middle of one, the door that opens a lamp at a time, all five rescues, the lens in several orders, a save from before the rooms existed, the reveal, the ending's lock, the way home from the dream, rematches and binder contracts, every screen at six panel sizes, and the campaign's own checker
 - `tests/test_club_engine.py`: the rules: Midnight Court's own tests and 1,200-duel baseline, the Night Ferry puzzles, every print's twist, Heat, saving mid-duel, the classic rivals, and the club's JavaScript rules playing 1,500 random duels exactly as Python does (needs node)
 - `tests/test_club_online.py`: the club end to end: the real Worker under wrangler, two players joining, ghost decks, a ghost duel and a live duel played through the duel screens, the ladder, trades and club mail (needs node and `npm install` in `server/`)
 - `tests/test_clock.py`: the time zone worked out online, chosen by hand or named in `ghostink.txt`, and the 12-hour clock
@@ -450,7 +531,8 @@ Tests:
 
 - Expand hardware testing beyond the Pi 5 with a Waveshare 4.2-inch V2.
 - Waveshare's touch HATs (their touch chips talk I2C, not USB; USB touchscreens already work as a pointer)
-- Wi-Fi setup from the shell (for now: `sudo nmtui` in the terminal)
+- Wi-Fi setup of the shell's own (for now: **j** in Airwaves opens `nmtui`)
+- Field testing for the field kit: the sensors and GPS wiring have been tested against pretend chips, not yet real ones
 - 4-gray mode for panels that support it
 - Panels from other makers (Pimoroni Inky, Adafruit bonnets, IT8951 boards). Each needs a small adapter that implements `show_full` / `show_partial` / `sleep`.
 
@@ -462,4 +544,4 @@ The board shows the logo and icon designs for GhostPiOS.
 
 ## Credits
 
-Panel drivers: Waveshare's [e-Paper](https://github.com/waveshareteam/e-Paper) Python library, unmodified and pinned to one commit. Release zips include it in `vendor/waveshare_epd/`. In a git checkout, `install.sh` and the image builder fetch it with `vendor/fetch-waveshare.sh` (or run that yourself before the tests). See the license header in each driver file. Built on Raspberry Pi OS, labwc, wlroots, wayvnc and pyte. The shell's text is Terminus, a bitmap font by Dimitar Zhekov. The Web app finds articles with readability-lxml (Apache 2.0) when it's installed. Tides & weather uses NOAA's tide predictions and the National Weather Service's forecasts, and looks places up on OpenStreetMap's Nominatim (© OpenStreetMap contributors). Ghostie, its icons and the window styling come from Ghostie OS, by TheCatwoman.
+Panel drivers: Waveshare's [e-Paper](https://github.com/waveshareteam/e-Paper) Python library, unmodified and pinned to one commit. Release zips include it in `vendor/waveshare_epd/`. In a git checkout, `install.sh` and the image builder fetch it with `vendor/fetch-waveshare.sh` (or run that yourself before the tests). See the license header in each driver file. Built on Raspberry Pi OS, labwc, wlroots, wayvnc and pyte. The shell's text is Terminus, a bitmap font by Dimitar Zhekov. The Web app finds articles with readability-lxml (Apache 2.0) when it's installed. Tides & weather uses NOAA's tide predictions and the National Weather Service's forecasts, and looks places up on OpenStreetMap's Nominatim (© OpenStreetMap contributors). Navigator's maps are OpenStreetMap data fetched through Overpass (© OpenStreetMap contributors, ODbL). Ghostie, its icons and the window styling come from Ghostie OS, by TheCatwoman.

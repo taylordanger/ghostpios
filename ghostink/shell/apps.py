@@ -48,6 +48,9 @@ from .writer import WriterApp  # noqa: E402
 from .clock import ClockApp  # noqa: E402
 from .deadair import DeadAirApp  # noqa: E402
 from .sixth_light import SixthLightApp  # noqa: E402
+from .airwaves import AirwavesApp  # noqa: E402
+from .navigator import NavigatorApp  # noqa: E402
+from .sensors import SensorsApp  # noqa: E402
 
 
 # --- terminal -----------------------------------------------------------------
@@ -736,6 +739,8 @@ BUILT_IN = [("web", "Web"), ("feeds", "Feeds"), ("tides", "Tides & weather"), ("
             ("writer", "Writer"), ("bench", "Bench (serial monitor)"), ("gallery", "Gallery"), ("timer", "Timer"),
             ("shelf", "Shelf"), ("clock", "Time & date"), ("stats", "Stats")]
 # Games get their own heading, after the Pi's tools (as in the Dead Air handoff's launcher patch).
+# The field kit: what the Pi can hear, feel and find.
+FIELD = [("navigator", "Navigator (GPS)"), ("airwaves", "Airwaves (Wi-Fi tools)"), ("sensors", "Sensors & level")]
 GAMES = [("deadair", "Dead Air Trading Club"), ("sixthlight", "The Sixth Light"), ("adventures", "Adventures")]
 # Text programs with no menu entry of their own, listed when they're installed.
 TEXT_PROGRAMS = [("w3m (text web)", ["w3m", "https://lite.duckduckgo.com/lite/"], "w3m"),
@@ -802,6 +807,8 @@ class AppsApp(App):
     def _load(self):
         rows = [("GHOSTPIOS", "head", None, None)]
         rows += [(label, "app", kind, None) for kind, label in BUILT_IN]
+        rows.append(("FIELD KIT", "head", None, None))
+        rows += [(label, "app", kind, None) for kind, label in FIELD]
         rows.append(("RASPBERRY PI", "head", None, None))
         rows += [(label, kind, argv, ident) for label, kind, argv, ident in pi_tools()]
         rows.append(("GAMES", "head", None, None))
@@ -909,7 +916,9 @@ def _settings(shell):
     return TerminalApp(shell, command=cmd, title="settings", kind="settings")
 
 
-APP_TYPES = {"deadair": DeadAirApp, "sixthlight": SixthLightApp, "clock": ClockApp, "web": WebApp, "feeds": FeedsApp, "tides": TidesApp, "inbox": InboxApp, "writer": WriterApp,
+APP_TYPES = {"deadair": DeadAirApp, "sixthlight": SixthLightApp, "clock": ClockApp, "web": WebApp, "feeds": FeedsApp,
+             "tides": TidesApp, "inbox": InboxApp, "writer": WriterApp, "airwaves": AirwavesApp,
+             "navigator": NavigatorApp, "sensors": SensorsApp,
              "bench": BenchApp, "adventures": AdventuresApp, "gallery": GalleryApp, "timer": TimerApp,
              "shelf": ShelfApp, "terminal": TerminalApp, "notes": NotesApp, "stats": StatsApp, "files": FilesApp,
              "reader": ReaderApp, "ghostie": GhostieApp, "apps": AppsApp, "settings": _settings}

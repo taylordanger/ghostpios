@@ -113,6 +113,17 @@
 # Dead Air's online club (see server/README.md to put one on the air)
 #dead_air_club = https://dead-air-club.<you>.workers.dev
 
+# The home screen: the town of Port Signal, or the plain icon grid.
+#home = town               # or: icons (F1 > Home: town or icons switches it too)
+
+# The senses. Everything wired up is found on its own; Apps > Sensors > Wiring
+# shows which pin goes where.
+#senses = auto             # demo: make it all up, to see how it looks. off: don't look
+#gps = auto                # or: off, demo, gpsd, wifi (NMEA on UDP 10110), /dev/ttyACM0
+#dht_pin = 4               # a DHT11 or DHT22 on this GPIO (I2C sensors need no setting)
+#air_offset = -2           # degrees C, if the Pi's own heat reaches the thermometer
+#gestures = all            # with an accelerometer: shake facedown lift flip tilt; or off
+
 # Desktop mode
 #desktop_session =       # blank = the Pi's own labwc desktop
 #desktop_tweaks = yes    # switch off blinking cursors and animations

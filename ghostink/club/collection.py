@@ -161,6 +161,17 @@ class Collection:
         self.save()
         return uid, True
 
+    def grant_signal(self, key, amount):
+        """Signal paid once per key, like grant(). Returns what was paid (0 the second time)."""
+        self.refresh()
+        given = self.data["grants"]
+        if key in given:
+            return 0
+        given[key] = f"signal:{amount}"
+        self.data["signal"] += amount
+        self.save()
+        return amount
+
     def owned(self, cid, pr=None):
         return [c for c in self.data["cards"] if c["cid"] == cid and (pr is None or c["pr"] == pr)]
 

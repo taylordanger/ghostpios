@@ -69,6 +69,11 @@ class MouseEvent:
 
 
 @dataclass
+class MotionEvent:
+    name: str                 # shake | facedown | lift | flip | tilt-left | tilt-right
+
+
+@dataclass
 class DeviceEvent:
     kind: str                 # added | removed
     what: str                 # keyboard | mouse | touch | keyboard + mouse ...

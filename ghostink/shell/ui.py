@@ -33,9 +33,10 @@ from . import gfx
 from .apps import APP_TYPES, NotesApp, ReaderApp, TerminalApp
 from .gfx import (B, CURSOR, F12, F12B, F14B, HEART_S, HEART_S_EMPTY, ICONS, MENU_S, MINI_GHOST, POINTER,
                   WIFI_S, Wt, ghost_pose, sprite)
-from . import afterhours, clock, pocket
+from . import afterhours, clock, pocket, town
 from .pet import Pet, Sprites, draw_ghost
-from .keys import DeviceEvent, Keyboard, MouseEvent
+from .keys import DeviceEvent, Keyboard, MotionEvent, MouseEvent
+from ..senses import Senses
 from .sysinfo import SysInfo
 
 log = logging.getLogger("ghostink.shell")
@@ -51,7 +52,7 @@ MENU = [("About ghostpios", "", "about"), None,
         ("Files", "ctrl+alt+F", "open:files"), ("Reader", "", "open:reader"), ("Web", "ctrl+alt+W", "open:web"),
         ("Apps", "ctrl+alt+A", "open:apps"), ("Settings", "", "open:settings"), ("Stats", "", "open:stats"), None,
         ("Exorcise screen", "ctrl+alt+R", "exorcise"), ("Sleep panel", "ctrl+alt+S", "sleep"), None,
-        ("Restart", "", "restart"), ("Shut down", "", "poweroff")]
+        ("Home: town or icons", "", "home-style"), ("Restart", "", "restart"), ("Shut down", "", "poweroff")]
 MENU_ROWS = [i for i, m in enumerate(MENU) if m]
 SLEEPY_AFTER_S = 40
 RESTART_FLAG = "/tmp/ghostink-restart"
@@ -125,8 +126,18 @@ class Shell:
         earn.set_notify(lambda lines: self.say(lines, 10))   # Dead Air: cards found around the OS
         self.inbox = None               # Send to Ghostie, started with the shell
         self._ghost_shown = None
+        # Port Signal, the home screen
+        self.town = town.Town()
+        self.town_sel = town.FIRST
+        self.town_on = str(getattr(cfg, "home", "town")).lower() != "icons"
+        # GPS, motion and air; gestures arrive in the same queue as keys
+        self.senses = Senses(cfg, on_gesture=lambda g: self.keyboard.events.put(MotionEvent(g)))
+        self.turned = False             # held upside down: the picture's turned to match
+        self._face_slept = False
+        self._tracked = 0.0
         # GhostPiOS After Hours: the boot reel, and the scenes when nobody's about
         self.reel = None
+        self.clean_next = False                 # the next frame deserves a full refresh
         self.scenes = afterhours.Scenes(cfg, size)
 
     # -- lifecycle ------------------------------------------------------------
@@ -159,6 +170,8 @@ class Shell:
         self.render()
         if keyboard:
             self.keyboard.start()
+        if (keyboard if pocket_mode is None else pocket_mode) or self.senses.demo:
+            self.senses.start()
         if keyboard if pocket_mode is None else pocket_mode:
             self.battery.start()
             self.buttons.start()
@@ -170,6 +183,7 @@ class Shell:
         self.keyboard.stop.set()
         self.battery.stop()
         self.buttons.stop()
+        self.senses.stop()
         if self.inbox is not None:
             self.inbox.stop()
         for app in self.apps:
@@ -188,9 +202,9 @@ class Shell:
             except queue.Empty:
                 ev = None
             while ev is not None:
-                if isinstance(ev, DeviceEvent):
+                if isinstance(ev, (DeviceEvent, MotionEvent)):
                     try:
-                        self.on_device(ev)
+                        (self.on_device if isinstance(ev, DeviceEvent) else self.on_motion)(ev)
                     except Exception:  # noqa: BLE001
                         log.exception("device event")
                     try:
@@ -268,6 +282,11 @@ class Shell:
             self.pet.advance(active_minutes=1 if now - self.last_input < 60 else 0)
             if self.view == "home" or self.second:
                 self.dirty()
+        if now - self._tracked >= 1:
+            self._tracked = now
+            from .navigator import Track
+            if Track.shared().poll(self.senses.gps):
+                self.dirty()
         if self.toast and now > self.toast_until:
             self.toast = None
             self.dirty()
@@ -322,8 +341,7 @@ class Shell:
     def _end_reel(self):
         self.reel = None
         self.last_input = time.monotonic()
-        if self.mirror is not None:
-            self.mirror.request_full()          # off the boot art cleanly, onto the shell
+        self.clean_next = True                  # off the boot art cleanly, onto the shell
         self.dirty()
 
     def _end_scenes(self):
@@ -332,7 +350,7 @@ class Shell:
         self.sleepy = False                     # you're back: so is Ghostie
         if self.mirror is not None:
             self.mirror.rest_after(None)
-            self.mirror.request_full()
+        self.clean_next = True
         self.dirty()
 
     def _wake(self, ev=None):
@@ -442,6 +460,46 @@ class Shell:
                 self.pointer_on = False
                 self.say(["Mouse unplugged.", ev.name[:22]], 6)
         self.dirty()
+
+    def on_motion(self, ev):
+        """A gesture from the accelerometer (see senses/motion.py)."""
+        g = ev.name
+        if g == "flip":
+            self.turned = self.senses.motion.flipped
+            self.clean_next = True
+            self.dirty()
+            return
+        if g == "lift":
+            if self.frozen and self._face_slept:
+                self.frozen, self.toast, self._face_slept = False, None, False
+            elif self.scenes.showing:
+                self._end_scenes()
+            elif self.frozen:
+                return                          # put to sleep by hand: it stays asleep until a key
+            self.last_input = time.monotonic()
+            self.sleepy = False
+            self.dirty()
+            return
+        if self.frozen:
+            return
+        if self._wake():
+            return
+        self.last_input = time.monotonic()
+        app = None if self.view == "home" or self.menu or self.confirm else self._focused_app()
+        if app is not None and hasattr(app, "motion") and app.motion(g):
+            self.dirty()
+        elif g == "shake" and not self.exorcise_until:
+            self.exorcise()
+        elif g == "facedown":
+            self._face_slept = True
+            self.say(["Face down.", "I'll keep quiet.", "Pick me up."], seconds=3600)
+            self._freeze_after_render = True
+        elif g.startswith("tilt") and self.view == "home" and self._town_live() and not self.menu:
+            self.town_sel = town.move(self.town_sel, g[5:], town.fits((self.W, self.H)))
+            self.dirty()
+
+    def _town_live(self):
+        return self.town_on
 
     def say(self, lines, seconds=20):
         self.toast, self.toast_until = lines[:3], time.monotonic() + seconds
@@ -596,6 +654,14 @@ class Shell:
                         f"keyboards: {sum('keyboard' in w for w in self.inputs.values())}"], 30)
         elif action == "exorcise":
             self.exorcise()
+        elif action == "home-style":
+            self.town_on = not self.town_on
+            from .. import config as configmod
+            try:
+                configmod.save_state({"home": "town" if self.town_on else "icons"})
+            except OSError as exc:
+                log.info("couldn't keep the home style: %s", exc)
+            self.go_home()
         elif action == "sleep":
             self.say(["Panel's asleep.", "The picture stays.", "Press any key."], seconds=3600)
             self._freeze_after_render = True
@@ -764,9 +830,9 @@ class Shell:
             else:
                 self.pscreen = 0
                 if ev.dx >= 0:
-                    self.px = max(0, min(self.W - 1, ev.dx * self.W))
+                    self.px = max(0, min(self.W - 1, (1 - ev.dx if self.turned else ev.dx) * self.W))
                 if ev.dy >= 0:
-                    self.py = max(0, min(self.H - 1, ev.dy * self.H))
+                    self.py = max(0, min(self.H - 1, (1 - ev.dy if self.turned else ev.dy) * self.H))
             self.pointer_on = True
             self.dirty()
             x, y = int(self.px), int(self.py)
@@ -894,9 +960,12 @@ class Shell:
         if self.view == "home" or not self.apps:
             for box, i in self.hits.get("icons", []):
                 if self._inside(box, x, y):
-                    self.home_sel = i
+                    if self._town_live():
+                        self.town_sel = i
+                    else:
+                        self.home_sel = i
                     if button == "left":
-                        self.open_app(HOME_ICONS[i][0])
+                        self.open_app(town.KINDS[i] if self._town_live() else HOME_ICONS[i][0])
                     return
             if button == "right":
                 self.menu, self.menu_sel = True, MENU_ROWS[0]
@@ -946,6 +1015,17 @@ class Shell:
         self.dirty()
 
     def _home_key(self, ev):
+        if self._town_live():
+            if ev.name in ("left", "right", "up", "down"):
+                self.town_sel = town.move(self.town_sel, ev.name, town.fits((self.W, self.H)))
+            elif ev.name == "enter":
+                self.open_app(town.KINDS[self.town_sel])
+            elif ev.name == "esc":
+                self.toast = None
+            else:
+                return
+            self.dirty()
+            return
         n = len(HOME_ICONS)
         moves = {"left": -1, "right": 1, "up": -2, "down": 2}
         if ev.name in moves:
@@ -1005,6 +1085,9 @@ class Shell:
         with self.lock:
             self.img = img
             self.frame_no += 1
+            if self.clean_next and self.mirror is not None:      # only now: any sooner and the panel would
+                self.mirror.request_full()                       # flash the old picture again
+            self.clean_next = False
         if self.second:
             self._render2()
 
@@ -1247,7 +1330,20 @@ class Shell:
         todo = f"{n} open to-do{'s' if n != 1 else ''}." if n else "No to-dos. Odd."
         return [greet, todo, f"Pi up {self.info.uptime()}."]
 
+    def _draw_town(self, img, d):
+        def ghost(x, y):
+            draw_ghost(img, self.sprites, self._ghost_mood(), x, y, scale=1, n=self.ghost_frame)
+        self.town.draw(img, d, self.W, self.TOP, self.BOTTOM, self.town_sel, town.facts(self), ghost)
+        self.hits["icons"] = [(box, i) for box, i in self.town.boxes]
+        lines = self.toast or self.pet.lines()
+        if lines:
+            x0 = min(self.town.L["left"] + 8, self.W - 150)
+            w = max(120, max(len(t) for t in lines[:3]) * 6 + 16)
+            town.bubble(d, (x0, self.TOP + 2, min(self.W - 6, x0 + w), self.TOP + 8 + 13 * len(lines[:3])), lines)
+
     def _draw_home(self, img, d):
+        if self._town_live():
+            return self._draw_town(img, d)
         pitch = max(56, min(80, (self.BOTTOM - 24) // ((len(HOME_ICONS) + 1) // 2)))
         icons = []
         for i, (kind, name) in enumerate(HOME_ICONS):
@@ -1448,8 +1544,11 @@ class ShellSource:
                 n, img = self.shell.frame_no2, self.shell.img2
             else:
                 n, img = self.shell.frame_no, self.shell.img
+            turned = getattr(self.shell, "turned", False)      # (the first-boot form has no senses)
         if self._cache[0] != n:
             arr = np.asarray(img, dtype=bool)
+            if turned:                              # held upside down
+                arr = arr[::-1, ::-1]
             self._cache = (n, np.where(arr, np.uint32(0xFFFFFF), np.uint32(0)))
         return self._cache[1]
 
