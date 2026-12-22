@@ -484,9 +484,9 @@ class IslandScreen(Screen):
 
 
 # ============================================================================================================
-# Rooms: 15 by 5 tiles of floor under a wall, with the door in the middle of it
-COLS, ROWS = 15, 5
-MAT, DOOR = (7, 4), (7, -1)
+# Rooms: 15 by 6 tiles of floor under a wall, with the door in the middle of it
+COLS, ROWS = 15, 6
+MAT, DOOR = (7, 5), (7, -1)
 TABLES = ((3, 1), (10, 1))                       # each one fills two tiles by two
 DIRS = {"left": (-1, 0), "right": (1, 0), "up": (0, -1), "down": (0, 1)}
 PLACES = {"c1": (2, 1), "c2": (5, 3), "c3": (9, 3), "a": (12, 2), "b": (7, 1), "vault": (13, 0)}
@@ -585,8 +585,7 @@ class RoomScreen(Screen):
         """On foot, or stepping from name to name (small panels; or no keyboard, just buttons)?"""
         sh = self.app.shell
         w, h = sh.content_size()
-        buttons_only = bool(getattr(sh.cfg, "buttons", "")) and not any("keyboard" in v for v in sh.inputs.values())
-        return w >= 300 and h >= 180 and not buttons_only
+        return w >= 300 and h >= 180 and not sh.buttons_only()
 
     def step(self, way):
         """One arrow: turn to face it, and go there if there's floor. True if you left by the mat."""

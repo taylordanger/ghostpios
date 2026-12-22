@@ -287,6 +287,7 @@ class Service:
 class TidesApp(App):
     title = "tides"
     kind = "tides"
+    dark = True
 
     def __init__(self, shell):
         super().__init__(shell)

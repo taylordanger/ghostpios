@@ -94,6 +94,8 @@ class Config:
 
     # The home screen, and the senses (GPS, accelerometer, humidity)
     home: str = "launcher"       # launcher, town or icons
+    home_art: str = "auto"       # the launcher's portrait: auto (weather and hour), first_contact, midnight_matinee, ...
+    terminal: str = "dark"       # dark: white on black. paper: black on white
     senses: str = "auto"         # auto: use whatever's wired up. demo: make it all up. off
     gps: str = "auto"            # auto | off | demo | gpsd | wifi (UDP 10110) | /dev/ttyACM0 ...
     dht_pin: int = -1            # GPIO of a DHT11 or DHT22, e.g. 4 (I2C sensors are found on their own)

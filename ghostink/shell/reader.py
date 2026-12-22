@@ -19,7 +19,8 @@ import time
 from . import books as bookmod
 from . import gfx
 from .appbase import App
-from .gfx import B, CELL_W, CURSOR, F12, F12B, Wt, segments, sprite
+from .widgets import ListView
+from .gfx import B, CELL_W, F12, F12B, segments
 
 log = logging.getLogger("ghostink.reader")
 
@@ -136,6 +137,16 @@ def save_state(state):
         log.warning("couldn't save reading positions: %s", exc)
 
 
+def last_book():
+    """(title, "43%") of the book being read, or ("", "")."""
+    st = load_state()
+    path = st.get("last")
+    pct = st["books"].get(path, {}).get("progress")
+    if not path or pct is None or pct >= 0.995:
+        return "", ""
+    return _info(path)[0], f"{int(pct * 100)}%"
+
+
 _INFO = {}
 
 
@@ -154,6 +165,14 @@ class ReaderApp(App):
     kind = "reader"
     named = True                # the window title shows the book's name
 
+    @property
+    def dark(self):
+        return self.view != "book"             # the lists belong to the machine, the page is paper
+
+    @property
+    def host(self):
+        return "library" if self.view == "library" else ""
+
     def can_spread(self):
         return self.view == "book"
 
@@ -168,6 +187,7 @@ class ReaderApp(App):
         self.spread = False         # open across two panels (the shell sets this)
         self.sel = 0
         self.top = 0
+        self.lv = ListView(self)
         self.saved_at = 0
         self.last_page = 0          # page index in the most recent layout (for the page count)
         self._scan()
@@ -387,10 +407,9 @@ class ReaderApp(App):
             w = getattr(self, "_box_w", 0)
             self._turn(1 if x > w // 2 else -1)
             return True
-        rows_top = 16 if self.view != "library" else 16
-        idx = self.top + (y - rows_top) // 14
+        idx = self.lv.click(y)
         items = self.entries if self.view == "library" else (self.book.toc if self.view == "toc" else self.marks)
-        if 0 <= idx < len(items):
+        if idx is not None and idx < len(items):
             if idx == self.sel:
                 from types import SimpleNamespace
                 self.key(SimpleNamespace(name="enter", ctrl=False, alt=False))
@@ -409,31 +428,10 @@ class ReaderApp(App):
 
     # -- drawing -------------------------------------------------------------------------
     def _draw_list(self, d, img, box, title, rows_data, focused, empty):
-        x0, y0, x1, y1 = box
-        d.text((x0, y0), title, font=F12B, fill=B)
-        d.line([x0 + int(d.textlength(title, font=F12B)) + 4, y0 + 7, x1, y0 + 7], fill=B)
-        rows = max(1, (y1 - y0 - 16) // 14)
-        if not rows_data:
-            for i, ln in enumerate(empty):
-                d.text((x0, y0 + 20 + i * 14), ln, font=F12, fill=B)
-            return
-        self.sel = min(self.sel, len(rows_data) - 1)
-        if self.sel < self.top:
-            self.top = self.sel
-        elif self.sel >= self.top + rows:
-            self.top = self.sel - rows + 1
-        for i, (left, right, bold) in enumerate(rows_data[self.top:self.top + rows]):
-            y = y0 + 16 + i * 14
-            sel = self.top + i == self.sel
-            if sel:
-                d.rectangle([x0 - 2, y - 1, x1 + 2, y + 12], fill=B if focused else Wt, outline=B)
-                sprite(img, CURSOR, x0, y + 3, scale=1, invert=focused)
-            ink = Wt if (sel and focused) else B
-            rw = int(d.textlength(right, font=F12)) + 8 if right else 0
-            room = max(4, (x1 - x0 - 9 - rw) // CELL_W)
-            d.text((x0 + 9, y), left[:room], font=F12B if bold else F12, fill=ink)
-            if right:
-                d.text((x1, y), right, font=F12, fill=ink, anchor="ra")
+        lv = self.lv
+        lv.sel, lv.top = self.sel, self.top
+        lv.draw(img, d, box, title, rows_data, focused, empty)
+        self.sel, self.top = lv.sel, lv.top
 
     def _draw_lines(self, d, page, x0, y0):
         for i, (text, bold, _) in enumerate(page):

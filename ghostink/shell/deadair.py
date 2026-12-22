@@ -24,7 +24,7 @@ from ..club import collection as COL
 from ..club import engine as E
 from ..club import prints as P
 from ..club import rivals as R
-from . import gfx
+from . import deck, gfx
 from .appbase import App
 from .gfx import B, CELL_W, F12, F12B, Wt, bold_text
 from .widgets import Fetcher
@@ -136,6 +136,7 @@ class DeadAirApp(App):
     title = "dead air"
     kind = "deadair"
     named = True
+    dark = True
 
     def __init__(self, shell, rng=None):
         super().__init__(shell)
@@ -318,6 +319,7 @@ class DeadAirApp(App):
 
     def pic(self, img, d, tile, x, y, what=None, frame=True):
         img.paste(tile, (x, y))
+        deck.keep((x, y, x + tile.width - 1, y + tile.height - 1))
         if frame:
             d.rectangle([x - 1, y - 1, x + tile.width, y + tile.height], outline=B)
         if what is not None:
@@ -1391,6 +1393,7 @@ class LeaveScreen(Screen):
         by0 = y0 + (y1 - y0 - bh) // 2
         d.rectangle([bx0 + 3, by0 + 3, bx0 + bw + 3, by0 + bh + 3], fill=B)
         d.rectangle([bx0, by0, bx0 + bw, by0 + bh], fill=Wt, outline=B, width=2)
+        deck.let_go((bx0, by0, bx0 + bw + 3, by0 + bh + 3))
         d.text(((2 * bx0 + bw) // 2, by0 + 6), "Leave the duel?", font=F12B, fill=B, anchor="ma")
         labels = {"keep": "Keep playing", "save": "Save & leave", "forfeit": getattr(self.session, "flee", "Forfeit")}
         a.buttons(d, bx0 + 8, by0 + bh - 26, bx0 + bw - 8, [(labels[o], i) for i, o in enumerate(self.options())],
@@ -2058,7 +2061,7 @@ class OpenedScreen(Screen):
         for i, (uid, cid, pr, new) in enumerate(self.got):
             a.pic(img, d, card_art(cid, 48, pr), x, y0 + 20, ("cards", cid))
             if new:
-                gfx.tag(d, (x + 24, y0 + 62), "NEW", F12B, inverse=True)
+                deck.let_go(gfx.tag(d, (x + 24, y0 + 62), "NEW", F12B, inverse=True))
             if self.sel == i:
                 d.rectangle([x - 4, y0 + 16, x + 51, y0 + 71], outline=B, width=2 if focused else 1)
             a.hit((x - 4, y0 + 16, x + 51, y0 + 79), i)

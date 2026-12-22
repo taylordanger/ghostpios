@@ -39,10 +39,12 @@ def play(shell, path):
 class AdventuresApp(App):
     title = "adventures"
     kind = "adventures"
+    host = "adventures"
+    dark = True
 
     def __init__(self, shell):
         super().__init__(shell)
-        self.list = ListView()
+        self.list = ListView(self)
         self._scan()
 
     def _scan(self):

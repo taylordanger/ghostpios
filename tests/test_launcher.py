@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from PIL import ImageChops
 
 from ghostink import config
-from ghostink.shell import launcher, town
+from ghostink.shell import deck, launcher, town
 from ghostink.shell.keys import KeyEvent, MotionEvent, MouseEvent
 from ghostink.shell.ui import LAUNCHER, MENU_ROWS, Shell
 
@@ -32,7 +32,7 @@ class LauncherTest(unittest.TestCase):
         return sh
 
     def test_pages(self):
-        self.assertEqual(set(launcher.GLYPHS), set(town.KINDS))
+        self.assertLessEqual(set(town.KINDS), set(deck.GLYPHS))
         self.assertCountEqual([kind for kind, _ in LAUNCHER], town.KINDS)
         for size in ((200, 200), (250, 122), (296, 128), (264, 176), (300, 400),
                      (340, 240), (400, 300), (640, 384), (800, 480)):
@@ -68,9 +68,11 @@ class LauncherTest(unittest.TestCase):
         sh.handle(KeyEvent(0, "down", None))
         sh.render()
         self.assertEqual(sh.launch_sel, 1)
-        x, y, r, b = ImageChops.difference(frame, sh.img).getbbox()
-        self.assertLessEqual(r, 161)
-        self.assertLessEqual(b - y, 48)
+        # Only the list and the caption under the portrait change: she stays still.
+        portrait = (170, sh.TOP, sh.W, sh.BOTTOM - 35)
+        self.assertIsNone(ImageChops.difference(frame.crop(portrait), sh.img.crop(portrait)).getbbox())
+        changed = ImageChops.difference(frame, sh.img).convert("L").histogram()[255]
+        self.assertLess(changed, sh.W * sh.H // 10)              # well inside a quick partial refresh
         sh.handle(KeyEvent(0, "enter", None))
         sh.open_app.assert_called_once_with("notes")
         sh.on_motion(MotionEvent("tilt-right"))

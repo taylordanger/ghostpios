@@ -5,7 +5,8 @@ import json
 import threading
 import urllib.request
 
-from .gfx import B, CELL_W, CURSOR, F12, F12B, Wt, sprite
+from . import deck
+from .gfx import B, CELL_W, F12, F12B, Wt
 
 ROW_H = 14
 UA = "ghostpios (https://github.com/taylordanger/ghostpios)"
@@ -15,11 +16,13 @@ class ListView:
     """A list you move through with the arrows or the mouse. rows are
     (left, right, bold) tuples."""
 
-    def __init__(self):
+    def __init__(self, app=None):
+        self.app = app                  # whose host (deck.HOSTS) may take the empty side
         self.sel = 0
         self.top = 0
         self._rows = 1
         self._y0 = 0
+        self._h = ROW_H
 
     def key(self, name, count):
         if count == 0:
@@ -37,23 +40,33 @@ class ListView:
 
     def click(self, y):
         """Row index under y (relative to the app's box), or None."""
-        i = self.top + (y - self._y0) // ROW_H
+        i = self.top + (y - self._y0) // self._h
         return i if y >= self._y0 else None
+
+    def y_of(self, i):
+        """The middle of a row, relative to the app's box (the other way about from click)."""
+        return self._y0 + (i - self.top) * self._h + self._h // 2
 
     def wheel(self, steps, count):
         self.sel = max(0, min(max(0, count - 1), self.sel - steps * 2))
 
     def draw(self, img, d, box, title, rows, focused, empty=(), y_off=0):
+        if self.app is not None:
+            box = deck.room(self.app, box, max((len(r[0]) + len(r[1]) + 2 for r in rows), default=0) * CELL_W + 24)
         x0, y0, x1, y1 = box
         top_y = y0 + y_off
         if title:
-            d.text((x0, top_y), title, font=F12B, fill=B)
-            d.line([x0 + int(d.textlength(title, font=F12B)) + 4, top_y + 7, x1, top_y + 7], fill=B)
-            top_y += 16
+            deck.heading(d, x0, top_y, x1, title)
+            top_y += 17
+        size = deck.type_size(d, (x0, top_y, x1, y1), rows)
+        self._h = size[3]
         self._y0 = top_y - y0
-        self._rows = max(1, (y1 - top_y) // ROW_H)
+        self._rows = max(1, (y1 - top_y + 2) // self._h)
         if not rows:
-            for i, ln in enumerate(empty):
+            if max((len(ln) for ln in empty), default=0) * CELL_W > x1 - x0:       # set for a wider screen
+                paras = "\n".join(empty).split("\n\n")
+                empty = [t for p in paras for t in wrap(p.replace("\n", " "), (x1 - x0) // CELL_W) + [""]]
+            for i, ln in enumerate(empty[: max(0, (y1 - top_y - 2) // ROW_H)]):
                 d.text((x0, top_y + 4 + i * ROW_H), ln, font=F12, fill=B)
             return
         self.sel = max(0, min(self.sel, len(rows) - 1))
@@ -63,22 +76,12 @@ class ListView:
             self.top = self.sel - self._rows + 1
         self.top = max(0, min(self.top, max(0, len(rows) - self._rows)))
         for i, (left, right, bold) in enumerate(rows[self.top:self.top + self._rows]):
-            y = top_y + i * ROW_H
-            sel = self.top + i == self.sel
-            if sel:
-                d.rectangle([x0 - 2, y - 1, x1 + 2, y + 12], fill=B if focused else Wt, outline=B)
-                sprite(img, CURSOR, x0, y + 3, scale=1, invert=focused)
-            ink = Wt if (sel and focused) else B
-            rw = int(d.textlength(right, font=F12)) + 8 if right else 0
-            room = max(4, (x1 - x0 - 9 - rw) // CELL_W)
-            d.text((x0 + 9, y), left[:room], font=F12B if bold else F12, fill=ink)
-            if right:
-                d.text((x1, y), right, font=F12, fill=ink, anchor="ra")
+            deck.row(img, d, x0, top_y + i * self._h, x1, left, right, bold, self.top + i == self.sel, focused, size)
         if len(rows) > self._rows:                      # a thin scroll mark on the right
             h = y1 - top_y
             a = top_y + h * self.top // len(rows)
             b = top_y + h * min(len(rows), self.top + self._rows) // len(rows)
-            d.line([x1 + 4, a, x1 + 4, max(a + 2, b)], fill=B)
+            d.line([x1 + 5, a, x1 + 5, max(a + 2, b)], fill=B)
 
 
 class LineInput:

@@ -115,6 +115,9 @@
 
 # F1 cycles through the launcher, Port Signal and the plain icon grid.
 #home = launcher           # or town, icons
+# The launcher's portrait goes by the weather and the hour. Or pin one:
+#home_art = auto           # or first_contact, midnight_matinee, rain_check, whale_frequency
+#terminal = dark           # or paper: black on white
 
 # The senses. Everything wired up is found on its own; Apps > Sensors > Wiring
 # shows which pin goes where.

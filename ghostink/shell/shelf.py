@@ -42,12 +42,14 @@ def write_shelf(path, cols, items):
 class ShelfApp(App):
     title = "shelf"
     kind = "shelf"
+    host = "shelf"
+    dark = True
     named = True
 
     def __init__(self, shell):
         super().__init__(shell)
         self.view = "shelves"            # shelves | items | item
-        self.lists = {"shelves": ListView(), "items": ListView()}
+        self.lists = {"shelves": ListView(self), "items": ListView(self)}
         self.form = None
         self.form_for = None
         self.filter = None

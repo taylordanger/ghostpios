@@ -25,7 +25,7 @@ import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import gfx, qr
+from . import deck, gfx, qr
 from .appbase import App
 from .gfx import B, F12, F12B, Wt
 from .operators import TabbedApp, panel
@@ -339,6 +339,7 @@ class AirwavesApp(TabbedApp, App):
     title = "airwaves"
     kind = "airwaves"
     TABS = ("Skyline", "Hunt", "Link", "Home", "Share")
+    dark = True
 
     def __init__(self, shell):
         super().__init__(shell)
@@ -546,7 +547,7 @@ class AirwavesApp(TabbedApp, App):
     # -- drawing ---------------------------------------------------------------------------------------------------
     def draw(self, img, d, box, focused):
         x0, y0, x1, y1 = box
-        small = y1 - y0 < 130
+        small = y1 - y0 < 150
         if small and (self.tab != 4 or self.code):
             y = y0
             self._ox, self._oy, self.tab_boxes = x0, y0, []
@@ -588,6 +589,7 @@ class AirwavesApp(TabbedApp, App):
             return
         ground = y1 - 60
         d.rectangle([x0, y0, x1, ground], fill=B)
+        deck.keep((x0, y0, x1, ground))
         # two districts: 2.4 GHz downtown, 5 (and 6) GHz uptown
         split = x0 + (x1 - x0) * 46 // 100
         for (a, b), t in (((x0, split), "2.4 GHz"), ((split + 6, x1), "5 GHz")):
@@ -659,6 +661,7 @@ class AirwavesApp(TabbedApp, App):
         cx, cy = x0 + r + 4, y0 + (y1 - y0) // 2
         near = 0 if last is None else max(0.0, min(1.0, (last + 90) / 55))
         d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=B)
+        deck.keep((cx - r, cy - r, cx + r, cy + r), round=True)
         rings = 6
         lit = round(near * rings)
         for k in range(rings, 0, -1):
@@ -764,6 +767,7 @@ class AirwavesApp(TabbedApp, App):
         ssid, text, _ = self.code
         side = min(y1 - y0, (x1 - x0) * 3 // 5)
         b = qr.draw(d, (x0, y0, x0 + side, y1), text)
+        deck.keep(b)                                  # cameras want it black on white
         tx = b[2] + 8
         d.text((tx, y0 + 4), "Scan to join", font=F12, fill=B)
         for i, t in enumerate(gfx.wrap(ssid, x1 - tx, F12B)[:3]):

@@ -164,8 +164,7 @@ press("enter")                                   # Ectoplasm
 check("...and a snack feeds", s.pet.state.hunger < 60 and g.menu == "main" and g.said)
 s.render()
 s.img.convert("L").save("/tmp/pet-app.png")
-press("down")
-press("down")                                    # Play
+press("down")                                    # Play: under Feed, two by two
 press("enter")
 check("Play starts hide and seek", g.menu == "seek")
 press("esc")

@@ -7,7 +7,7 @@ one takes a corner of their screen and says the one thing that matters.
 from PIL import Image
 
 from ..club import sixth_light as SL
-from . import gfx, kana
+from . import deck, gfx, kana
 from .gfx import B, F12, F12B, Wt
 
 _faces = {}
@@ -32,6 +32,7 @@ def panel(img, d, box, who, lines):
     size = 48
     d.rectangle([x0, y0, x0 + size + 3, y0 + size + 3], fill=Wt, outline=B)
     img.paste(face(who, size), (x0 + 2, y0 + 2))
+    deck.keep((x0, y0, x0 + size + 3, y0 + size + 3))
     tx = x0 + size + 10
     w = int(d.textlength(name, font=F12B))
     d.rectangle([tx - 3, y0, tx + w + 5 + 9 * len(job), y0 + 12], fill=B)

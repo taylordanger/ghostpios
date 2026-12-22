@@ -119,12 +119,13 @@ def export_epub(path, author=""):
 class WriterApp(App):
     title = "writer"
     kind = "writer"
+    host = "writer"
     named = True
 
     def __init__(self, shell):
         super().__init__(shell)
         self.view = "files"
-        self.list = ListView()
+        self.list = ListView(self)
         self.naming = None
         self.path = None
         self.paras = [""]
@@ -375,6 +376,10 @@ class WriterApp(App):
         return False
 
     # -- drawing ------------------------------------------------------------------------------------
+    @property
+    def dark(self):
+        return self.view == "files"
+
     def draw(self, img, d, box, focused):
         x0, y0, x1, y1 = box
         if self.view == "files":

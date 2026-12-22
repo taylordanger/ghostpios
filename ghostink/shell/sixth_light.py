@@ -15,7 +15,7 @@ from PIL import Image
 
 from ..club import cards as C
 from ..club import sixth_light as SL
-from . import gfx
+from . import deck, gfx
 from .deadair import (LINE, DeadAirApp, DeckScreen, DuelScreen, GroupsScreen, Screen, TradeScreen, _fit, _wrap,
                       card_art)
 from .gfx import B, CELL_W, F12, F12B, Wt, bold_text
@@ -273,7 +273,7 @@ class SceneScreen(Screen):
         x0, y0, x1, y1 = box
         dark = p.get("dark")
         if dark:
-            d.rectangle(box, fill=B)
+            d.rectangle((x0 - 6, y0 - 4, x1 + 6, y1 + 3), fill=B)
         ink = Wt if dark else B
         tx = x0
         if p.get("draw"):
@@ -484,6 +484,7 @@ def ignite_pages(app):
     def flare(a, img, d, box):
         x0, y0, x1, y1 = box
         d.rectangle(box, fill=B)
+        deck.keep(box)
         t = patch_tile(pl["patch"], 6)
         inv = t.point(lambda v: 255 - v)
         img.paste(inv, ((x0 + x1 - t.width) // 2, y0 + 6))
@@ -564,6 +565,7 @@ def _overview(a, img, d, box, name):
     x0, y0, x1, y1 = box
     im = fit_image(map_image(name).crop((0, 46, 400, 300)), x1 - x0, max(40, y1 - y0 - 48))
     img.paste(im, (x0 + (x1 - x0 - im.width) // 2, y0))
+    deck.keep((x0 + (x1 - x0 - im.width) // 2, y0, x0 + (x1 - x0 + im.width) // 2 - 1, y0 + im.height - 1))
     return y0 + im.height + 4
 
 
@@ -1741,6 +1743,10 @@ class SixthLightApp(DeadAirApp):
         super().__init__(shell, rng)
         self.camp = None
         self.stack = [TitleScreen(self)]
+
+    @property
+    def dark(self):
+        return self.top.kind not in ("sl-room", "sl-island")     # those paint their own day and night
 
     def name(self):
         return self.top.title or "The Sixth Light"

@@ -47,6 +47,14 @@ A keyboard is all you need. A mouse works too: click icons, tabs and menu items,
 
 **Home opens on the launcher.** Each chip holds a different app symbol. Press ↑ or ↓ to choose an app and Enter to open it. Press ← or → to turn pages, or click a page arrow. The wheel moves through the list. A single click opens a row. The After Hours portrait stays still as the selection moves.
 
+The rows carry live readings: to-dos due, how far into your book you are, disk space, Wi-Fi strength, humidity, a GPS fix, your Signal in Dead Air. The line under the portrait says more about the one you're on. The portrait picks itself: rain when it's raining where you are, the lamp room at dusk, the cinema roof at midnight. `home_art` in `ghostink.txt` pins one you like. The rail down the right-hand side is the day, midnight to midnight.
+
+**Black is the machine, white is the paper.** Lists, gauges, maps, card duels and the terminal are white on black, like the launcher. Books, notes, drafts and web pages are paper. An app gets the whole screen: one bar on top, and a dock underneath with what's open on the left and what the keys do on the right. Going from home into a black screen is a quick refresh rather than a flash. `terminal = paper` turns the terminal back if you'd rather.
+
+<div align="center">
+<img src="docs/cockpit-simulated.png" alt="Four GhostPiOS screens: Stats with a wireframe Ghostie and four dials, the Apps parts bay, Ghostie's room, and a card duel" width="820">
+</div>
+
 Open F1 to change the home style. Choose *Switch to town* for Port Signal, where buildings open apps and the lights reflect Wi-Fi, GPS and to-dos. From town, *Switch to icons* brings up the grid. From the grid, *Switch to launcher* brings back the portrait. An explicit `home` setting in the boot file takes priority on restart.
 
 ### Keyboard shortcuts
@@ -75,18 +83,18 @@ Open F1 to change the home style. Choose *Switch to town* for Port Signal, where
 - **Files**: browse your home folder. Enter opens a folder, or opens a text file in the reader. Backspace goes up.
 - **Reader**: EPUB and plain-text books from `~/books`. [More below](#the-reader).
 - **Web**: the internet as pages you turn. [More below](#the-web).
-- **Stats** (in the F1 menu): CPU, memory, temperature, disk, IP address and uptime. Updates every 10 s.
+- **Stats** (in the F1 menu): Ghostie as a ship's schematic, with CPU, memory, heat and disk wired in as dials. Updates every 10 s.
 - **Ghostie**: your pet. Feed it, pet it, lose at hide and seek. [More below](#ghostie).
 - **Settings**: Raspberry Pi OS's own `raspi-config`, in a window: Wi-Fi country, SSH, interfaces, localisation, boot options, the lot.
 - **Navigator**, **Airwaves** and **Sensors**: the field kit. [More below](#the-field-kit).
-- **Apps**: everything else.
+- **Apps**: everything else, as a parts bay of cards. Arrows walk between them, **Tab** goes to the next bay.
   - *GhostPiOS*: the shell's other apps: Web, Feeds, Tides & weather, Send to Ghostie, Writer, Bench, Gallery, Timer, Shelf, Time & date and Stats. [More below](#more-apps).
   - *Raspberry Pi*: Settings, Wi-Fi & network (`nmtui`), **Update ghostpios** (pulls the latest from GitHub and restarts the shell), Update everything (`apt full-upgrade`).
   - *Games*: Dead Air Trading Club, The Sixth Light (its story) and Adventures. [More below](#games).
   - *Programs*: every installed program with a menu entry. Text ones (htop, w3m, Lynx...) open in a terminal window. **GUI ones open in a window too**: each gets its own invisible X screen the size of the window, turned 1-bit, with your keys and mouse passed in. Browsers and editors start **sharp** (a plain black-or-white cut: crisp letters); everything else is dithered (smoother pictures). **Ctrl+Alt+D** flips a window between the two.
   - *Add programs*: one-click `apt install` for Thonny, Chromium, NetSurf, w3m, Lynx, Mousepad, a calculator, PCManFM, htop and frotz. Anything else: `sudo apt install` in the terminal, then it shows up here.
 
-Plug in a mouse or keyboard and Ghostie says so (F1 → About lists what's connected). The tab bar always shows how to get back out of the current window.
+Plug in a mouse or keyboard and Ghostie says so (F1 → About lists what's connected). The dock always shows how to get back out of what you're in.
 
 ### The reader
 
@@ -211,7 +219,7 @@ To swap in your own, put PNGs named `<mood>_<n>.png` in `~/.local/share/ghostink
 Three apps for taking a Pi outside, each run by somebody from Dead Air's story. All of it is optional, and all of it can be tried first with nothing plugged in: **p** in Sensors pretends, and *Demo walk* in Navigator strolls round Port Signal, a town that's on no real map.
 
 <div align="center">
-<img src="docs/field-kit-simulated.png" alt="Four GhostPiOS screens: the town home screen, Navigator's map, Airwaves' skyline and Sensors' humidity graph" width="820">
+<img src="docs/field-kit-simulated.png" alt="Four GhostPiOS screens: the launcher, Navigator's map, Airwaves' skyline and Sensors' humidity graph" width="820">
 </div>
 
 ### Navigator
@@ -472,6 +480,8 @@ idle_cleanup_s = 45
 sleep_after_s = 120
 dither = auto             # off / bayer / fs
 home = launcher           # or town, icons
+home_art = auto           # or first_contact, midnight_matinee, rain_check, whale_frequency
+terminal = dark           # or paper
 gps = auto                # or off, demo, wifi, gpsd, /dev/ttyACM0
 gestures = all            # any of: shake facedown lift flip tilt; or off
 ```
@@ -520,6 +530,8 @@ Tests:
 - `tests/test_pet.py`: Ghostie over days of fake time: hunger, moods, feeding, petting, hide and seek, exorcisms, absences, sprite packs
 - `tests/test_after_hours.py`: the boot reel on a simulated panel that takes its time (the four frames in order, each held after the panel finishes it, a key skipping it), the idle scenes (when they start, the panel sleeping between them, getting the screen back, alarms and slideshows), every picture fitted to small, portrait and big panels, and `ghostink shell` itself starting on 400×300 and 250×122
 - `tests/test_dead_air.py`: Dead Air on the panel: Apps → Games, town and its rivals, duels (portraits, inspecting without spending a turn, a blocked hit, knockouts, forfeit, victory, save and resume), June's trade in separate home folders, packs, deck, Heat, a court objective and unlock, Signal and hidden cards from Reader, Writer, Web and Ghostie, every screen at six panel sizes, the art in an installed copy, and the terminal game
+- `tests/test_deck.py`: the shared look: how much of the panel an app gets, black and paper screens, what stays as drawn (faces, card art, QR codes), the parts bay by arrows and by two buttons, and that home to a black screen stays a quick refresh
+- `tests/test_launcher.py`, `tests/test_sleep_frame.py`: the launcher and menu at nine sizes, and the last frame before the panel sleeps
 - `tests/test_senses.py`: every accelerometer and humidity chip on a pretend I2C bus, NMEA from the textbook and from a noisy line, a GPS over a pseudo-terminal, UDP and a make-believe gpsd, gestures from synthetic motion, and what the shell does about each
 - `tests/test_field_kit.py`: the town, Navigator, Airwaves and Sensors, with a fake `nmcli`, `iw`, `ip` and `ping`, a local server pretending to be Overpass, QR codes read back by a decoder (needs OpenCV), the Starlight Navigator bridge on a pretend board, and every screen at seven panel sizes
 - `tests/test_sixth_light.py`: The Sixth Light from the launcher to the ending, walked with the arrow keys and following the NEXT sign: making a kid, fleeing and beating the Fare Gull, a reward offer that survives a restart and pays exactly once, a lost duel and its retry, quitting between two duels and in the middle of one, the door that opens a lamp at a time, all five rescues, the lens in several orders, a save from before the rooms existed, the reveal, the ending's lock, the way home from the dream, rematches and binder contracts, every screen at six panel sizes, and the campaign's own checker

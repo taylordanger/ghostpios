@@ -120,12 +120,14 @@ class Port:
 class BenchApp(App):
     title = "bench"
     kind = "bench"
+    host = "bench"
+    dark = True
 
     def __init__(self, shell):
         super().__init__(shell)
         self.view = "ports"
         self.ports = list_ports()
-        self.list = ListView()
+        self.list = ListView(self)
         self.port = None
         self.baud = int(getattr(getattr(shell, "cfg", None), "bench_baud", 115200) or 115200)
         self.lines = [""]

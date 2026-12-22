@@ -12,7 +12,7 @@ again for sensors, p pretend (made-up readings, to see how it all looks).
 import math
 import time
 
-from . import gfx
+from . import deck, gfx
 from .appbase import App
 from .gfx import B, F12, F12B, Wt
 from .operators import TabbedApp, panel
@@ -41,6 +41,7 @@ class SensorsApp(TabbedApp, App):
     title = "sensors"
     kind = "sensors"
     TABS = ("Air", "Level", "Seismo", "Wiring")
+    dark = True
 
     def __init__(self, shell):
         super().__init__(shell)
@@ -138,7 +139,7 @@ class SensorsApp(TabbedApp, App):
     # -- drawing ---------------------------------------------------------------------------------------------------
     def draw(self, img, d, box, focused):
         x0, y0, x1, y1 = box
-        small = y1 - y0 < 130
+        small = y1 - y0 < 150
         if small:
             self._ox, self._oy, self.tab_boxes, y = x0, y0, [], y0
         else:
@@ -232,6 +233,7 @@ class SensorsApp(TabbedApp, App):
         r = min((y1 - y0) // 2 - 4, 84)
         cx, cy = x0 + r + 6, y0 + (y1 - y0) // 2
         d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=B)
+        deck.keep((cx - r, cy - r, cx + r, cy + r), round=True)
         for k in (1, 2, 3):
             rr = r * k // 3 - 2
             d.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], outline=Wt)
@@ -274,6 +276,7 @@ class SensorsApp(TabbedApp, App):
             return
         bottom = y1 - 58
         d.rectangle([x0, y0, x1, bottom], fill=B)
+        deck.keep((x0, y0, x1, bottom))
         mid = (y0 + bottom) // 2
         for x in range(x0 + 4, x1 - 3, 8):
             d.point([(x, y0 + 6), (x, bottom - 6)], fill=Wt)

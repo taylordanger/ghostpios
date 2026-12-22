@@ -23,6 +23,7 @@ import time
 
 from .appbase import App
 from .gfx import B, CELL_W, F12, F12B, big_text
+from . import deck
 from .widgets import LineInput, ListView, get_json
 
 log = logging.getLogger("ghostink.clock")
@@ -232,6 +233,8 @@ class ClockApp(App):
     """Time & date: the time, the zone, whether the clock is synced; pick a zone."""
     title = "time & date"
     kind = "clock"
+    host = "clock"
+    dark = True
 
     def __init__(self, shell):
         super().__init__(shell)
@@ -296,7 +299,7 @@ class ClockApp(App):
         return False
 
     def draw(self, img, d, box, focused):
-        x0, y0, x1, y1 = box
+        x0, y0, x1, y1 = box = deck.room(self, box, 200)
         mid = (x0 + x1) // 2
         if self.picking is not None:
             found = self._matches()

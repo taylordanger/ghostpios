@@ -141,7 +141,8 @@ apps.sel = apps.pickable.index(row)
 shell.dirty()
 wait()
 content = shell.hits["panes"][0]["content"]
-click_at(content[0] + 40, content[1] + (row - apps.top) * 14 + 5)
+mx, my = apps.middle_of(apps.sel)
+click_at(content[0] + mx, content[1] + my)
 wait(1)
 snap("02-settings")
 term = active()
@@ -158,7 +159,8 @@ apps.sel = apps.pickable.index(row)
 shell.dirty()
 wait()
 content = shell.hits["panes"][0]["content"]
-click_at(content[0] + 40, content[1] + (row - apps.top) * 14 + 5)
+mx, my = apps.middle_of(apps.sel)
+click_at(content[0] + mx, content[1] + my)
 deadline = time.time() + 10
 while time.time() < deadline and not (active() and active().kind == "x" and active().shown is not None):
     time.sleep(0.2)
@@ -233,7 +235,7 @@ kb.mouse("wheel", steps=-1)
 wait()
 check("the wheel scrolls lists", files.sel == 3)
 target = files.entries.index("dir-b/")
-y = content[1] + 16 + (target - files.top) * 14 + 4
+y = content[1] + files.lv.y_of(target)
 click_at(content[0] + 50, y)
 click_at(content[0] + 50, y)
 check("click, click again opens a folder", files.cwd.endswith("dir-b"))

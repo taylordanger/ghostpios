@@ -40,11 +40,12 @@ def dither(path, w, h):
 class GalleryApp(App):
     title = "gallery"
     kind = "gallery"
+    host = "gallery"
     named = True
 
     def __init__(self, shell):
         super().__init__(shell)
-        self.list = ListView()
+        self.list = ListView(self)
         self.view = "list"
         self.i = 0
         self.slideshow = False
@@ -139,6 +140,10 @@ class GalleryApp(App):
             self._step(1)
             return True
         return False
+
+    @property
+    def dark(self):
+        return self.view == "list" or not self.pics
 
     def draw(self, img, d, box, focused):
         x0, y0, x1, y1 = box

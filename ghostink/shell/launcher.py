@@ -1,10 +1,13 @@
-"""Handheld home screen with a paged app list and a static After Hours portrait."""
+"""Handheld home screen: a paged app list whose rows carry live readings, and an
+After Hours portrait that changes with the weather and the hour, never while you
+move through the list."""
 
 import time
 
 from PIL import Image
 
-from . import afterhours, clock, gfx, kana
+from . import clock, deck, gfx, kana
+from .deck import chip
 from .gfx import B, Wt
 
 DIGITS = {
@@ -31,36 +34,6 @@ def digits(d, x, y, scale):
 # First screen follows the icon grid. Keep all five additional town destinations.
 EXTRAS = [("deadair", "Dead Air"), ("navigator", "GPS map"), ("airwaves", "Airwaves"),
           ("sensors", "Sensors"), ("tides", "Tides")]
-# Nine-bit rows for the etched symbol on each chip.
-GLYPHS = {
-    "terminal": (0, 256, 128, 64, 32, 64, 128, 271, 0),
-    "notes":    (508, 262, 263, 257, 381, 257, 369, 257, 511),
-    "files":    (480, 288, 287, 257, 511, 257, 257, 257, 511),
-    "reader":   (0, 455, 313, 273, 273, 273, 273, 313, 455),
-    "apps":     (495, 297, 297, 495, 0, 495, 297, 297, 495),
-    "settings": (16, 186, 238, 198, 387, 198, 238, 186, 16),
-    "web":      (124, 146, 273, 511, 273, 511, 273, 146, 124),
-    "ghostie":  (124, 130, 257, 325, 325, 257, 257, 341, 170),
-    "deadair":  (124, 254, 511, 313, 313, 495, 254, 84, 84),
-    "navigator": (16, 124, 146, 130, 403, 130, 146, 124, 16),
-    "airwaves": (124, 130, 257, 124, 130, 0, 56, 0, 16),
-    "sensors":  (16, 24, 40, 40, 108, 325, 130, 0, 511),
-    "tides":    (0, 136, 340, 34, 0, 136, 340, 34, 0),
-}
-
-
-def chip(d, x, y, kind, ink):
-    """A 19 by 19 pin package. Invert all the traces together on selection."""
-    for pin in range(5, 15, 3):
-        for start, end in ((0, 2), (16, 18)):
-            d.line((x + pin, y + start, x + pin, y + end), fill=ink)
-            d.line((x + start, y + pin, x + end, y + pin), fill=ink)
-    d.line([(x + 2, y + 5), (x + 5, y + 2), (x + 16, y + 2), (x + 16, y + 16),
-            (x + 2, y + 16), (x + 2, y + 5)], fill=ink)
-    for row, bits in enumerate(GLYPHS[kind]):
-        for col in range(9):
-            if bits & (1 << (8 - col)):
-                d.point((x + 5 + col, y + 5 + row), fill=ink)
 
 
 def capacity(height):
@@ -75,33 +48,84 @@ def move(index, key, count, total):
     return min(page * count + index % count, total - 1)
 
 
-def backdrop(img, d, box):
+SCENES = ("first_contact", "midnight_matinee", "rain_check", "whale_frequency")
+
+
+def scene(want, sky, hour):
+    """Which portrait: the one asked for, or whichever suits outside."""
+    if want in SCENES:
+        return want
+    if sky == "rain":
+        return "rain_check"
+    return "midnight_matinee" if hour >= 23 or hour < 5 else "whale_frequency" if 17 <= hour < 20 else "first_contact"
+
+
+def readings(shell, s):
+    """{kind: a few characters for its row} from town.facts()."""
+    info, senses = shell.info, shell.senses
+    out = {"files": f"{(info.disk[1] - info.disk[0]) / 2 ** 30:.0f}G"}
+    if s["todos"]:
+        out["notes"] = f"{s['todos']} DUE"
+    if info.temp is not None:
+        out["settings"] = f"{info.temp:.0f}C"
+    if s.get("signal") is not None:
+        out["deadair"] = str(s["signal"]) if s["signal"] < 10000 else f"{s['signal'] // 1000}k"
+    if s.get("book"):
+        out["reader"] = s["book"]
+    if s.get("dbm") is not None:
+        out["airwaves"] = str(s["dbm"])
+    if s["humidity"] is not None:
+        out["sensors"] = f"{s['humidity']:.0f}%"
+    out["navigator"] = {"fix": "FIX", "talking": "..."}.get(senses.gps.state(), "")
+    out["ghostie"] = {"hungry": "FEED", "sad": "PET"}.get(shell.pet.mood(), "")
+    out["tides"] = s.get("tide_way", "")
+    return out
+
+
+def backdrop(img, d, box, name="first_contact", mood=""):
     """Crop around the face. Only enlarge in whole pixels on larger panels."""
     x, y, right, bottom = box
     w, h = right - x, bottom - y
-    art = afterhours.picture("first_contact")
+    art = deck.picture(name)
     scale = max(1, min(w // 200, h // 170))
     if scale > 1:
         art = art.resize((art.width * scale, art.height * scale), Image.NEAREST)
-    top = max(0, 80 * scale - h // 3)
-    edge = art.width - max(0, 124 - w) // 2
-    img.paste(art.crop((edge - w, top, edge, top + h)), (x, y))
-    # Camera brackets around the floating Ghostie, clear of the face on narrow panels.
+    (fx, fy), (gx, gy) = deck.FACES[name]
+    top = max(0, min(art.height - h, (fy + 2) * scale - h // 3))
+    if name == "first_contact":
+        edge = art.width - max(0, 124 - w) // 2                   # she reaches in from the right
+    else:
+        mid = (fx + gx) // 2 if w >= 200 * scale else fx          # both of them, or just her
+        edge = max(min(w, art.width), min(art.width, mid * scale + w // 2 - 8))
+    d.rectangle((x, y, right - 1, bottom - 1), fill=B)
+    pic = art.crop((max(0, edge - w), top, edge, min(art.height, top + h)))
+    img.paste(pic, (right - pic.width, y))
+    # The scanner has Ghostie, clear of the face on narrow panels.
     if w >= 234 * scale and h >= 197 * scale:
-        cx, cy = right - 188 * scale, y + 46 * scale - top
-        for dx in (-1, 1):
-            for dy in (-1, 1):
-                u, v = cx + dx * 33 * scale, cy + dy * 28 * scale
-                d.line((u - dx * 8, v, u, v, u, v - dy * 8), fill=Wt)
-        if cy - 28 * scale - y >= 15:
-            d.text((cx, cy - 28 * scale - 14), "GHOST 01", font=gfx.F12B, fill=Wt, anchor="ma")
+        cx, cy = right - edge + gx * scale, y + gy * scale - top
+        r = 29 * scale
+        deck.reticle(d, cx, cy, r)
+        tag = f"GHOST {SCENES.index(name) + 1:02} {mood.upper()}".strip()
+        half = int(d.textlength(tag, font=gfx.F12B)) // 2
+        ty = cy - r - 15 if cy - r - 15 >= y else cy + r + 6
+        tx = max(x + 24 + half, min(right - 22 - half, cx))
+        if name != "first_contact" or ty > cy:                     # busier skies: give the words some black
+            d.rectangle((tx - half - 2, ty, tx + half + 2, ty + 12), fill=B)
+        d.text((tx, ty), tag, font=gfx.F12B, fill=Wt, anchor="ma")
+        # The rail on the right is the day: midnight at the top, and where it's got to.
+        d.rectangle((right - 17, y, right, bottom), fill=B)
+        t = time.localtime()
+        deck.ruler(d, right - 3, y + 6, bottom - 42, (t.tm_hour * 60 + t.tm_min) / 1440, left=False)
+        d.line((right - 18, y, right - 18, bottom), fill=Wt)
     # Cut the leading edge like the diagonal stripe on a cartridge.
     d.polygon([(x, y), (x + 19, y), (x, y + h - 1)], fill=B)
     d.line((x + 21, y, x + 2, y + h - 1), fill=Wt)
     d.line((x + 18, y, x, y + h - 18), fill=Wt, width=2)
 
 
-def draw(img, d, top, bottom, entries, selected, lines):
+def draw(img, d, top, bottom, entries, selected, lines, art="first_contact", live=None, says="", mood=""):
+    """`live` is {kind: reading} for the rows; `says` is a line about the selected one."""
+    live = live or {}
     width, height = img.width, bottom - top
     count = capacity(height)
     page = selected // count
@@ -110,7 +134,7 @@ def draw(img, d, top, bottom, entries, selected, lines):
     rail = 160 if wide else 112
     d.rectangle((0, top - 1, width, bottom - 1), fill=B)
     if width - rail >= 50:
-        backdrop(img, d, (rail, top, width, bottom))
+        backdrop(img, d, (rail, top, width, bottom), art, mood)
     y = top + 3
     if height >= 210:
         digits(d, 10, y + 1, 4 if wide else 3)
@@ -136,7 +160,7 @@ def draw(img, d, top, bottom, entries, selected, lines):
         font = gfx.F16B if wide else gfx.F12B
         d.text((42, mid), name.upper(), font=font, fill=ink, anchor="lm")
         if wide:
-            d.text((rail - 17, mid), f"{index + 1:02}", font=gfx.F12, fill=ink, anchor="rm")
+            d.text((rail - 14, mid), live.get(kind, ""), font=gfx.F12B, fill=ink, anchor="rm")
         icons.append(((3, y, rail - 4, y + pitch - 1), index))
         y += pitch
     y = bottom - 17
@@ -145,14 +169,15 @@ def draw(img, d, top, bottom, entries, selected, lines):
     hits = {"icons": icons, "launcher_pages": [((4, y, rail // 2, bottom - 1), "left"),
                                               ((rail // 2 + 1, y, rail, bottom - 1), "right")]}
     if width >= 360 and height >= 210 and not lines:
-        x = rail + 21
-        y = bottom - 24
-        d.rectangle((x - 3, y - 3, width - 1, bottom - 1), fill=B)
-        gfx.slashes(d, x, y + 4, 12, n=2, w=4, gap=3, ink=Wt)
-        d.text((x + 30, y + 3), "ENTER OPEN", font=gfx.F12B, fill=Wt)
-        d.text((width - 12, y + 3), "F1 MENU", font=gfx.F12B, anchor="ra", fill=Wt)
-        hits["open"] = (x, y, x + 94, bottom - 1)
-        hits["menu"] = (width - 67, y, width - 1, bottom - 1)
+        x = rail + 10
+        y = bottom - 34
+        d.rectangle((rail + 2, y, width - 1, bottom - 1), fill=B)
+        d.line((rail + 2, y, width - 1, y), fill=Wt)
+        gfx.slashes(d, x, y + 6, 10, n=2, w=4, gap=3, ink=Wt)
+        text = gfx.wrap(says or "Enter opens it. F1 for the menu.", width - x - 36)[:2]
+        for i, t in enumerate(text):
+            d.text((x + 28, y + 4 + i * 13), t, font=gfx.F12, fill=Wt)
+        hits["open"] = (rail + 2, y, width - 1, bottom - 1)
     if lines:
         lines = lines[:3]
         w = min(width - 8, max(140, int(max(d.textlength(t, font=gfx.F12B) for t in lines)) + 18))

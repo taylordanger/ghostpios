@@ -19,7 +19,7 @@ import random
 import time
 
 from ..senses import gps as G
-from . import gfx, mapdata
+from . import deck, gfx, mapdata
 from .airwaves import quick
 from .appbase import App
 from .gfx import B, F12, F12B, Wt
@@ -106,6 +106,7 @@ class NavigatorApp(TabbedApp, App):
     title = "navigator"
     kind = "navigator"
     TABS = ("Map", "Stars", "Places", "Maps", "Plug in")
+    dark = True
 
     def __init__(self, shell):
         super().__init__(shell)
@@ -561,6 +562,7 @@ class NavigatorApp(TabbedApp, App):
         d.rectangle([mx0, my0, mx1, my1], outline=B)
         # Nell's strip
         d.rectangle([x0, strip, x1, y1], fill=B)
+        deck.keep((x0, strip, x1, y1))
         img.paste(face("nell", 38), (x0 + 1, strip + 1))
         f = self.gps.fix
         rec = "REC " if self.track.on and not self.demo else ""
@@ -606,6 +608,7 @@ class NavigatorApp(TabbedApp, App):
         r = min((y1 - y0) // 2 - 2, 96)
         cx, cy = x0 + r + 4, y0 + (y1 - y0) // 2
         d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=B)
+        deck.keep((cx - r, cy - r, cx + r, cy + r), round=True)
         rnd = random.Random(2)
         for _ in range(70):
             a, q = rnd.random() * 6.283, rnd.random() ** 0.5 * (r - 5)

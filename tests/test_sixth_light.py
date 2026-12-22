@@ -191,7 +191,7 @@ check("Apps > Games lists The Sixth Light under Dead Air, once",
       rows.count("The Sixth Light") == 1 and rows.index("Dead Air Trading Club") < rows.index("The Sixth Light")
       < rows.index("PROGRAMS"))
 for _ in range(apps.pickable.index(rows.index("The Sixth Light"))):
-    key("down")
+    key("right")
 key("enter")
 a = app()
 check("...and Enter opens it on its title", a.kind == "sixthlight" and a.screen == "sl-title")

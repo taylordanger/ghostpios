@@ -14,6 +14,7 @@ import time
 
 from .appbase import App
 from .gfx import B, F12, F12B, big_text
+from . import deck
 from .widgets import LineInput, ListView
 
 log = logging.getLogger("ghostink.timer")
@@ -124,6 +125,8 @@ def fire(shell, t):
 class TimerApp(App):
     title = "timer"
     kind = "timer"
+    host = "timer"
+    dark = True
 
     def __init__(self, shell):
         super().__init__(shell)
@@ -193,7 +196,7 @@ class TimerApp(App):
         return False
 
     def draw(self, img, d, box, focused):
-        x0, y0, x1, y1 = box
+        x0, y0, x1, y1 = box = deck.room(self, box, 200)
         t = self.timers.next()
         mid = (x0 + x1) // 2
         if t:

@@ -313,10 +313,11 @@ def to_notes(shell, text):
 class InboxApp(App):
     title = "inbox"
     kind = "inbox"
+    dark = True
 
     def __init__(self, shell):
         super().__init__(shell)
-        self.list = ListView()
+        self.list = ListView(self)
         self.armed = None
 
     @property

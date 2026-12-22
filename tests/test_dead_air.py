@@ -99,10 +99,10 @@ rows = [r[0] for r in apps.rows]
 check("Apps has a Games heading with Dead Air in it, once", rows.count("Dead Air Trading Club") == 1
       and rows.index("GAMES") < rows.index("Dead Air Trading Club") < rows.index("PROGRAMS"))
 for _ in range(apps.pickable.index(rows.index("Dead Air Trading Club"))):
-    key("down")
+    key("right")
 key("enter")
 app = shell.apps[shell.active]
-check("...Down, Down... Enter opens it, once", app.kind == "deadair"
+check("...Right, Right... Enter opens it, once", app.kind == "deadair"
       and sum(1 for x in shell.apps if x.kind == "deadair") == 1)
 if apps in shell.apps:
     shell._remove(apps)

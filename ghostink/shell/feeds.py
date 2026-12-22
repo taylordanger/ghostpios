@@ -154,13 +154,15 @@ def _ago(t):
 class FeedsApp(App):
     title = "feeds"
     kind = "feeds"
+    host = "feeds"
+    dark = True
 
     def __init__(self, shell):
         super().__init__(shell)
         self.state = load_state()
         self.view = "feeds"                     # feeds | items
         self.feed = None                        # url, or "*" for everything unread
-        self.lists = {"feeds": ListView(), "items": ListView()}
+        self.lists = {"feeds": ListView(self), "items": ListView(self)}
         self.adding = None
         self.armed_delete = None
         self.fetcher = Fetcher()

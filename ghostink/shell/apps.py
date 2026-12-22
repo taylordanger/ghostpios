@@ -24,7 +24,10 @@ import termios
 import threading
 import time
 
-from .gfx import B, CELL_H, CELL_W, CURSOR, F12, F12B, F14B, Wt, segments, sprite
+from PIL import ImageFilter
+
+from . import deck, gfx
+from .gfx import B, CELL_H, CELL_W, F12, F12B, F14B, Wt, segments, sprite
 from .sysinfo import human
 
 log = logging.getLogger("ghostink.apps")
@@ -34,6 +37,7 @@ BOOKS_DIR = os.path.expanduser("~/books")
 
 
 from .appbase import App  # noqa: E402  (kept here: other modules import it from apps)
+from .widgets import ListView  # noqa: E402
 from .reader import ReaderApp  # noqa: E402,F401
 from .web import WebApp  # noqa: E402
 from .adventures import AdventuresApp  # noqa: E402
@@ -72,6 +76,11 @@ class TerminalApp(App):
     the window closes when it exits cleanly."""
     title = "terminal"
     kind = "terminal"
+
+    @property
+    def dark(self):
+        return str(getattr(self.shell.cfg, "terminal", "dark")).lower() != "paper"
+
     esc_closes = False
 
     def __init__(self, shell, cols=62, rows=17, command=None, title=None, kind=None):
@@ -356,6 +365,10 @@ class StatsApp(App):
     title = "stats"
     kind = "stats"
 
+    @property
+    def dark(self):
+        return "native" if self.shell.roomy(self) else True
+
     def __init__(self, shell):
         super().__init__(shell)
         self.last = 0
@@ -367,6 +380,8 @@ class StatsApp(App):
         return False
 
     def draw(self, img, d, box, focused):
+        if self.dark == "native":
+            return self._cockpit(img, d, box)
         x0, y0, x1, y1 = box
         info = self.shell.info
         used, total = info.mem
@@ -376,36 +391,93 @@ class StatsApp(App):
                 ("MEM", f"{human(used)}/{human(total)}", used / total),
                 ("TEMP", f"{temp:.0f}°C" if temp is not None else "n/a", (temp or 0) / 85),
                 ("DISK", f"{human(dused)}/{human(dtotal)}", dused / dtotal)]
+        m = self.shell.mirror
+        facts = [("REFRESHES", f"{m.stats['partial']} / {m.stats['full']}" if m else "-"),
+                 ("UP", info.uptime()), ("IP", info.ip or "offline")]
+        big = y1 - y0 >= 200
+        pitch = min(46, (y1 - y0 - 16 * len(facts) - 8) // 4) if big else max(14, min(28, (y1 - y0) // 5))
+        two = pitch < 26                                    # short panels: the gauge beside its name
         y = y0
-        n = max(4, (x1 - x0 + 1) // 6)
         for name, val, frac in rows:
+            f = gfx.F14B if big else F12B
+            d.text((x0, y), name, font=f, fill=B)
+            d.text((x1, y), val, font=gfx.F14 if big else F12, fill=B, anchor="ra")
+            gx = x0 + 34 if two else x0
+            gy, gh = (y + 3, 7) if two else (y + (17 if big else 14), max(7, pitch - 28))
+            gw = (x1 - 84 if two else x1) - gx
+            n = max(4, gw // 7)
+            segments(d, gx, gy, n, max(1, round(min(1, frac) * n)), w=6, h=gh)
+            y += pitch
+        y += 4
+        for name, val in facts:
+            if y + 13 > y1:
+                break
             d.text((x0, y), name, font=F12B, fill=B)
             d.text((x1, y), val, font=F12, fill=B, anchor="ra")
-            y += 14
-            segments(d, x0, y, n, max(1, round(min(1, frac) * n)), w=5, h=7)
-            y += 14
-        m = self.shell.mirror
-        y += 2
-        d.text((x0, y), "REFRESHES", font=F12B, fill=B)
-        d.text((x1, y), f"{m.stats['partial']} / {m.stats['full']}" if m else "-", font=F12, fill=B, anchor="ra")
-        y += 15
-        d.text((x0, y), "UP", font=F12B, fill=B)
-        d.text((x1, y), info.uptime(), font=F12, fill=B, anchor="ra")
-        y += 15
-        d.text((x0, y), "IP", font=F12B, fill=B)
-        d.text((x1, y), info.ip or "offline", font=F12, fill=B, anchor="ra")
+            y += 16 if big else 14
+
+
+    def _cockpit(self, img, d, box):
+        """Ghostie on the scanner, with the Pi's four vital signs wired into it."""
+        x0, y0, x1, y1 = box
+        sh, info = self.shell, self.shell.info
+        used, total = info.mem
+        dused, dtotal = info.disk
+        temp = info.temp
+        k = max(1, min((x1 - x0) // 380, (y1 - y0) // 250))
+        foot = y1 - 30
+        side = 92 * k
+        scan = (x0 + side + 8, y0 + 8, x1 - side - 8, foot - 8)
+        deck.grid(d, (scan[0] + 6, scan[1] + 6, scan[2] - 6, scan[3] - 6), 14 * k)
+        deck.bezel(d, scan, title="GHOST UNIT")
+        cx, h = (x0 + x1) // 2, int(min((scan[3] - scan[1]) * 0.80, (scan[2] - scan[0]) * 0.95))
+        top = (scan[1] + scan[3] - h) // 2 - 2
+        yaw = (0.0, 0.35, 0.7, 0.35, 0.0, -0.35, -0.7, -0.35)[sh.ghost_frame % 8]
+        deck.wire_ghost(d, cx, top, h, yaw, mood=sh._ghost_mood())
+        t = "n/a" if temp is None else f"{temp:.0f}C"
+        r = 25 * k
+        # name, big value, small print, fraction, where the wire goes in (fractions of the ghost)
+        parts = (("CPU", f"{info.cpu * 100:.0f}%", "", info.cpu, (-0.22, 0.16)),
+                 ("MEM", f"{100 * used / total:.0f}%", f"{human(used)}/{human(total)}", used / total, (-0.36, 0.78)),
+                 ("HEAT", t, "" if temp is None else "easy" if temp < 60 else "warm" if temp < 75 else "too hot",
+                  (temp or 0) / 85, (0.22, 0.16)),
+                 ("DISK", f"{100 * dused / dtotal:.0f}%", f"{human(dtotal - dused)} free", dused / dtotal, (0.36, 0.78)))
+        for i, (name, big, small, frac, (u, v)) in enumerate(parts):
+            left, low = i < 2, i % 2
+            px = x0 + r + 14 if left else x1 - r - 14
+            py = (foot - 24 - r) if low else (y0 + 21 + r)
+            deck.dial(d, px, py, r, frac)
+            d.text((px, py), big, font=F12B, fill=Wt, anchor="mm")
+            d.text((px, py - r - 20), name, font=F14B, fill=Wt, anchor="ma")
+            d.text((px, py + r + 6), small, font=F12, fill=Wt, anchor="ma")
+            s = 1 if left else -1
+            at = (cx + int(u * h), top + int(v * h))
+            deck.callout(d, at, (scan[0] + 14 if left else scan[2] - 14, at[1]), (px + s * (r + 8), py))
+        m = sh.mirror
+        d.line((x0 + 10, foot, x1 - 10, foot), fill=Wt)
+        facts = [("UP", info.uptime()), ("IP", info.ip or "offline"),
+                 ("REFRESHES", f"{m.stats['partial']}/{m.stats['full']}" if m else "-")]
+        x = x0 + 10
+        for name, val in facts:
+            d.text((x, foot + 8), name, font=F12B, fill=Wt)
+            x += int(d.textlength(name, font=F12B)) + 6
+            d.text((x, foot + 8), val, font=F12, fill=Wt)
+            x += int(d.textlength(val, font=F12)) + 22
 
 
 # --- files and reader ---------------------------------------------------------
 class FilesApp(App):
     title = "files"
     kind = "files"
+    host = "files"
+    dark = True
 
     def __init__(self, shell):
         super().__init__(shell)
         self.cwd = os.path.expanduser("~")
         self.sel = 0
         self.top = 0
+        self.lv = ListView(self)
         self._load()
 
     def _load(self):
@@ -417,6 +489,7 @@ class FilesApp(App):
         dirs = sorted(n for n in names if os.path.isdir(os.path.join(self.cwd, n)))
         files = sorted(n for n in names if not os.path.isdir(os.path.join(self.cwd, n)))
         self.entries = [".."] + [n + "/" for n in dirs] + files
+        self.sizes = {}
         self.sel = min(self.sel, len(self.entries) - 1)
 
     def key(self, ev):
@@ -433,10 +506,10 @@ class FilesApp(App):
         return True
 
     def mouse(self, kind, x, y, button=""):
-        if kind != "down" or button != "left" or y < 16:
+        if kind != "down" or button != "left":
             return False
-        idx = self.top + (y - 16) // 14
-        if idx >= len(self.entries):
+        idx = self.lv.click(y)
+        if idx is None or idx >= len(self.entries):
             return False
         if idx == self.sel:          # click the highlighted one again to open it
             self._go(self.entries[idx])
@@ -464,21 +537,23 @@ class FilesApp(App):
             self.shell.open_reader(os.path.join(self.cwd, name))
 
     def draw(self, img, d, box, focused):
-        x0, y0, x1, y1 = box
         path = self.cwd.replace(os.path.expanduser("~"), "~", 1)
-        d.text((x0, y0), path[-((x1 - x0) // CELL_W):], font=F12B, fill=B)
-        rows = max(1, (y1 - y0 - 16) // 14)
-        if self.sel < self.top:
-            self.top = self.sel
-        elif self.sel >= self.top + rows:
-            self.top = self.sel - rows + 1
-        for i, name in enumerate(self.entries[self.top:self.top + rows]):
-            y = y0 + 16 + i * 14
-            idx = self.top + i
-            if idx == self.sel:
-                d.rectangle([x0 - 2, y - 1, x1 + 2, y + 12], fill=B if focused else Wt, outline=B)
-                sprite(img, CURSOR, x0, y + 3, scale=1, invert=focused)
-            d.text((x0 + 9, y), name[:(x1 - x0 - 9) // CELL_W], font=F12, fill=Wt if (idx == self.sel and focused) else B)
+        lv = self.lv
+        lv.sel, lv.top = self.sel, self.top
+        lv.draw(img, d, box, path[-((box[2] - box[0]) // CELL_W - 8):],
+                [(n, self._size(n), False) for n in self.entries], focused)
+        self.sel, self.top = lv.sel, lv.top
+
+    def _size(self, name):
+        if name.endswith("/") or name == "..":
+            return ""
+        path = os.path.join(self.cwd, name)
+        if path not in self.sizes:
+            try:
+                self.sizes[path] = human(os.path.getsize(path))
+            except OSError:
+                self.sizes[path] = ""
+        return self.sizes[path]
 
 
 TEXT_EXT = (".txt", ".md", ".py", ".sh", ".cfg", ".conf", ".ini", ".json", ".log", ".csv", ".yml", ".yaml", "")
@@ -500,6 +575,10 @@ class GhostieApp(App):
     title = "ghostie"
     kind = "ghostie"
     ACTIONS = ["Feed", "Pet", "Play", "Talk"]
+
+    @property
+    def dark(self):
+        return "native" if self.shell.roomy(self) else False
 
     def __init__(self, shell):
         super().__init__(shell)
@@ -553,7 +632,7 @@ class GhostieApp(App):
 
     def key(self, ev):
         n = len(self._items())
-        cols = max(1, min(self._cols, n))
+        cols = n if self.shell.buttons_only() else max(1, min(self._cols, n))
         if ev.name == "left":
             self.sel = (self.sel - 1) % n
         elif ev.name in ("right", "tab"):
@@ -640,18 +719,22 @@ class GhostieApp(App):
     def draw(self, img, d, box, focused):
         from .gfx import checker, dialogue
         from .pet import SNACKS, draw_ghost
+        if self.dark:
+            return self._room(img, d, box, focused)
         x0, y0, x1, y1 = box
         st = self.pet.state
         mood = self._face()
         self._shown = (mood, self.shell.ghost_frame)
-        draw_ghost(img, self.shell.sprites, mood, x0 + 10, y0 + 4, scale=3, n=self.shell.ghost_frame)
+        low = y1 - y0 < 92                                    # a sliver of a panel: a smaller ghost, so the buttons fit
+        draw_ghost(img, self.shell.sprites, mood, x0 + (22 if low else 10), y0 + 4, scale=2 if low else 3,
+                   n=self.shell.ghost_frame)
         tx = x0 + 84
         d.text((tx, y0 + 1), st.name.upper(), font=F12B, fill=B)
         d.text((tx + int(d.textlength(st.name.upper(), font=F12B)) + 8, y0 + 1), mood, font=F12, fill=B)
         age = self.pet.age_days()
         d.text((tx, y0 + 14), f"haunting for {age} day{'s' if age != 1 else ''}", font=F12, fill=B)
         self._meters(img, d, tx, y0 + 30, x1)
-        top = y0 + 72
+        top = y0 + (y1 - y0 - 18 if low else 72)
         width = x1 - x0
         self._boxes = []
         items = self._items()
@@ -673,7 +756,7 @@ class GhostieApp(App):
                 self._boxes.append((r[0] - x0, r[1] - y0, r[2] - x0, r[3] - y0))
             self._cols = cols
             return
-        cols = len(items) if width >= 60 * len(items) else 2
+        cols = len(items) if width >= 54 * len(items) else 2
         bw = (width - (cols - 1) * 5) // cols
         for i, name in enumerate(items):
             bx, by = x0 + (i % cols) * (bw + 5), top + (i // cols) * 21
@@ -684,6 +767,72 @@ class GhostieApp(App):
         dy = top + ((len(items) + cols - 1) // cols) * 21 + 6
         if self.said and dy + 50 <= y1:
             dialogue(img, d, (x0, dy, x0 + min(width, 230), min(y1, dy + 56)), st.name.upper(), self.said)
+
+
+    def _room(self, img, d, box, focused):
+        """The whole screen: Ghostie on the scanner, two dials, and what you can do about them."""
+        from .pet import SNACKS, draw_ghost
+        x0, y0, x1, y1 = box
+        st, sh = self.pet.state, self.shell
+        mood = self._face()
+        self._shown = (mood, sh.ghost_frame)
+        side = max(150, (x1 - x0) * 2 // 5)
+        foot = y1 - 58
+        scan = (x0, y0 + 8, x1 - side - 12, foot - 6)
+        deck.grid(d, (scan[0] + 6, scan[1] + 6, scan[2] - 6, scan[3] - 6), 14)
+        deck.bezel(d, scan, title=st.name.upper())
+        cx, cy = (scan[0] + scan[2]) // 2, (scan[1] + scan[3]) // 2
+        k = max(3, min((scan[2] - scan[0] - 70) // 18, (scan[3] - scan[1] - 40) // 21))
+        gw, gh = 16 * k, 20 * k
+        r = min(cy - scan[1] - 8, int(gh * 0.62))
+        d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=B)
+        deck.reticle(d, cx, cy, r)
+        if mood == "hiding":
+            d.text((cx, cy - 8), "WHERE'D IT GO?", font=F14B, fill=Wt, anchor="ma")
+        else:
+            draw_ghost(img, sh.sprites, mood, cx - gw // 2, cy - gh // 2, scale=k, n=sh.ghost_frame)
+            if sh.sprites:                                    # blown up this far the edges fray: trim them
+                spot = (cx - r // 2 - gw // 3, cy - gh // 2 - 8, cx + r // 2 + gw // 3, cy + gh // 2 + 2)
+                trimmed = img.crop(spot).convert("L").filter(ImageFilter.MedianFilter(5))
+                img.paste(trimmed.convert("1"), spot[:2])
+        deck.ruler(d, scan[0] + 5, scan[1] + 16, scan[3] - 16, (time.localtime().tm_hour) / 24, n=12, every=3)
+        d.text((scan[2] - 8, scan[3] - 16), mood.upper(), font=F12B, fill=Wt, anchor="ra")
+        # dials
+        rx = x1 - side
+        dr = 25
+        for i, (name, frac) in enumerate((("FOOD", 1 - st.hunger / 100), ("JOY", st.joy / 100))):
+            px, py = rx + side * (2 * i + 1) // 4, y0 + 20 + dr
+            deck.dial(d, px, py, dr, frac, n=10)
+            d.text((px, py), f"{max(0, min(100, frac * 100)):.0f}", font=F14B, fill=Wt, anchor="mm")
+            d.text((px, y0), name, font=F12B, fill=Wt, anchor="ma")
+        age = self.pet.age_days()
+        d.text((rx + side // 2, y0 + 78), f"haunting for {age} day{'s' if age != 1 else ''}", font=F12, fill=Wt, anchor="ma")
+        # what to do
+        items = self._items()
+        self._cols, self._boxes = 2, []
+        rows = (len(items) + 1) // 2
+        top, bw = y0 + 96, (side - 6) // 2
+        bh = min(34, (foot - 6 - top - 5 * (rows - 1)) // rows)
+        for i, name in enumerate(items):
+            bx, by = rx + (i % 2) * (bw + 6), top + (i // 2) * (bh + 5)
+            b = (bx, by, bx + bw, by + bh)
+            on = i == self.sel
+            c = 6
+            pts = [(b[0], b[1]), (b[2] - c, b[1]), (b[2], b[1] + c), (b[2], b[3]), (b[0] + c, b[3]), (b[0], b[3] - c)]
+            d.polygon(pts, fill=Wt if on and focused else B, outline=Wt)
+            ink = B if on and focused else Wt
+            label = name.upper() if self.menu == "main" else name
+            words = gfx.wrap(label, bw - 8)[: 2 if bh >= 28 else 1]
+            if self.menu == "feed" and len(words) == 1 and bh >= 28:
+                words.append(f"x{self.pet.fed_count(SNACKS[i][0]):02d}")
+            y = (b[1] + b[3] - 13 * len(words)) // 2 + 1
+            for n, t in enumerate(words):
+                d.text(((b[0] + b[2]) // 2, y + 13 * n), t, font=F12B if n == 0 else F12, fill=ink, anchor="ma")
+            self._boxes.append((b[0] - x0, b[1] - y0, b[2] - x0, b[3] - y0))
+        # what it says
+        said = self.said or {"feed": ["What's on the menu?"], "seek": ["Count to ten, then look."]}.get(
+            self.menu) or self.pet.lines() or ["Boo. Arrows pick, Enter does it."]
+        gfx.dialogue(img, d, (x0, foot, x1, y1), st.name.upper(), said)
 
 
 # --- apps & settings ------------------------------------------------------------
@@ -795,9 +944,18 @@ class AppsApp(App):
     run in a window here), and a few to install."""
     title = "apps"
     kind = "apps"
+    COLS = 3
+
+    @property
+    def dark(self):
+        return "native" if self.shell.roomy(self) else True
+
+    def hint(self):
+        return "arrows: pick  tab: next bay  enter: open" if self.dark == "native" else "enter: open  esc: back"
 
     def __init__(self, shell):
         super().__init__(shell)
+        self._cards = []
         global _shell_cfg
         _shell_cfg = shell
         self.sel = 0
@@ -851,7 +1009,46 @@ class AppsApp(App):
             if app:
                 app.on_finish = self._load
 
+    # -- bays: the headings, as pages of cards ---------------------------------------------------------
+    def bays(self):
+        """[(name, [positions in pickable])]"""
+        out = []
+        for i, row in enumerate(self.rows):
+            if row[1] == "head":
+                out.append((row[0], []))
+            elif row[1] != "note":
+                out[-1][1].append(self.pickable.index(i))
+        return [b for b in out if b[1]]
+
+    def _bay(self):
+        bays = self.bays()
+        n = next(i for i, (_, at) in enumerate(bays) if self.sel in at)
+        return bays, n
+
+    def _wall_key(self, name):
+        bays, n = self._bay()
+        at = bays[n][1]
+        i = at.index(self.sel)
+        if name in ("tab", "pagedown"):
+            self.sel = bays[(n + 1) % len(bays)][1][0]
+        elif name == "pageup":
+            self.sel = bays[(n - 1) % len(bays)][1][0]
+        elif name in ("left", "right"):
+            self.sel = (self.sel + (1 if name == "right" else -1)) % len(self.pickable)
+        elif name == "down":
+            if i // self.COLS == (len(at) - 1) // self.COLS:            # off the bottom: the next bay
+                self.sel = bays[(n + 1) % len(bays)][1][0]
+            else:
+                self.sel = at[min(len(at) - 1, i + self.COLS)]
+        elif name == "up":
+            self.sel = at[i - self.COLS] if i >= self.COLS else bays[(n - 1) % len(bays)][1][-1]
+        else:
+            return False
+        return True
+
     def key(self, ev):
+        if self.pickable and self.dark == "native" and not self.shell.buttons_only() and self._wall_key(ev.name):
+            return True
         if ev.name in ("up", "down"):
             self.sel = max(0, min(len(self.pickable) - 1, self.sel + (1 if ev.name == "down" else -1)))
         elif ev.name in ("pageup", "pagedown"):
@@ -867,20 +1064,91 @@ class AppsApp(App):
     def mouse(self, kind, x, y, button=""):
         if kind != "down" or button != "left":
             return False
-        idx = self.top + y // 14
-        if idx in self.pickable:
-            p = self.pickable.index(idx)
-            if p == self.sel:
-                self._launch(self.rows[idx])
-            self.sel = p
-            return True
+        for (bx0, by0, bx1, by1), p, opens in self._cards:
+            if bx0 <= x <= bx1 and by0 <= y <= by1:
+                if p == self.sel and opens:
+                    self._launch(self.rows[self.pickable[p]])
+                self.sel = p
+                return True
         return False
 
     def wheel(self, steps, x, y):
         self.sel = max(0, min(len(self.pickable) - 1, self.sel - steps * 2))
         return True
 
+    ABOUT = {"web": "The internet, as pages you turn.", "feeds": "Blogs and news you follow, unread first.",
+             "tides": "Tides and the forecast for wherever you are.", "inbox": "Send links and files here from a phone.",
+             "writer": "A quiet page and a word count.", "bench": "A serial monitor for the board on your desk.",
+             "gallery": "Your pictures, dithered for the panel.", "timer": "Pomodoros, countdowns and alarms.",
+             "shelf": "Lists of the things you own.", "clock": "The time, its zone, and who set it.",
+             "stats": "The Pi's vital signs.", "navigator": "Where you are, on a map that works offline.",
+             "airwaves": "Who's on the air, and how good your signal is.", "sensors": "Damp, tilt and tremors.",
+             "deadair": "Card duels in Port Signal, after midnight.", "sixthlight": "Dead Air's story. Mind the gull.",
+             "adventures": "Text adventures, played with frotz.", "settings": "Raspberry Pi OS's own settings.",
+             "network": "Join and manage Wi-Fi networks.", "update-ghostpios": "Fetch the newest GhostPiOS and restart.",
+             "update": "Every package on the Pi, brought up to date."}
+
+    def _about(self, row):
+        label, kind, argv, ident = row
+        key = argv if kind == "app" else ident
+        return self.ABOUT.get(key) or {"x": "Opens in a window of its own.", "term": "Runs in a terminal window.",
+                                       "install": f"Not installed. Enter fetches {ident} with apt."}.get(kind, "")
+
+    def middle_of(self, p):
+        """Where to click for the p-th thing, relative to the app's box, or None if it's on another page."""
+        return next((((b[0] + b[2]) // 2, (b[1] + b[3]) // 2) for b, q, opens in self._cards if q == p and opens), None)
+
+    def _wall(self, img, d, box, focused):
+        """The parts bay: a card for everything, a heading at a time."""
+        x0, y0, x1, y1 = box
+        bays, n = self._bay()
+        self._cards = []
+        x = x0
+        for i, (name, at) in enumerate(bays):
+            short = {"RASPBERRY PI": "PI", "ADD PROGRAMS": "ADD"}.get(name, name)
+            w = int(d.textlength(short, font=F12B)) + 14
+            if i == n:
+                deck.bar(d, (x, y0, x + w + 4, y0 + 14), ink=Wt, paper=B)
+            d.text((x + 6, y0 + 1), short, font=F12B, fill=B if i == n else Wt)
+            self._cards.append(((x - x0, 0, x + w - x0, 15), at[0], False))
+            x += w + 5
+        d.line((x0, y0 + 15, x1, y0 + 15), fill=Wt)
+        top, foot = y0 + 21, y1 - 17
+        cols = self.COLS = max(3, (x1 - x0) // 150)
+        rows = max(1, (foot - top) // 54)
+        gap = 5
+        cw, ch = (x1 - x0 - gap * (cols - 1)) // cols, (foot - top - gap * (rows - 1)) // rows
+        ch = min(ch, 60)
+        at = bays[n][1]
+        page = at.index(self.sel) // (cols * rows)
+        pages = (len(at) - 1) // (cols * rows) + 1
+        if pages > 1:
+            d.text((x1, y0 + 1), f"{page + 1}/{pages}", font=F12B, fill=Wt, anchor="ra")
+        for k, p in enumerate(at[page * cols * rows:(page + 1) * cols * rows]):
+            label, kind, argv, ident = self.rows[self.pickable[p]]
+            bx, by = x0 + (k % cols) * (cw + gap), top + (k // cols) * (ch + gap)
+            b = (bx, by, bx + cw, by + ch)
+            on = p == self.sel
+            ink = B if on and focused else Wt
+            c = 7
+            d.polygon([(b[0], b[1]), (b[2] - c, b[1]), (b[2], b[1] + c), (b[2], b[3]), (b[0] + c, b[3]), (b[0], b[3] - c)],
+                      fill=Wt if on and focused else B, outline=Wt)
+            d.line((b[2] - c - 3, b[1] + 3, b[2] - 3, b[1] + c + 3), fill=ink)      # the notch, etched twice
+            icon = argv if kind == "app" else "add" if kind == "install" else ident if ident in deck.GLYPHS else "window"
+            iy = (b[1] + b[3] - 37) // 2
+            deck.chip(d, b[0] + 4, iy, icon, ink, 2)
+            name = label.lstrip("+ ").split(" (")[0]
+            words = gfx.wrap(name, cw - 52)[:2]
+            ty = (b[1] + b[3] - 13 * len(words)) // 2 + 1
+            for i, t in enumerate(words):
+                d.text((b[0] + 47, ty + 13 * i), gfx.fit_text(d, t, F12B, cw - 50), font=F12B, fill=ink)
+            self._cards.append(((b[0] - x0, b[1] - y0, b[2] - x0, b[3] - y0), p, True))
+        gfx.slashes(d, x0, foot + 6, 9, n=2, w=3, gap=3, ink=Wt)
+        d.text((x0 + 26, foot + 4), self._about(self.rows[self.pickable[self.sel]])[: (x1 - x0 - 26) // CELL_W], font=F12, fill=Wt)
+
     def draw(self, img, d, box, focused):
+        if self.dark == "native" and self.pickable:
+            return self._wall(img, d, box, focused)
         x0, y0, x1, y1 = box
         rows = max(1, (y1 - y0) // 14)
         cur = self.pickable[self.sel] if self.pickable else 0
@@ -888,25 +1156,18 @@ class AppsApp(App):
             self.top = max(0, cur - 1)
         elif cur >= self.top + rows:
             self.top = cur - rows + 1
+        self._cards = []
+        size = (F12, F12B, 6, 14)
         for i, (label, kind, _, _) in enumerate(self.rows[self.top:self.top + rows]):
-            y = y0 + i * 14
-            idx = self.top + i
+            y, idx = y0 + i * 14, self.top + i
             if kind == "head":
-                d.text((x0, y + 1), label, font=F12B, fill=B)
-                tw = int(d.textlength(label, font=F12B))
-                d.line([x0 + tw + 4, y + 7, x1, y + 7], fill=B)
-                continue
-            if kind == "note":
-                d.text((x0 + 9, y), label[:(x1 - x0 - 9) // CELL_W], font=F12, fill=B)
-                continue
-            sel = idx == cur
-            if sel:
-                d.rectangle([x0 - 2, y - 1, x1 + 2, y + 12], fill=B if focused else Wt, outline=B)
-                sprite(img, CURSOR, x0, y + 3, scale=1, invert=focused)
-            ink = Wt if (sel and focused) else B
-            d.text((x0 + 9, y), label[:(x1 - x0 - 40) // CELL_W], font=F12, fill=ink)
-            tag = {"x": "window", "term": "text", "install": "apt", "app": ""}[kind]
-            d.text((x1, y), tag, font=F12, fill=ink, anchor="ra")
+                deck.heading(d, x0, y + 1, x1, label)
+            elif kind == "note":
+                d.text((x0 + 11, y), label[:(x1 - x0 - 9) // CELL_W], font=F12, fill=B)
+            else:
+                tag = {"x": "window", "term": "text", "install": "apt", "app": ""}[kind]
+                deck.row(img, d, x0, y, x1, label, tag, False, idx == cur, focused, size)
+                self._cards.append(((0, y - y0, x1 - x0, y - y0 + 13), self.pickable.index(idx), True))
 
 
 def _settings(shell):

@@ -6,6 +6,9 @@ class App:
     kind = "app"
     finished = False
     esc_closes = True          # Esc = back. Terminals and GUI programs keep Esc for themselves.
+    dark = False               # white on black: True turns the drawing over, "native" paints its own black
+    host = ""                  # who keeps the empty side of the screen company (deck.HOSTS)
+    stage_box = None           # where they are in this frame, set while drawing
     keeps_awake = False        # True while it's worth watching without touching anything (no idle scenes)
 
     def __init__(self, shell):

@@ -28,6 +28,7 @@ def font(size, bold=False):
 
 
 F12, F12B, F14B, F16B = font(12), font(12, True), font(14, True), font(16, True)
+F14 = font(14)                  # lists with room to breathe: 8x14
 F16 = font(16)                  # Writer: 8x16, easier on the eyes for long typing
 CELL_W, CELL_H = 6, 13          # terminal cell for F12 (6x12 glyphs + 1 px leading)
 

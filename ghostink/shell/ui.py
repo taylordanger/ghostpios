@@ -33,7 +33,7 @@ from . import gfx
 from .apps import APP_TYPES, NotesApp, ReaderApp, TerminalApp
 from .gfx import (B, CURSOR, F12, F12B, F14B, HEART_S, HEART_S_EMPTY, ICONS, MENU_S, MINI_GHOST, POINTER,
                   WIFI_S, Wt, ghost_pose, sprite)
-from . import afterhours, clock, kana, launcher, pocket, town
+from . import afterhours, clock, deck, kana, launcher, pocket, town
 from .pet import Pet, Sprites, draw_ghost
 from .keys import DeviceEvent, Keyboard, MotionEvent, MouseEvent
 from ..senses import Senses
@@ -41,7 +41,8 @@ from .sysinfo import SysInfo
 
 log = logging.getLogger("ghostink.shell")
 
-BAR, STRIP, TABS = 16, 14, 16
+BAR, STRIP = 16, 14
+DOCK = 17                               # under an app: what's open, and what the keys do
 # The desktop's icons: the Ghostie OS set where it has one, the originals otherwise.
 HOME_ART = {"terminal": "terminal", "notes": "doc", "files": "folder", "settings": "gear", "ghostie": "ghost2",
             "web": "search"}
@@ -134,6 +135,7 @@ class Shell:
         style = str(getattr(cfg, "home", "launcher")).lower()
         self.home_style = style if style in HOME_STYLES else "launcher"
         self.launch_sel = 0
+        self._home_art = None
         # GPS, motion and air; gestures arrive in the same queue as keys
         self.senses = Senses(cfg, on_gesture=lambda g: self.keyboard.events.put(MotionEvent(g)))
         self.turned = False             # held upside down: the picture's turned to match
@@ -586,8 +588,20 @@ class Shell:
         (on screen 2 if that's where it's opening)."""
         if self.second and self.screen_focus == 1 and not self.status_only:
             return (self.W2 - 24, self.H2 - BAR - 39)
-        top, bot = self.TOP + 2, self.BOTTOM - TABS - 6
-        return (self.W - 6 - 2 - 16, bot - top - 30)
+        x0, y0, x1, y1 = deck.inside(self._screen_box())
+        return x1 - x0, y1 - y0
+
+    def buttons_only(self):
+        """GPIO buttons and no keyboard: up and down have to reach everything on their own."""
+        return bool(getattr(self.cfg, "buttons", "")) and not any("keyboard" in v for v in self.inputs.values())
+
+    def roomy(self, app):
+        """Has this app the main panel to itself, and is it big enough for the full instruments?"""
+        return self.W >= 360 and self.H >= 270 and not self.split and app is not self.s2_app
+
+    def _screen_box(self):
+        """Everything between the top bar and the dock: one app's screen."""
+        return 0, BAR + 1, self.W - 1, self.H - DOCK - 1
 
     def open_reader(self, path):
         for i, app in enumerate(self.apps):
@@ -980,6 +994,13 @@ class Shell:
         if y < BAR and (x < 20 or self._inside(self.hits.get("menu_btn", (0, 0, -1, -1)), x, y)):
             self.menu, self.menu_sel = True, MENU_ROWS[0]
             return
+        if y < BAR and button == "left":
+            if self._inside(self.hits.get("close", (0, 0, -1, -1)), x, y):
+                self.close_active()
+                return
+            if self._inside(self.hits.get("min", (0, 0, -1, -1)), x, y):
+                self.go_home()                  # [_]: tuck it away, back to the desktop
+                return
         if y < BAR and self._inside(self.hits.get("clock", (0, 0, -1, -1)), x, y):
             self.open_app("clock")
             return
@@ -1024,7 +1045,7 @@ class Shell:
             self._remove(pane["app"])
             return
         if self._inside(pane["min"], x, y) and button == "left":
-            self.go_home()                      # [_]: tuck the windows away, back to the desktop
+            self.go_home()
             return
         cb = pane["content"]
         if self._inside(cb, x, y):
@@ -1044,9 +1065,6 @@ class Shell:
                 self.toast = None
             else:
                 self.open_app("ghostie")
-            return
-        if "menu" in self.hits and self._inside(self.hits["menu"], x, y):
-            self.menu, self.menu_sel = True, MENU_ROWS[0]
             return
         if "open" in self.hits and self._inside(self.hits["open"], x, y):
             self.open_app(LAUNCHER[self.launch_sel][0])
@@ -1111,6 +1129,9 @@ class Shell:
         self.dirty()
 
     # -- drawing ---------------------------------------------------------------
+    def _at_home(self):
+        return self.view == "home" or not self._visible()
+
     def render(self):
         if self.reel is not None or self.scenes.showing:
             art = (self.reel or self.scenes).image().copy()
@@ -1137,12 +1158,13 @@ class Shell:
                 sprite(img, POINTER, int(self.px), int(self.py), scale=1)
         else:
             img.paste(self.bg, (0, 0))
-            if self.view == "home" or not self.apps or not self._visible():
+            if self._at_home():
                 self._draw_home(img, d)
             else:
                 self._draw_apps(img, d)
             self._draw_menubar(img, d)
-            self._draw_hud(img, d)
+            if self._at_home():
+                self._draw_hud(img, d)
             if self.menu:
                 self._draw_menu(img, d)
             if self.notice and not self.confirm:
@@ -1196,7 +1218,7 @@ class Shell:
         box = (2, BAR + 3, W - 6, H - 6)
         title = app.name() if getattr(app, "named", False) else app.title
         content = gfx.window(img, d, box, title, active=focused)
-        app.draw(img, d, content, focused and not self.menu)
+        deck.show(img, d, app, content, focused and not self.menu, framed=False)
         self.hits2["panes"] = [{"box": box, "content": content, "app": app, "slot": 0, **gfx.window_buttons(box)}]
 
     def _draw_status(self, img, d, size):
@@ -1285,18 +1307,27 @@ class Shell:
         if self.menu:
             d.rectangle([0, 0, 17, BAR - 2], fill=Wt)
             sprite(img, MINI_GHOST, 3, 1, scale=1)
+        app = None if self._at_home() or self.menu else self._focused_app() or self._visible()[0]
         if self.menu:
             title = "Menu   esc: close"
-        elif self.view == "apps" and self.apps:
-            app = self.apps[self.active]
-            title = f"{app.title} · {app.name()}" if getattr(app, "named", False) else app.title.capitalize()
+        elif app is not None:
+            title = app.title.upper()
+            if getattr(app, "named", False) and app.name().lower() != app.title:
+                title += "  " + app.name()
         else:
             title = "GHOSTPIOS" if self.home_style == "launcher" else "Home"
         x = W - 2
-        # right to left: menu, time, network, temperature, battery, Ghostie's hearts
-        x -= 13
-        sprite(img, MENU_S, x + 2, 3, scale=1, invert=True)
-        self.hits["menu_btn"] = (x - 1, 0, W, BAR)
+        # right to left: menu (or an app's [x] and [_]), time, network, temperature, battery, Ghostie's hearts
+        if app is not None and not self.split:
+            self.hits["close"], self.hits["min"] = (x - 14, 0, W, BAR), (x - 29, 0, x - 15, BAR)
+            for bx, rows, up in ((x - 13, gfx.X_GLYPH, 3), (x - 27, gfx.MIN_GLYPH, 9)):
+                d.rectangle([bx, 1, bx + 11, 12], fill=Wt)
+                sprite(img, rows, bx + 3, 1 + up, scale=1)
+            x -= 27
+        else:
+            x -= 13
+            sprite(img, MENU_S, x + 2, 3, scale=1, invert=True)
+            self.hits["menu_btn"] = (x - 1, 0, W, BAR)
         x = self._bar_sep(d, x - 3)
         now = clock.hhmm() + (clock.ampm()[0].lower() if clock.ampm() else "")
         x -= int(d.textlength(now, font=F12B))
@@ -1324,17 +1355,20 @@ class Shell:
         if self.battery.reading is not None:
             x = self._draw_battery(d, x, 1, ink=Wt)
             x = self._bar_sep(d, x - 4)
-        if W >= 360:
+        if W >= 360 and app is None:
             hearts = max(0, min(5, round(self.pet.state.joy / 20)))
             x -= 5 * 8 + 2
             for i in range(5):
                 sprite(img, HEART_S if i < hearts else HEART_S_EMPTY, x + i * 8, 4, scale=1, invert=True)
             self.hits["hearts"] = (x, 0, x + 42, BAR)
             x = self._bar_sep(d, x - 4)
-        room = x - 28
-        while title and d.textlength(title, font=F12B) > room:
-            title = title[:-1]
-        d.text((24, 1), title, font=F12B, fill=Wt)
+        left = 24
+        if app is not None:
+            deck.glyph(d, 25, 2, app.kind, Wt)
+            left = 39
+        room = x - left - 4
+        title = gfx.fit_text(d, title, F12B, room)
+        d.text((left, 1), title, font=F12B, fill=Wt)
         if title == "GHOSTPIOS" and room >= 140:
             gfx.slashes(d, 102, 4, 8, n=2, w=3, gap=3, ink=Wt)
             kana.draw(d, 126, 4, "ゴースト", Wt)
@@ -1379,7 +1413,7 @@ class Shell:
         gx = W - 4 - 10 * 5
         gfx.segments(d, gx, y + 4, 10, round(min(1, frac) * 10), w=4, h=8, invert=True)
         d.text((gx - 4, y + 2), "EXO", font=F12B, fill=Wt, anchor="ra")
-        up = f"UP {self.info.uptime()}"
+        up = "F1: menu" if self.home_style == "launcher" else f"UP {self.info.uptime()}"
         if W >= 380 and x + d.textlength(up, font=F12) < gx - 30:
             d.text((x + 2, y + 2), up, font=F12, fill=Wt)
 
@@ -1424,7 +1458,15 @@ class Shell:
         if self.home_style == "launcher":
             # Keep persistent pet messages clear of the page controls on narrow displays.
             lines = self.toast or (self.pet.lines() if self.W >= 264 else None)
-            self.hits.update(launcher.draw(img, d, self.TOP, self.BOTTOM, LAUNCHER, self.launch_sel, lines))
+            facts = town.facts(self)
+            art = launcher.scene(str(getattr(self.cfg, "home_art", "auto")).lower(), facts["sky"], time.localtime().tm_hour)
+            if art != self._home_art:
+                if self._home_art is not None:
+                    self.clean_next = True               # a new picture deserves a clean start
+                self._home_art = art
+            says = facts["says"].get(LAUNCHER[self.launch_sel][0], ("", ""))[1]
+            self.hits.update(launcher.draw(img, d, self.TOP, self.BOTTOM, LAUNCHER, self.launch_sel, lines, art,
+                                           launcher.readings(self, facts), says, self._ghost_mood()))
             return
         if self._town_live():
             return self._draw_town(img, d)
@@ -1456,55 +1498,78 @@ class Shell:
         gfx.checker(img, (gx + 6, gy + 46, gx + 32, gy + 49))
         gfx.dialogue(img, d, (150, self.BOTTOM - 90, self.W - 74, self.BOTTOM - 34), "GHOSTIE", self._home_lines())
 
-    def _pane_boxes(self):
-        top, bot = self.TOP + 2, self.BOTTOM - TABS - 6
-        if self.split and len(self._visible()) == 2:
-            mid = self.W // 2 + 2
-            return [(2, top, mid - 6, bot), (mid, top, self.W - 6, bot)]
-        return [(2, top, self.W - 6, bot)]
-
     def _draw_apps(self, img, d):
         apps = self._visible()
-        boxes = self._pane_boxes()
+        x0, y0, x1, y1 = self._screen_box()
         panes = []
-        for n, (app, box) in enumerate(zip(apps, boxes)):
-            focused = ((n == self.focus) or len(apps) == 1) and self.screen_focus == 0
-            title = app.name() if getattr(app, "named", False) else app.title
-            content = gfx.window(img, d, box, title, active=focused)
-            app.draw(img, d, content, focused and not self.menu)
-            panes.append({"box": box, "content": content, "app": app, "slot": n, **gfx.window_buttons(box)})
+        if len(apps) == 2:                      # side by side: each in a window of its own, to tell them apart
+            d.rectangle((x0, y0, x1, y1), fill=B)
+            mid = self.W // 2
+            for n, (app, box) in enumerate(zip(apps, ((2, y0 + 1, mid - 3, y1 - 2), (mid + 2, y0 + 1, x1 - 2, y1 - 2)))):
+                focused = n == self.focus and self.screen_focus == 0
+                d.rectangle(box, fill=Wt)
+                content = gfx.window(img, d, box, app.name() if getattr(app, "named", False) else app.title,
+                                     active=focused)
+                deck.show(img, d, app, content, focused and not self.menu, framed=False)
+                panes.append({"box": box, "content": content, "app": app, "slot": n, **gfx.window_buttons(box)})
+        else:                                   # on its own: the whole screen
+            app, box = apps[0], (x0, y0, x1, y1)
+            content = deck.show(img, d, app, box, self.screen_focus == 0 and not self.menu)
+            panes.append({"box": box, "content": content, "app": app, "slot": 0,
+                          "close": (self.W - 16, 0, self.W, BAR), "min": (self.W - 31, 0, self.W - 17, BAR)})
         self.hits["panes"] = panes
-        tabs = []
-        tgt = self._focused_app()
-        hint = "esc: back" if (tgt is None or tgt.esc_closes) else "alt+W close  alt+0 home"
-        if tgt is not None and hasattr(tgt, "hint"):
-            hint = tgt.hint()
-        if self.second and tgt is not None and hasattr(tgt, "draw_book_page") and tgt is not self.spread_app:
-            hint = "alt+M: book  " + hint
-        hint_w = int(d.textlength(hint, font=F12)) + 8
-        y = self.BOTTOM - TABS
-        d.rectangle([0, y, self.W - 1, self.BOTTOM - 1], fill=Wt)
-        d.line([0, y, self.W, y], fill=B)
-        x = 4
-        for i, app in enumerate(self.apps):
-            text = f"{i + 1} {app.title}" + (" [2]" if app is self.s2_app else "")
-            wdt = int(d.textlength(text, font=F12B)) + 14
-            if x + wdt > self.W - hint_w:
-                break
-            tabs.append(((x, y + 1, x + wdt, self.BOTTOM - 1), i))
-            if i == self.active:
-                d.rectangle([x, y + 2, x + wdt, self.BOTTOM - 2], fill=B)
-                sprite(img, CURSOR, x + 2, y + 4, scale=1, invert=True)
-                d.text((x + 9, y + 2), text, font=F12B, fill=Wt)
-            else:
-                gfx.bevel(d, (x, y + 2, x + wdt, self.BOTTOM - 2))
-                d.text((x + 9, y + 2), text, font=F12, fill=B)
-            x += wdt + 4
-        d.text((self.W - 4, y + 2), hint, font=F12, fill=B, anchor="ra")
-        self.hits["tabs"] = tabs
+        self._draw_dock(d)
         if self.toast:                      # Ghostie talks over apps too, not just at home
-            bx1, by1 = self.W - 10, self.BOTTOM - TABS - 10
-            gfx.dialogue(img, d, (bx1 - 206, by1 - 56, bx1, by1), "GHOSTIE", self.toast)
+            bx1, by1 = self.W - 8, self.H - DOCK - 8
+            box = (bx1 - 206, by1 - 56, bx1, by1)
+            d.rectangle((box[0] - 2, box[1] - 9, box[2] + 5, box[3] + 5), fill=B if apps[0].dark else Wt)
+            gfx.dialogue(img, d, box, "GHOSTIE", self.toast)
+
+    def _hint(self, app):
+        if hasattr(app, "hint"):
+            hint = app.hint()
+        else:
+            hint = "esc: back" if app is None or app.esc_closes else "alt+W close  alt+0 home"
+        if self.second and app is not None and hasattr(app, "draw_book_page") and app is not self.spread_app:
+            hint = "alt+M: book  " + hint
+        return hint
+
+    def _draw_dock(self, d):
+        """The foot of an app: what's open on the left, what the keys do on the right."""
+        W, y = self.W, self.H - DOCK
+        d.rectangle([0, y, W - 1, self.H - 1], fill=B)
+        d.line([0, y, W, y], fill=Wt)
+        alarm = "LOW BATT" if self.battery.warned else self.timers.footer()
+        hint = self._hint(self._focused_app())
+        hint_w = int(d.textlength(hint, font=F12)) + 8
+        # The one in front has its name; the rest are a number and their symbol, while there's room.
+        name = f"{self.active + 1} {self.apps[self.active].title}"
+        name_w = int(d.textlength(name, font=F12B)) + 18
+        alarm_w = int(d.textlength(alarm, font=F12B)) + 12 if alarm else 0
+        rest = W - hint_w - name_w - alarm_w
+        many = [i for i in range(len(self.apps)) if i != self.active]
+        fits = rest >= 27 * len(many)
+        tabs, x = [], 0
+        for i, app in enumerate(self.apps):
+            on = i == self.active
+            if not on and not fits:
+                continue
+            w = name_w if on else 26
+            tabs.append(((x, y + 1, x + w, self.H - 1), i))
+            if on:
+                d.polygon([(x, y), (x + w, y), (x + w - 9, self.H - 1), (x, self.H - 1)], fill=Wt)
+                d.text((x + 5, y + 2), name, font=F12B, fill=B)
+            else:
+                d.text((x + 3, y + 2), str(i + 1), font=F12, fill=Wt)
+                deck.glyph(d, x + 12, y + 4, app.kind, Wt)
+                if app is self.s2_app:
+                    d.line([x + 3, self.H - 2, x + 21, self.H - 2], fill=Wt)      # it's on the other screen
+            x += w + 1
+        if alarm and W - x >= alarm_w:
+            d.text((x + 6, y + 2), alarm, font=F12B, fill=Wt)
+            x += alarm_w
+        d.text((W - 4, y + 2), gfx.fit_text(d, hint, F12, W - x - 8), font=F12, fill=Wt, anchor="ra")
+        self.hits["tabs"] = tabs
 
     def _draw_menu(self, img, d):
         # Page by selection so moving the pointer cannot scroll the list under a click.
@@ -1525,11 +1590,13 @@ class Shell:
             offset = (self.W - width - w - 7) // 2
             y0_art = self.TOP + max(0, (space - art.height) // 2)
             img.paste(art.crop((left, 0, left + width, min(space, art.height))), (w + 7 + offset, y0_art))
-        x, y, right, _ = gfx.rpg_box(d, (2, y0, w + 2, y0 + h))
+        d.rectangle((0, y0 - 3, w + 5, y0 + h + 3), fill=B)
+        deck.bezel(d, (2, y0, w + 2, y0 + h))
+        x, y, right = 11, y0 + 8, w - 7
         items = []
         for i in rows:
             if full and i and MENU[i - 1] is None:
-                gfx.checker(img, (x, y + 2, right, y + 3))
+                d.point([(px, y + 2) for px in range(x, right, 2)], fill=Wt)
                 y += 5
             name, key, action = MENU[i]
             if action == "home-style":
@@ -1537,10 +1604,10 @@ class Shell:
             box = (x - 2, y, right + 2, y + 14)
             items.append((box, i))
             selected = i == self.menu_sel
-            ink = Wt if selected else B
+            ink = B if selected else Wt
             if selected:
-                d.rectangle(box, fill=B)
-                sprite(img, CURSOR, x, y + 4, scale=1, invert=True)
+                deck.bar(d, (box[0] - 2, box[1], box[2] + 3, box[3]), ink=Wt, paper=B)
+                sprite(img, CURSOR, x, y + 4, scale=1)
             if d.textlength(name, font=F12B) + d.textlength(key, font=F12) > right - x - 15:
                 key = ""
             name = gfx.fit_text(d, name, F12B, right - x - 10)
@@ -1552,7 +1619,7 @@ class Shell:
             y += (count - len(rows)) * 15 + 1
             mid = (x + right) // 2
             pages = (len(MENU_ROWS) + count - 1) // count
-            d.rectangle((x - 2, y, right + 2, y + 14), fill=B)
+            d.line((x - 2, y, right + 2, y), fill=Wt)
             d.text((x, y + 1), "< PREV", font=F12B, fill=Wt)
             d.text((mid, y + 1), f"{start // count + 1}/{pages}", anchor="ma", font=F12, fill=Wt)
             d.text((right, y + 1), "NEXT >", anchor="ra", font=F12B, fill=Wt)

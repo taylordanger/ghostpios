@@ -582,6 +582,12 @@ def _tide(svc):
         return None
 
 
+def _open_book():
+    """(title, "43%") of the book you're in the middle of, or ("", "")."""
+    from .reader import last_book
+    return last_book()
+
+
 def sky_of(forecast):
     f = (forecast or "").lower()
     for word, sky in (("rain", "rain"), ("shower", "rain"), ("drizzle", "rain"), ("storm", "rain"), ("snow", "rain"),
@@ -606,6 +612,7 @@ def facts(shell):
     periods = svc.cache.get("periods") or [{}]
     out["sky"] = sky_of(periods[0].get("shortForecast"))
     out["cpu"], out["todos"] = info.cpu, todos
+    out["dbm"] = link["dbm"] if link else None
     senses = shell.senses
     air, gps = senses.air, senses.gps
     out["humidity"] = air.h if air.fresh else None
@@ -613,6 +620,7 @@ def facts(shell):
     try:
         col = collection()
         out["pack"] = col.data["signal"] >= 100
+        out["signal"] = col.data["signal"]
         says["deadair"] = ("The arcade", f"{col.data['signal']} Signal. {len(col.distinct())} cards. "
                                          "Duels, packs and The Sixth Light.")
     except Exception:  # noqa: BLE001  the town stands whatever the game's doing
@@ -625,7 +633,8 @@ def facts(shell):
     says["web"] = ("The net cafe", f"Online as {info.ip}." if info.ip else "Offline. The barista shrugs.")
     says["apps"] = ("The market", "Everything else: feeds, timer, bench, programs.")
     says["tides"] = ("The pier", svc.summary() or "Tides and weather. Tell it where you are.")
-    says["reader"] = ("The library", "Books, turned by key, wheel or tilt." if senses.motion_label
+    book, out["book"] = _open_book()
+    says["reader"] = ("The library", f"{book}, {out['book']} in." if book else "Books, turned by key, wheel or tilt." if senses.motion_label
                       else "Your books.")
     says["settings"] = ("The power station", f"Settings. {info.temp:.0f}C inside." if info.temp is not None
                         else "Settings.")
