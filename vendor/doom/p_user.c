@@ -1,3 +1,4 @@
+// Changed for GhostPiOS, December 2026: you glide rather than bob. See README.md.
 //
 // Copyright(C) 1993-1996 Id Software, Inc.
 // Copyright(C) 2005-2014 Simon Howard
@@ -99,7 +100,7 @@ void P_CalcHeight (player_t* player)
     }
 		
     angle = (FINEANGLES/20*leveltime)&FINEMASK;
-    bob = FixedMul ( player->bob/2, finesine[angle]);
+    bob = 0;		// GhostPiOS: was FixedMul ( player->bob/2, finesine[angle])
 
     
     // move viewheight

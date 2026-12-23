@@ -181,9 +181,9 @@ check("it measured the chip: 25 ms of dead time switching on each time, 4 leavin
       abs(test.out["was_ms"] - 25) < 3 and abs(test.out["dead_ms"] - 4) < 3 and test.out["quick"]
       and set(test.out["frame_ms"]) == {"50", "75", "100", "125"} and abs(test.out["frame_ms"]["100"] - 10) < 1)
 check("the drive goes on once a walk, not once a push", chip.switched_on < 20 and chip.shows > 100)
-by = [r for r in runs if r["method"] == "pulse"]
-check("shorter pushes really are faster", by[-1]["push_ms"] < by[0]["push_ms"] / 3 and by[-1]["fps"] > by[0]["fps"] * 1.8
-      and runs[-1]["fps"] > by[0]["fps"])
+check("shorter pushes really are faster", runs[-1]["push_ms"] < runs[0]["push_ms"] / 4 and runs[-1]["fps"] > runs[0]["fps"] * 2)
+check("every nudge is finished off", all(r["depth"] == T.finish(r["push_ms"]) and (r["push_ms"] - T.WASTE_MS) * r["depth"] >= T.CROSSING_MS * 0.9
+                                         for r in runs if r["method"] == "nudge"))
 check("the results are kept", json.load(open(S.RESULTS))["runs"] == runs and test.out["wire_20mhz"]["clean"])
 check("the data line never goes past what the chip's rated for", max(chip.speeds) <= 20_000_000)
 S.results_page(test.out).save(OUT + "/results.png")

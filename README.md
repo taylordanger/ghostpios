@@ -191,9 +191,9 @@ Apps → Games → *Doom*. Yes, that one. The first time, Enter builds the engin
 <img src="docs/doom-simulated.png" alt="Doom on a simulated 400 by 300 panel: the title page, two moments in the first level with Ghostie in the cockpit, and the pause page" width="820">
 </div>
 
-It isn't a dithered screenshot of Doom. The engine draws in ink: walls are black or white with their seams drawn in, the living are mostly black, the dead are mostly paper, and corners close round whoever a shot would hit. Lights don't flicker and guns don't flash the walls, because every one of those would flip half a panel for nothing. There's no speaker, so what you'd have heard is written underneath, with an arrow for where it came from. Ghostie sits where the face goes, and feels all of it.
+It isn't a dithered screenshot of Doom. The engine draws in ink: walls are black or white with their seams drawn in, the living are mostly black, the dead are mostly paper, and corners close round whoever a shot would hit. Lights don't flicker, guns don't flash the walls and you glide rather than bob, because every one of those would redraw half a panel for nothing. There's no speaker, so what you'd have heard is written underneath, with an arrow for where it came from. Ghostie sits where the face goes, and feels all of it.
 
-- **Live**, on the Waveshare 4.2" V2 (landscape). The panel's drive stays switched on and the ink gets small pushes, as in the [speed test](#panel-speed-test-42-v2-only); if you haven't met it yet, it asks a question or two first. The world slows down rather than leaving you behind. Esc pauses: *Ink* is how it's pushed (smooth, crisp or wild), *Time* can be set to move only when you do, and *Steady aim* turns a shot that nearly lines up into one that does, since what you see is a moment old. After ten minutes the panel gets a scrub, and leaving puts it back on its own settings. (The timings this is built on come from a real panel. The live game itself has so far only been played on a simulated one.)
+- **Live**, on the Waveshare 4.2" V2 (landscape). The panel's drive stays switched on and the ink gets small pushes, as in the [speed test](#panel-speed-test-42-v2-only); if you haven't met it yet, it asks a question or two first. The world slows down rather than leaving you behind. **-** and **=** change how long each push is while you play: shorter is quicker, longer is cleaner. Esc pauses, and has the same dial (*Ink*). *Time* can be set to move only when you do, and *Steady aim* turns a shot that nearly lines up into one that does, since what you see is a moment old. Seams and cracks in the walls go while you're turning, because they'd only smear, and come back when you stop (*Fine lines* keeps them on). After ten minutes the panel gets a scrub, and leaving puts it back on its own settings. (It's been played on one real panel, where v0.15 smeared: its pushes stopped before the ink had finished moving, so old rooms stayed faintly printed under new ones. v0.15.1 finishes every dot. That fix has been judged on a model of the ink, and not yet by eye on a panel.)
 - **Still**, on every other panel. Each move is one ordinary refresh and nothing happens until you make it.
 
 | Key | Does |
@@ -204,6 +204,7 @@ It isn't a dithered screenshot of Doom. The engine draws in ink: walls are black
 | **Enter** | whichever makes sense: shoots if there's something in the sights, opens if there isn't |
 | **Shift** | run |
 | **1**…**7**, **Tab** | weapons, the map |
+| **-** and **=** | quicker or cleaner ink (on the map: zoom) |
 | **Esc** | pause (on the still kind: stop) |
 
 Your place is kept when you pause, when you leave, about once a minute, and at the start of every level. Saves are in `~/.local/share/ghostink/doom/`. The engine is its own program, under the GPL, in [`vendor/doom`](vendor/doom/README.md), with a list of everything that was changed.

@@ -10,6 +10,7 @@
 //   L slot			load it
 //   A steps			how far either side a shot looks for something to hit, 0 to 6
 //   V size			how much of the page to use: 3 (96x48) to 10 (320x168), 11 for all of it
+//   D how			lines on walls and floors: 0 none, 1 few, 2 all, 3 all but while it's turning
 //   X				leave the level, as if by its exit (the tests are in a hurry)
 //   Q				stop
 //
@@ -52,6 +53,7 @@ static unsigned char fresh[256];		// keys that went down in this very tic
 static char	    message[64];
 static unsigned	    heard;			// a bit for each kind of noise since the last answer
 static int	    loudest, loudest_from;
+static int	    draw_lines = 3;
 
 // ---------------------------------------------------------------- what the engine asks of us
 
@@ -262,6 +264,31 @@ static void Answer (void)
 
 // ---------------------------------------------------------------- time
 
+static void Lines (void)
+{
+    // Ink can't keep up with fine lines sliding past, and smears them. So they go when you've
+    // been turning for a moment, and come back when the picture holds still. A quick nudge of
+    // the aim isn't worth redrawing every brick for.
+    static angle_t  was;
+    static int	    turning, steady;
+    mobj_t*	    me = players[consoleplayer].mo;
+    int		    turned;
+
+    if (draw_lines < 3 || !me)
+    {
+	ink_lines = draw_lines < 3 ? draw_lines : 2;
+	return;
+    }
+    turned = abs((int) (me->angle - was)) > ANG45 / 45;
+    was = me->angle;
+    turning = turned ? turning + 1 : 0;
+    steady = turned ? 0 : steady + 1;
+    if (turning > 2)
+	ink_lines = 0;
+    else if (steady > 1)
+	ink_lines = P_AproxDistance(me->momx, me->momy) > 2 * FRACUNIT ? 1 : 2;
+}
+
 static void Run (int tics)
 {
     while (tics-- > 0)
@@ -271,6 +298,8 @@ static void Run (int tics)
 	nodrawers = tics > 0;			// only the last one is going to be seen
 	wipegamestate = gamestate;		// and nothing melts
 	memset(fresh, 0, sizeof(fresh));
+	if (!nodrawers)
+	    Lines();
 	if (!nodrawers)
 	    memset(ink_buf, 0, SCREENWIDTH * SCREENHEIGHT * sizeof(*ink_buf));
 	doomgeneric_Tick();
@@ -361,6 +390,10 @@ int main (int argc, char** argv)
 	    R_SetViewSize(a < 3 ? 3 : a > 11 ? 11 : a, 0);
 	    if (gamestate == GS_LEVEL)
 		Run(1);
+	    break;
+
+	  case 'D':
+	    draw_lines = Byte();
 	    break;
 
 	  case 'X':

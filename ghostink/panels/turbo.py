@@ -7,6 +7,13 @@ gets short pushes instead, and the Pi remembers how far along each pixel is:
   nudge   several small ones. The picture can change its mind between any two,
           so movement shows at once, faint, and firms up over the next few
 
+A dot changes early in its journey and finishes late. Stop as soon as it looks
+right and it's still halfway across: a dot that had gone all the way over
+before then can't be pulled all the way back, and whatever used to be there
+stays faintly printed underneath. So a nudge is always finished off (`finish`
+says how many that takes), which costs nothing: the dots that still have some
+way to go travel along with the ones that are only starting.
+
 The controller keeps a table of what voltage to put on a pixel and for how
 long, five short programs of it: one for the common electrode and one for each
 combination of a pixel's two memory bits. Waveshare's 4-gray mode loads such a
@@ -33,6 +40,7 @@ again (`measure`, by timing pushes of nothing at all).
 """
 
 import importlib
+import math
 import time
 
 import numpy as np
@@ -43,6 +51,8 @@ RATE_HZ = {2: 50, 3: 75, 4: 100, 5: 125}          # what the speed byte should m
 STOCK_RATE = 2
 MAX_PUSH_FRAMES = 40                              # nothing needs a longer push than this
 BUSY_LIMIT_S = 4.0
+CROSSING_MS = 115                                 # of push, all told, to take a dot right across in a cool room
+WASTE_MS = 4                                      # of every push, getting going
 REST_S = 4.0                                      # with nothing to push for this long, the drive goes off
 _TURN = np.array([int(f"{i:08b}"[::-1], 2) for i in range(256)], np.uint8)          # a byte, back to front
 _ONES = np.array([bin(i).count("1") for i in range(256)], np.uint8)
@@ -50,6 +60,11 @@ _ONES = np.array([bin(i).count("1") for i in range(256)], np.uint8)
 
 class PanelStuck(RuntimeError):
     """BUSY never cleared."""
+
+
+def finish(push_ms):
+    """How many pushes of that length it takes to be sure a dot's all the way over."""
+    return max(2, math.ceil(CROSSING_MS / max(1.0, push_ms - WASTE_MS)))
 
 
 def table(blocks, frames, rate=STOCK_RATE):
@@ -323,13 +338,13 @@ class Turbo:
                 break
 
     def flash(self, black, push_ms, frame_ms, only=None):
-        """Everything to its opposite and back, with pushes long enough to get
-        there. Or not everything: `only` is a packed mask of what.
+        """Everything away from this picture and back towards it, in two long
+        pushes. Or not everything: `only` is a packed mask of what.
 
-        A flash, for when something should flash. It also wipes what a lot of
-        short pushes leave behind, and since each pixel goes there and back
-        again, it comes out even."""
-        self.settle(black)
+        A flash, for when something should flash. It also shakes loose whatever
+        a lot of short pushes have left behind. Each dot goes as far one way as
+        the other, so it owes nothing after, and however far along it was it
+        still is: `step` or `settle` finishes the picture."""
         want = self._packed(black)
         dark, light = want, ~want
         if only is not None:

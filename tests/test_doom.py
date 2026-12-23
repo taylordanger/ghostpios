@@ -301,6 +301,7 @@ for flip in (False, True):
     check(name + "hold a key and you move", sat.right() and not np.array_equal(x, sat.live.story.eng.page))
     if not flip:
         sat.picture("live")
+        time.sleep(0.5)                                         # the last few pushes, which finish the job
         shows, sent = sat.chip.shows, sat.chip.sent
         time.sleep(0.3)
         check("nothing changing: nothing's pushed", sat.chip.shows - shows <= 2)
@@ -335,6 +336,13 @@ sat.tap(UP, 0.3)
 check("hit, and the cockpit shows it", sat.live.story.s.health == 85 and sat.right())
 sat.tap(FIRE, 0.2)
 check("Ctrl shoots", sat.live.story.s.ammo < 50)
+for code, ms in ((12, 32), (12, 24), (12, 16), (12, 16), (13, 24), (78, 32), (13, 40)):
+    sat.tap(code)
+    until(lambda: sat.live.o.push == ms, 2)
+    if sat.live.o.push != ms:
+        break
+check("- and = change how long the pushes are, without stopping", until(lambda: "40 ms a push" in sat.live.story.caption)
+      and sat.live.o.push == 40 and sat.right())
 time.sleep(0.1)
 sat.tap(ENTER)
 check("Enter opens what's in front when there's nothing to shoot", until(lambda: any(t.startswith("down 162") for t in told(one))))
@@ -379,7 +387,10 @@ for k in ("down", "enter"):
 check("Esc: paused, and Save here saves", until(lambda: D.note(one, D.YOURS)) and D.note(one, D.YOURS)["map"] == 2)
 for k in ("down", "down", "right"):
     sat.keys.put(k)
-check("a different way of pushing, from there", until(lambda: sat.live.o.feel == "crisp") and D.settings()["feel"] == "crisp")
+check("longer pushes, from there", until(lambda: sat.live.o.push == 48) and D.settings()["push"] == 48)
+for k in ("down", "right"):
+    sat.keys.put(k)
+check("every line, all the time, if you'd rather", until(lambda: sat.live.o.lines and D.settings().get("lines")) and until(lambda: "lines 2" in told(one)))
 time.sleep(0.3)
 check("...all on the same quick pushes: the panel's own refresh stays out of it", len(sat.chip.fulls) == n and sat.chip.shows > shows)
 for k in ("down", "right"):
@@ -421,9 +432,27 @@ D.SCRUB_AFTER_S = was
 time.sleep(0.5)
 sat.keys.put("enter")
 check("...and then you carry on", sat.right() and sat.leave() and sat.chip.sins == [])
-S.keep(dict(KNOWN, runs=[{"method": "nudge", "push_ms": 12, "depth": 4, "fps": 20, "verdict": "good", "quick": True},
-                         {"method": "pulse", "push_ms": 90, "depth": 1, "fps": 30, "verdict": "good"}]))
-check("the way of pushing you liked best in the speed test is on offer", D.Live(None, None, None).feels()[-1] == ("tested", 12, 4))
+
+
+def leftovers(ms, depth):
+    """Everything black that was white and the other way about, on slow ink that had gone all the way over: how much is missing after?"""
+    chip = fake_ssd1683.Chip(black_ms=105, waste_ms=4, dead_ms=1, quick_ms=1)
+    make_panel(chip)
+    t = T.Turbo(__import__("waveshare_epd.epd4in2_V2", fromlist=["EPD"]).EPD())
+    t.enter()
+    t.quick = True
+    t.learned(3)
+    was = np.zeros((300, 400), bool)
+    was[:, ::3] = True
+    chip.ink[:] = was
+    t.start(ms // 8, 5, depth, shown=was)
+    t.settle(~was)
+    t.leave()
+    return float(np.abs(chip.ink - ~was).max())
+
+
+check("nothing's left printed underneath, however short the pushes", all(leftovers(ms, T.finish(ms)) < 0.02 for ms in D.PUSHES))
+check("...as it was when a dot got two pushes of 24 and that was that", leftovers(24, 2) > 0.5)
 
 # --- the keyboard ------------------------------------------------------------------------------------------------------------
 kb, got = Keyboard(), []
@@ -615,6 +644,7 @@ else:
         story.close()
     check("the same keys make the same game, to the dot", a == b and len({p for p, _, _ in a}) > 60)
     eng = E.Engine(wad)
+    eng.lines(2)
     eng.new(2, 1, 1)
     list(walk(eng, 60, ["up", "run"]))
     eng.step(1, [("up", False), ("run", False)])
@@ -634,6 +664,31 @@ else:
         bits[max(0, y - 1):y + h + 1, max(0, x - 1):x + w + 1] = 0
         check(f"the picture at size {blocks} is where we think it is", inside > 0.05 and not bits.any())
     eng.view(11)
+    # walk straight: no bob, no sway
+    eng.new(2, 1, 1)
+    eng.step(30, [(k, False) for k in ("up", "run", "left", "fire")])
+    gun = np.unpackbits(eng.page, axis=1)[165:200, 148:172].copy()
+    eng.step(1, [("up", True)])
+    check("the gun holds still while you walk", all((np.unpackbits(eng.step(2) and eng.page, axis=1)[165:200, 148:172] == gun).all() for _ in range(8)))
+    eng.step(20, [("up", False)])
+
+    def busy():
+        return int((np.diff(np.unpackbits(eng.page, axis=1), axis=1) != 0).sum())
+    turned = {}
+    for how in (2, 3):                                          # the same turn, with every line and without
+        eng.lines(how)
+        eng.new(2, 1, 1)
+        eng.step(30)
+        eng.step(2, [("left", True)])
+        eng.step(6)
+        spin = [eng.step(2) and busy() for _ in range(8)]
+        eng.step(2, [("left", False)])
+        eng.step(9)
+        eng.step(2)
+        eng.step(2)
+        turned[how] = sum(spin), eng.page.copy()
+    check(f"fine lines go while you turn ({1 - turned[3][0] / turned[2][0]:.0%} less to draw), and come back when you stop",
+          turned[3][0] < turned[2][0] * 0.85 and np.array_equal(turned[3][1], turned[2][1]))
     worst, flips, last = 0.0, [], None
     for m in (1, 3, 5, 7):
         eng.new(3, 1, m)

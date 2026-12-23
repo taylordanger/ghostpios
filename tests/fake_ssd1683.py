@@ -22,9 +22,10 @@ WINDOW = {0x44: 2, 0x45: 4, 0x4E: 1, 0x4F: 2}                                   
 
 class Chip:
     def __init__(self, plus_black=True, backwards=True, rate_works=True, dead_ms=25, quick_ms=4, quick="yes",
-                 black_ms=130, full_s=0.02):
+                 black_ms=130, waste_ms=0, full_s=0.02):
         self.plus_black, self.backwards, self.rate_works, self.quick = plus_black, backwards, rate_works, quick
         self.dead, self.quick_dead, self.black_ms, self.full_s = dead_ms / 1000, quick_ms / 1000, black_ms, full_s
+        self.waste_ms = waste_ms                                 # of every push, before the ink gets going
         self.ink = np.zeros((H, W), np.float32)                  # 0 white, 1 black
         self.charge = np.zeros((H, W), np.float32)               # ms of push, signed, since the last full refresh
         self.ram = {0x24: np.full((H, W // 8), 255, np.uint8), 0x26: np.full((H, W // 8), 255, np.uint8)}
@@ -160,7 +161,7 @@ class Chip:
                     volts, ms = p >> 6, (p & 63) * frame
                     if volts and ms and push:
                         sign = 1 if (volts == 1) == self.plus_black else -1
-                        self.ink[at] = np.clip(self.ink[at] + sign * ms / self.black_ms, 0, 1)
+                        self.ink[at] = np.clip(self.ink[at] + sign * max(0, ms - self.waste_ms) / self.black_ms, 0, 1)
                         self.charge[at] += sign * ms
         self.worst = max(self.worst, float(np.abs(self.charge).max()))
         self.busy_until = t0 + dead + total * frame / 1000

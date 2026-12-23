@@ -27,6 +27,7 @@ extern inkpix_t*	ink_buf;
 extern unsigned char	ink_luma[256];
 extern unsigned char*	ink_src;
 extern int		ink_flat;
+extern int		ink_lines;	// on walls and floors: 2 all, 1 not on busy floors, 0 none
 
 #define INK_FAR(scale)	((unsigned short) ((scale) < 164 ? 65535 : (160 << 16) / (scale)))
 

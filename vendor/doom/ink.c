@@ -24,6 +24,7 @@ inkpix_t*		ink_buf = store;
 unsigned char		ink_luma[256];
 unsigned char*		ink_src;
 int			ink_flat;
+int			ink_lines = 2;
 static int		box[4];			// round whoever's in the sights, if box[2] isn't 0
 
 int			ink_wall_cut = 52;	// a wall dimmer than this is drawn black
@@ -46,6 +47,7 @@ typedef struct
 {
     int			w;			// columns, a power of two
     int			mean;
+    int			busy;			// a lot of lines
     unsigned char*	level[LEVELS];		// w columns of 128, coarser as it gets further away
 } mask_t;
 
@@ -124,6 +126,7 @@ static mask_t* MakeMask (unsigned char* tone, int w, int h, int percent, int mos
 	    inked += raw[i] = tone[i] * 100 < local[i] * percent - 300 || tone[i] * 100 < m->mean * (percent - 24);
 	percent -= 4;
     } while (inked * 100 > w * h * most && percent > 30);
+    m->busy = inked * 100 > w * h * 6;
     free(local);
 
     for (l = 0; l < LEVELS; l++)
@@ -188,13 +191,13 @@ unsigned char* Ink_Column (int texture, int column, unsigned int iscale)
 	    for (y = 0; y < h; y++)
 		tone[x * h + y] = ink_luma[c[y]];
 	}
-	m = wall_masks[texture] = MakeMask(tone, w, h, 66, 45);
+	m = wall_masks[texture] = MakeMask(tone, w, h, 66, 22);
 	free(tone);
     }
     ink_now.dark = Dim(m->mean, dc_colormap) < ink_wall_cut;
     // doors and switches sit flat in a wall, so a change of texture is an edge too
     ink_now.key = (curline->angle >> 24) | (texture & 255) << 8;
-    if (iscale >= FRACUNIT * 5)
+    if (iscale >= FRACUNIT * 5 || !ink_lines)
 	return NULL;
     return m->level[iscale < FRACUNIT * 5 / 4 ? 0 : iscale < FRACUNIT * 5 / 2 ? 1 : 2] + (column & (m->w - 1)) * 128;
 }
@@ -221,7 +224,7 @@ unsigned char* Ink_Flat (int flat, int distance)
 		memmove(m->level[l] + i * 64, m->level[l] + i * 128, 64);
     }
     ink_now.dark = ink_now.kind == INK_CEILING || Dim(m->mean, ds_colormap) < ink_floor_cut;
-    if (ink_now.kind == INK_CEILING || !high)
+    if (ink_now.kind == INK_CEILING || !high || !ink_lines || (ink_lines < 2 && m->busy))
 	return NULL;
     squash = far * far / (high * 16);		// tenths of a texel to a row
     return squash > 60 ? NULL : m->level[squash < 15 ? 0 : squash < 30 ? 1 : 2];
@@ -490,7 +493,9 @@ void Ink_Frame (unsigned char* out)
 	    p = ink_buf + (i = y * W + x);
 	    if (!SURFACE(p))
 		continue;
-	    side = SURFACE(p + 1) && p->dark == p[1].dark && Edge(p, p + 1);
+	    // an upright line is somewhere else entirely by the next picture when you turn, and leaves a
+	    // trail; one along the floor or the ceiling mostly slides along itself
+	    side = ink_lines && SURFACE(p + 1) && p->dark == p[1].dark && Edge(p, p + 1);
 	    under = SURFACE(p + W) && p->dark == p[W].dark && Edge(p, p + W);
 	    if (side || under)
 	    {

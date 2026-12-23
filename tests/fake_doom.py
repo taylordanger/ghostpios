@@ -109,6 +109,8 @@ while True:
     elif c == b"A":
         aim = get(1)[0]
         print("aim", aim, file=heard, flush=True)
+    elif c == b"D":
+        print("lines", get(1)[0], file=heard, flush=True)
     elif c == b"V":
         view = get(1)[0]
         print("view", view, file=heard, flush=True)

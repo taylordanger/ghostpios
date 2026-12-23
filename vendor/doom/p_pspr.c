@@ -1,4 +1,4 @@
-// Changed for GhostPiOS, December 2026: shots that nearly line up do. See README.md.
+// Changed for GhostPiOS, December 2026: shots that nearly line up do, and the gun holds still. See README.md.
 //
 // Copyright(C) 1993-1996 Id Software, Inc.
 // Copyright(C) 2005-2014 Simon Howard
@@ -320,9 +320,9 @@ A_WeaponReady
     
     // bob the weapon based on movement speed
     angle = (128*leveltime)&FINEMASK;
-    psp->sx = FRACUNIT + FixedMul (player->bob, finecosine[angle]);
+    psp->sx = FRACUNIT;		// GhostPiOS: no sway
     angle &= FINEANGLES/2-1;
-    psp->sy = WEAPONTOP + FixedMul (player->bob, finesine[angle]);
+    psp->sy = WEAPONTOP;
 }
 
 

@@ -127,8 +127,12 @@ def frames_for(m, rate, ms):
 def plan(m):
     """[(method, frames, rate, depth)] to try, gentle to rude, from what `measure` found."""
     fine = max(m["frame_ms"])                                  # the quickest speed that's real: the finest steps
-    out = [("pulse", frames_for(m, fine, total), fine, 1) for total in (70, 48, 32, 24, 16)]
-    out += [("nudge", frames_for(m, fine, push), fine, depth) for push, depth in ((24, 2), (16, 3), (8, 6))]
+
+    def nudge(ms):
+        n = frames_for(m, fine, ms)
+        return "nudge", n, fine, T.finish(n * m["frame_ms"][fine])
+    out = [("pulse", frames_for(m, fine, total), fine, 1) for total in (100, 70)]
+    out += [nudge(ms) for ms in (64, 48, 40, 32, 24, 16)]
     seen, keep = set(), []
     for o in out:                                               # a slow panel may round two of them together
         if o not in seen:
@@ -280,7 +284,7 @@ class Sitting:
         show(Image.new("1", (W, H), Wt))
         guarded(t.enter)
         fine = max(m["frame_ms"])
-        t.start(frames_for(m, fine, 40), fine, 6)
+        t.start(frames_for(m, fine, 40), fine, T.finish(40))
         square = np.zeros((H, W), bool)
         square[90:210, 140:260] = True
         t.settle(square)

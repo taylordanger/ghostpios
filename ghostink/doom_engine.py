@@ -332,6 +332,10 @@ class Engine:
     def aim(self, steps):
         return self._send(ord("A"), steps)
 
+    def lines(self, how):
+        """The seams and cracks on walls and floors: 2 draws them all, 3 leaves them out while the picture's turning."""
+        return self._send(ord("D"), how)
+
     def view(self, blocks):
         """How much of the page to draw on: 11 is all of it, 10 down to 3 smaller and smaller (see `window`)."""
         return self._send(ord("V"), blocks)

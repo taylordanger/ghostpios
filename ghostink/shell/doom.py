@@ -38,8 +38,9 @@ log = logging.getLogger("ghostink.doom")
 
 W, H = T.W, T.H
 WIN = (40, 22, 360, 222)                 # where the picture goes: the x's on multiples of 8, so its bytes drop straight in
-FEELS = (("smooth", 24, 2), ("crisp", 48, 1), ("wild", 16, 3))          # name, ms a push, pushes to black
-STILL_PUSH_MS = 80                       # when nothing's in a hurry, ink properly
+PUSHES = (16, 24, 32, 40, 48, 64, 80)    # ms a push. Shorter is quicker, longer is cleaner
+PUSH_MS = 40
+STILL_PUSH_MS = 80                       # when nothing's in a hurry
 SKILLS = ("Just haunting", "A little fright", "Properly scared", "Grave mistake", "Unholy")
 AUTOSAVE, FRESH, YOURS = 0, 1, 2         # save slots: every so often, the start of this level, when you ask
 TICRATE = 35
@@ -252,7 +253,7 @@ class Menu:
 
     def draw(self, sprites, turn=0):
         im, d = screen(self.title, "arrows, then enter")
-        y = 56
+        y, pitch = 56, 24 if len(self.rows) < 8 else 22
         for i, (_, label, value) in enumerate(self.rows):
             on = i == self.at
             if on:
@@ -261,7 +262,7 @@ class Menu:
             d.text((24, y), label, font=F14B, fill=ink)
             if value:
                 d.text((284, y), f"< {value} >" if on else value, font=F14B, fill=ink, anchor="ra")
-            y += 24
+            y += pitch
         y = max(y + 6, 206)
         for ln in [w for t in self.notes for w in gfx.wrap(t, 270)][:3]:
             d.text((24, y), ln, font=F12, fill=Wt)
@@ -289,9 +290,10 @@ def tally(state, label, title):
 class Order:
     """What to play and how: made on the title page, changed on the pause page."""
 
-    def __init__(self, wad, episode=1, number=1, skill=2, resume=False, feel="smooth", still=False, aim=True):
+    def __init__(self, wad, episode=1, number=1, skill=2, resume=False, push=PUSH_MS, still=False, aim=True, lines=False):
         self.wad, self.episode, self.number, self.skill, self.resume = wad, episode, number, skill, resume
-        self.feel, self.still, self.aim = feel, still, aim
+        self.push, self.still, self.aim = push, still, aim
+        self.lines = lines                                            # draw every brick even while you're turning
 
 
 class Story:
@@ -301,6 +303,7 @@ class Story:
     def __init__(self, order, clock=time.monotonic):
         self.o, self.clock = order, clock
         self.eng = E.Engine(order.wad, aim=3 if order.aim else 0)
+        self.eng.lines(2 if order.lines else 3)
         self.level = None
         self.caption, self.caption_until, self.caption_rank = "", 0, 0
         self.arrows = {}
@@ -465,7 +468,8 @@ def note(wad, slot=AUTOSAVE):
 # Keys, by Linux's numbers, for playing live: held means held
 CODES = {103: "up", 17: "up", 108: "down", 31: "down", 105: "left", 106: "right", 30: "sleft", 32: "sright", 51: "sleft", 52: "sright",
          29: "fire", 97: "fire", 33: "fire", 57: "use", 18: "use", 42: "run", 54: "run", 15: "map", 50: "map"}
-ESC, ENTER, L, MINUS, EQUALS = 1, 28, 38, 12, 13
+ESC, ENTER, L = 1, 28, 38
+LESS, MORE = (12, 74), (13, 78)          # - and =, and the ones on the number pad
 LETTERS = {code: ch for start, row in ((16, "qwertyuiop"), (30, "asdfghjkl"), (44, "zxcvbnm")) for code, ch in enumerate(row, start)}
 DIGITS = {code: str((code - 1) % 10) for code in range(2, 12)}
 
@@ -485,28 +489,26 @@ class Live(Sitting):
         self.story = None
 
     # -- the panel ------------------------------------------------------------------------------------------------
-    def feels(self):
-        """The ways of pushing on offer: ours, and the one you liked best in the speed test."""
-        out = list(FEELS)
-        runs = [r for r in kept().get("runs", []) if r.get("quick") and r.get("verdict") == "good"]
-        if runs:
-            r = max(runs, key=lambda r: r["fps"])
-            if all(abs(ms - r["push_ms"]) > 4 or depth != r["depth"] for _, ms, depth in out):
-                out.append(("tested", r["push_ms"], r["depth"]))
-        return out
-
     def _go(self, t, shown):
         """(Re)start pushing by hand, with the panel showing `shown` (packed)."""
-        name, ms, depth = next((f for f in self.feels() if f[0] == self.o.feel), FEELS[0])
-        if self.o.still:
-            ms, depth = STILL_PUSH_MS, 1
         fine = max(self.m["frame_ms"])
         self.frame_ms = self.m["frame_ms"][fine]
-        t.start(frames_for(self.m, fine, ms), fine, depth, window=WIN, shown=shown)
+        frames = frames_for(self.m, fine, STILL_PUSH_MS if self.o.still else self.o.push)
+        t.start(frames, fine, T.finish(frames * self.frame_ms), window=WIN, shown=shown)
 
     def _refeel(self, t, page):
         t.settle(page)
         self._go(t, page)
+
+    def _dial(self, t, page, by):
+        """Quicker or cleaner. True if there was any further to go."""
+        i = PUSHES.index(self.o.push) + by
+        if not 0 <= i < len(PUSHES):
+            return False
+        self.o.push = PUSHES[i]
+        remember(push=self.o.push)
+        self._refeel(t, page)
+        return True
 
     def _sit(self, show, t):
         self.m = self.meet(show, t)
@@ -532,11 +534,13 @@ class Live(Sitting):
             only = np.zeros((H, W // 8), np.uint8)
             only[WIN[1]:WIN[3], WIN[0] // 8:WIN[2] // 8] = 255
         t.flash(page, ms, self.frame_ms, only)
+        if whole:
+            t.settle(page)
         self.dirt, self.flashed = 0, self.clock()
 
     # -- keys -------------------------------------------------------------------------------------------------------
     def _keys(self):
-        """[(key, down)] for the engine since last time, and any of ours: "pause", "enter", "load"."""
+        """[(key, down)] for the engine since last time, and any of ours: "pause", "enter", "load", "quicker", "cleaner"."""
         events, ours = [], []
         chart = self.story.s.automap
         while True:
@@ -562,8 +566,10 @@ class Live(Sitting):
                 events.append((DIGITS[code], down))
             elif code in LETTERS and not chart and key != "map":      # for anyone who remembers the old words
                 events.append((LETTERS[code], down))
-            elif chart and code in (MINUS, EQUALS):
-                events.append(("-" if code == MINUS else "=", down))
+            elif code in LESS + MORE and chart:                       # on the map they zoom
+                events.append(("-" if code in LESS else "=", down))
+            elif code in LESS + MORE and down:
+                ours.append("quicker" if code in LESS else "cleaner")
         self._forget()                                                # the same presses come as names too, for the menus
         return events, ours
 
@@ -603,6 +609,11 @@ class Live(Sitting):
             if s.dead and ("enter" in ours or "load" in ours or ("use", True) in events):
                 self._again(t, AUTOSAVE if "load" in ours else FRESH)
                 continue
+            for what in ours:
+                if what in ("quicker", "cleaner") and not self.o.still:
+                    self._dial(t, page, -1 if what == "quicker" else 1)
+                    story.say(f"{self.o.push} ms a push.  - quicker  = cleaner", 2.5, 8)
+                    since, pushes = self.clock(), 0
             if self.o.still:                                          # the world waits for you, bar a breath to finish what you began
                 coast = 5 if self.down or events else max(0, coast - 1)
                 if not coast and not s.dead:
@@ -659,7 +670,7 @@ class Live(Sitting):
             self.flash(t, page, 60)
         elif news and s.noise == E.DOOR and "use" in self.down and self.dirt > 120:
             self.flash(t, page, 48)
-        elif self.dirt > (400 if calm else 2000):
+        elif self.dirt > (600 if calm else 2400):
             self.flash(t, page, 60)
         self.was_dead = bool(s.dead)
 
@@ -721,12 +732,12 @@ class Live(Sitting):
         story.eng.step(1, self._let_go())
         story.keep()
         self._forget()
-        feels = [f[0] for f in self.feels()]
         pushed = f"{self.fps:.1f} pictures a second, {self.best_fps:.1f} at best." if self.fps else ""
 
         def rows():
             return [("go", "Back in", ""), ("save", "Save here", ""), ("load", "Load that save", ""),
-                    ("feel", "Ink", self.o.feel), ("still", "Time", "when you move" if self.o.still else "runs"),
+                    ("push", "Ink", f"{self.o.push} ms"), ("lines", "Fine lines", "always" if self.o.lines else "not turning"),
+                    ("still", "Time", "when you move" if self.o.still else "runs"),
                     ("aim", "Steady aim", "on" if self.o.aim else "off"), ("quit", "Back to GhostPiOS", "")]
         menu = Menu(title or f"{story.label()}, PAUSED", rows(), list(notes) or [pushed, f"{story.s.health} health. Your place is kept."],
                     mood="sleepy" if title else "content")
@@ -753,13 +764,16 @@ class Live(Sitting):
                 if story.back_to(YOURS):
                     break
                 menu.notes = ["There's no save of yours yet."]
-            elif what == "feel":
-                step = 1 if how == "go" else how
-                self.o.feel = feels[(feels.index(self.o.feel) + step) % len(feels)] if self.o.feel in feels else feels[0]
-                _, ms, depth = next(f for f in self.feels() if f[0] == self.o.feel)
-                menu.notes = [f"{depth} pushes of {ms} ms to black." if depth > 1 else f"One push of {ms} ms."]
-                remember(feel=self.o.feel)
-                self._refeel(t, page)
+            elif what == "push":
+                moved = self._dial(t, page, 1 if how == "go" else how)
+                menu.notes = ["Longer pushes: fewer pictures, less smear. Shorter: the other way about." if moved else "That's as far as it goes.",
+                              "Or press - and = while you play."]
+            elif what == "lines":
+                self.o.lines = not self.o.lines
+                menu.notes = ["Every brick, all the time." if self.o.lines else
+                              "Seams and cracks go while you turn, because they'd only smear, and come back when you stop."]
+                remember(lines=self.o.lines)
+                story.eng.lines(2 if self.o.lines else 3)
             elif what == "still":
                 self.o.still = not self.o.still
                 menu.notes = ["Nothing moves until you do." if self.o.still else "As fast as the ink will go."]
@@ -790,6 +804,7 @@ class Still:
 
     def __init__(self, order, size):
         self.story = Story(order)
+        self.story.eng.lines(2)                                       # a real refresh doesn't smear
         self.story.eng.step(12)                                       # the gun comes up
         self.fit(size)
 
@@ -861,7 +876,8 @@ class DoomApp(App):
         self.box = (0, 0, E.W - 1, E.H + 15)
         s = settings()
         self.skill = s.get("skill", 2) if s.get("skill") in range(5) else 2
-        self.feel, self.is_still, self.aim = str(s.get("feel", "smooth")), bool(s.get("still", False)), bool(s.get("aim", True))
+        self.push = s.get("push") if s.get("push") in PUSHES else PUSH_MS
+        self.is_still, self.aim, self.lines = bool(s.get("still", False)), bool(s.get("aim", True)), bool(s.get("lines", False))
         self.look()
 
     # -- what there is -------------------------------------------------------------------------------------------------
@@ -992,7 +1008,7 @@ class DoomApp(App):
     # -- starting and stopping ------------------------------------------------------------------------------------------
     def play(self, resume=False):
         self.why = ""
-        order = Order(self.wad, self.episode, self.number, self.skill, resume, self.feel, self.is_still, self.aim)
+        order = Order(self.wad, self.episode, self.number, self.skill, resume, self.push, self.is_still, self.aim, self.lines)
         if not self.quick():
             try:
                 self.still = Still(order, self._room())
@@ -1010,7 +1026,7 @@ class DoomApp(App):
             finally:
                 self.shell.keyboard.watch = None
                 self.why = "" if self.live.why == "stopped" else self.live.why
-                self.feel, self.is_still, self.aim = order.feel, order.still, order.aim
+                self.push, self.is_still, self.aim, self.lines = order.push, order.still, order.aim, order.lines
                 self.previewed, self.sel = None, 0
                 self.done = True
                 self.shell.last_input = time.monotonic()
