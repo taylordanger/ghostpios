@@ -758,8 +758,8 @@ class Shell:
             self.dirty()
         app = self._focused_app()
         if app is not None and app.grabs:
-            app.key(ev)
-            self.dirty()
+            if app.key(ev):
+                self.dirty()
             return
         c = ev.combo()
         if self.notice and not self.confirm:

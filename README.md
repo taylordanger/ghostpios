@@ -90,7 +90,7 @@ Open F1 to change the home style. Choose *Switch to town* for Port Signal, where
 - **Apps**: everything else, as a parts bay of cards. Arrows walk between them, **Tab** goes to the next bay.
   - *GhostPiOS*: the shell's other apps: Web, Feeds, Tides & weather, Send to Ghostie, Writer, Bench, Gallery, Timer, Shelf, Time & date and Stats. [More below](#more-apps).
   - *Raspberry Pi*: Settings, Wi-Fi & network (`nmtui`), **Update ghostpios** (pulls the latest from GitHub and restarts the shell), Update everything (`apt full-upgrade`).
-  - *Games*: Dead Air Trading Club, The Sixth Light (its story) and Adventures. [More below](#games).
+  - *Games*: Dead Air Trading Club, The Sixth Light (its story), [Doom](#doom) and Adventures. [More below](#games).
   - *Programs*: every installed program with a menu entry. Text ones (htop, w3m, Lynx...) open in a terminal window. **GUI ones open in a window too**: each gets its own invisible X screen the size of the window, turned 1-bit, with your keys and mouse passed in. Browsers and editors start **sharp** (a plain black-or-white cut: crisp letters); everything else is dithered (smoother pictures). **Ctrl+Alt+D** flips a window between the two.
   - *Add programs*: one-click `apt install` for Thonny, Chromium, NetSurf, w3m, Lynx, Mousepad, a calculator, PCManFM, htop and frotz. Anything else: `sudo apt install` in the terminal, then it shows up here.
 
@@ -182,6 +182,31 @@ It's the town's duel engine and duel screen, so every rule applies. Each rival p
 The classic game runs in a plain terminal: `python3 /opt/ghostink/ghostink/dead_air.py` (or from the Terminal app). June, Kit and Wren play exactly as they do on the panel, and the two share June's trade.
 
 **Adventures**: [above](#more-apps).
+
+### Doom
+
+Apps → Games → *Doom*. Yes, that one. The first time, Enter builds the engine on the Pi (a few seconds) and fetches the levels: [Freedoom](https://freedoom.github.io), 68 of them, free in every sense, 24 MB. If you own a `doom.wad` or `doom2.wad`, put it in a folder called `doom` in your home folder and it turns up under *Levels*.
+
+<div align="center">
+<img src="docs/doom-simulated.png" alt="Doom on a simulated 400 by 300 panel: the title page, two moments in the first level with Ghostie in the cockpit, and the pause page" width="820">
+</div>
+
+It isn't a dithered screenshot of Doom. The engine draws in ink: walls are black or white with their seams drawn in, the living are mostly black, the dead are mostly paper, and corners close round whoever a shot would hit. Lights don't flicker and guns don't flash the walls, because every one of those would flip half a panel for nothing. There's no speaker, so what you'd have heard is written underneath, with an arrow for where it came from. Ghostie sits where the face goes, and feels all of it.
+
+- **Live**, on the Waveshare 4.2" V2 (landscape). The panel's drive stays switched on and the ink gets small pushes, as in the [speed test](#panel-speed-test-42-v2-only); if you haven't met it yet, it asks a question or two first. The world slows down rather than leaving you behind. Esc pauses: *Ink* is how it's pushed (smooth, crisp or wild), *Time* can be set to move only when you do, and *Steady aim* turns a shot that nearly lines up into one that does, since what you see is a moment old. After ten minutes the panel gets a scrub, and leaving puts it back on its own settings. (The timings this is built on come from a real panel. The live game itself has so far only been played on a simulated one.)
+- **Still**, on every other panel. Each move is one ordinary refresh and nothing happens until you make it.
+
+| Key | Does |
+|---|---|
+| arrows, or **W A S D** | walk and turn (A and D step sideways) |
+| **Ctrl** or **F** | shoot |
+| **Space** or **E** | open doors, press switches |
+| **Enter** | whichever makes sense: shoots if there's something in the sights, opens if there isn't |
+| **Shift** | run |
+| **1**…**7**, **Tab** | weapons, the map |
+| **Esc** | pause (on the still kind: stop) |
+
+Your place is kept when you pause, when you leave, about once a minute, and at the start of every level. Saves are in `~/.local/share/ghostink/doom/`. The engine is its own program, under the GPL, in [`vendor/doom`](vendor/doom/README.md), with a list of everything that was changed.
 
 ### After Hours
 
@@ -469,9 +494,9 @@ If the panel stops answering (a loose BUSY wire, say), ghostink exits with a cle
 
 ### Panel speed test (4.2" V2 only)
 
-Apps → *Panel speed test* finds out how fast your panel can go before the picture turns to soup. It takes about five minutes: it asks which of four boxes went dark, walks you down the same corridor at nine settings, asks how each one looked, and keeps the answers in `~/.local/share/ghostink/speedtest.json`.
+Apps → *Panel speed test* finds out how fast your panel can go before the picture turns to soup. It takes about five minutes: it asks which of four boxes went dark (once; it remembers), walks you down the same corridor at eight settings, asks how each one looked, and keeps the answers in `~/.local/share/ghostink/speedtest.json`.
 
-It loads its own timing table into the controller, the way Waveshare's 4-gray mode does, and pushes the ink in shorter bursts than a normal refresh. The voltages are left exactly as Waveshare's driver sets them, every push is paid back by an equal one the other way, the data line stays within the controller's 20 MHz rating, and there's a limit on the total. Esc stops it at any point, and however it ends the panel is reset to its own settings and scrubbed. It's still harder on the ink than reading a book, and so far it has only met a simulated controller. How it works is written up in `ghostink/panels/turbo.py`.
+It loads its own timing table into the controller, the way Waveshare's 4-gray mode does, and pushes the ink in shorter bursts than a normal refresh. Waveshare's driver switches the drive voltages on again for every refresh, which on the first real panel it met cost 95 ms a time, twice as long as the push. Now they're switched on once and left on, if timing the chip shows that it allows that; if not, it goes the long way round. The voltages are left exactly as Waveshare's driver sets them, every push is paid back by an equal one the other way, the data line stays within the controller's 20 MHz rating, and there's a limit on the total. Esc stops it at any point, and however it ends the panel is reset to its own settings and scrubbed. It's still harder on the ink than reading a book. How it works is written up in `ghostink/panels/turbo.py`.
 
 ## Config
 
@@ -538,7 +563,8 @@ Tests:
 - `tests/test_dead_air.py`: Dead Air on the panel: Apps → Games, town and its rivals, duels (portraits, inspecting without spending a turn, a blocked hit, knockouts, forfeit, victory, save and resume), June's trade in separate home folders, packs, deck, Heat, a court objective and unlock, Signal and hidden cards from Reader, Writer, Web and Ghostie, every screen at six panel sizes, the art in an installed copy, and the terminal game
 - `tests/test_deck.py`: the shared look: how much of the panel an app gets, black and paper screens, what stays as drawn (faces, card art, QR codes), the parts bay by arrows and by two buttons, and that home to a black screen stays a quick refresh
 - `tests/test_launcher.py`, `tests/test_sleep_frame.py`: the launcher and menu at nine sizes, and the last frame before the panel sleeps
-- `tests/test_turbo.py`: the panel speed test on a simulated controller, through Waveshare's real driver: every way round the chip might be, no voltage touched, every push paid back, and the panel put right however it ends
+- `tests/test_turbo.py`: the panel speed test on a simulated controller, through Waveshare's real driver: every way round the chip might be, whether or not it lets the drive stay on, no voltage touched, every push paid back, and the panel put right however it ends
+- `tests/test_doom.py`: Doom from fetching the levels to the end of the game, against a pretend engine: built and rebuilt, saves, dying, the pause page, played live on the simulated controller (the ink has to end up exactly right), and a move at a time on seven sizes of panel. With `FREEDOOM=/folder/with/the/wads` it also builds the real engine and plays that
 - `tests/test_senses.py`: every accelerometer and humidity chip on a pretend I2C bus, NMEA from the textbook and from a noisy line, a GPS over a pseudo-terminal, UDP and a make-believe gpsd, gestures from synthetic motion, and what the shell does about each
 - `tests/test_field_kit.py`: the town, Navigator, Airwaves and Sensors, with a fake `nmcli`, `iw`, `ip` and `ping`, a local server pretending to be Overpass, QR codes read back by a decoder (needs OpenCV), the Starlight Navigator bridge on a pretend board, and every screen at seven panel sizes
 - `tests/test_sixth_light.py`: The Sixth Light from the launcher to the ending, walked with the arrow keys and following the NEXT sign: making a kid, fleeing and beating the Fare Gull, a reward offer that survives a restart and pays exactly once, a lost duel and its retry, quitting between two duels and in the middle of one, the door that opens a lamp at a time, all five rescues, the lens in several orders, a save from before the rooms existed, the reveal, the ending's lock, the way home from the dream, rematches and binder contracts, every screen at six panel sizes, and the campaign's own checker
@@ -565,4 +591,4 @@ The board shows the logo and icon designs for GhostPiOS.
 
 ## Credits
 
-Panel drivers: Waveshare's [e-Paper](https://github.com/waveshareteam/e-Paper) Python library, unmodified and pinned to one commit. Release zips include it in `vendor/waveshare_epd/`. In a git checkout, `install.sh` and the image builder fetch it with `vendor/fetch-waveshare.sh` (or run that yourself before the tests). See the license header in each driver file. Built on Raspberry Pi OS, labwc, wlroots, wayvnc and pyte. The shell's text is Terminus, a bitmap font by Dimitar Zhekov. The Web app finds articles with readability-lxml (Apache 2.0) when it's installed. Tides & weather uses NOAA's tide predictions and the National Weather Service's forecasts, and looks places up on OpenStreetMap's Nominatim (© OpenStreetMap contributors). Navigator's maps are OpenStreetMap data fetched through Overpass (© OpenStreetMap contributors, ODbL). Ghostie, its icons and the window styling come from Ghostie OS, by TheCatwoman.
+Panel drivers: Waveshare's [e-Paper](https://github.com/waveshareteam/e-Paper) Python library, unmodified and pinned to one commit. Release zips include it in `vendor/waveshare_epd/`. In a git checkout, `install.sh` and the image builder fetch it with `vendor/fetch-waveshare.sh` (or run that yourself before the tests). See the license header in each driver file. Built on Raspberry Pi OS, labwc, wlroots, wayvnc and pyte. The shell's text is Terminus, a bitmap font by Dimitar Zhekov. The Web app finds articles with readability-lxml (Apache 2.0) when it's installed. Tides & weather uses NOAA's tide predictions and the National Weather Service's forecasts, and looks places up on OpenStreetMap's Nominatim (© OpenStreetMap contributors). Navigator's maps are OpenStreetMap data fetched through Overpass (© OpenStreetMap contributors, ODbL). Doom's engine is id Software's, by way of Chocolate Doom and [doomgeneric](https://github.com/ozkl/doomgeneric) (GPL, in `vendor/doom` with its licence and our changes); the levels it fetches are [Freedoom](https://freedoom.github.io)'s (BSD-style licence, saved alongside them). Ghostie, its icons and the window styling come from Ghostie OS, by TheCatwoman.

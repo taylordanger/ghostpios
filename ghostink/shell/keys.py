@@ -119,6 +119,7 @@ class Keyboard:
     def __init__(self):
         self.events = queue.Queue()
         self.held = set()
+        self.watch = None              # called with (code, down) as each key goes down and comes up, as well as all this
         self.caps = False
         self.devices = {}
         self.abs_range = {}
@@ -129,6 +130,9 @@ class Keyboard:
     # -- decoding -------------------------------------------------------
     def raw(self, code, value):
         """value: 1 press, 2 auto-repeat, 0 release."""
+        watch = self.watch
+        if watch is not None and value != 2:
+            watch(code, bool(value))
         if value == 0:
             self.held.discard(code)
             return

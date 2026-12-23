@@ -2,10 +2,11 @@
 Waveshare's real driver.
 
 Whichever way round the real chip turns out to be, the test finds out and the
-picture comes out right. The voltages are never touched, nobody speaks while
-the chip's busy, every push is paid back, and however it ends (finished,
-stopped, unplugged, or on a panel that ignores us) the shell gets its panel
-back scrubbed and on its own settings.
+picture comes out right. It leaves the drive on between pushes if the chip
+allows it, and notices if it doesn't. The voltages are never touched, nobody
+speaks while the chip's busy, every push is paid back, and however it ends
+(finished, stopped, unplugged, or on a panel that ignores us) the shell gets
+its panel back scrubbed and on its own settings.
 
 Run: python3 tests/test_turbo.py
 """
@@ -102,7 +103,12 @@ class Person(queue.Queue):
         return "enter"
 
 
-def sit(says="3", stop_at=None, upside=False, **chip_kw):
+def sit(says="3", stop_at=None, upside=False, known=None, **chip_kw):
+    """The whole test, on a chip like that. `known` is what's in the results file beforehand."""
+    if os.path.exists(S.RESULTS):
+        os.remove(S.RESULTS)
+    if known:
+        S.keep(known)
     chip = fake_ssd1683.Chip(**chip_kw)
     fake_ssd1683.install(wire, chip)
     panel = WS.WavesharePanel("waveshare-4in2-v2", WS.PROFILES["waveshare-4in2-v2"])
@@ -123,7 +129,7 @@ def sit(says="3", stop_at=None, upside=False, **chip_kw):
 
     def settle(self, black):
         set0(self, black)
-        if black.sum() == 120 * 120:
+        if black.shape == (300, 400) and black.sum() == 120 * 120:
             c = chip.ink
             who.seen_square = c[100:200, 150:250].mean() > 0.9 and c[:80].mean() < 0.05
 
@@ -150,6 +156,10 @@ def sit(says="3", stop_at=None, upside=False, **chip_kw):
     return chip, who, test, charges
 
 
+T.Turbo.measure.__defaults__ = (2,)                             # the clock's a good one here
+MANY = len(S.plan({"frame_ms": {5: 8.0}}))
+
+
 def back_to_normal(chip):
     last = chip.fulls[-3:]
     return chip.lut is None and not chip.powered and last[0].all() and not last[1].any() and last[2].all() and chip.speeds[-1] <= 4_000_000
@@ -161,14 +171,16 @@ for plus in (True, False):
         chip, who, test, charges = sit(plus_black=plus, backwards=backwards)
         runs = test.out["runs"]
         name = f"black is {'+' if plus else '-'}, programs {'last' if backwards else 'first'} to first"
-        check(f"{name}: works it out, and finishes", not test.why and len(runs) == len(S.plan({"frame_ms": {5: 8.0}})) and who.seen_square)
+        check(f"{name}: works it out, and finishes", not test.why and len(runs) == MANY and who.seen_square)
         check("...never touching a voltage, never talking over it", chip.sins == [])
         check("...every push paid back by the end of each walk", len(charges) > 8 and max(charges[1:]) < 0.5)
         check("...and scrubbed, reset, powered down", back_to_normal(chip))
 fps = {(r["method"], r["push_ms"]): r["fps"] for r in runs}
 print("     " + ", ".join(f"{m} {p} ms: {v}/s" for (m, p), v in fps.items()))
-check("it measured the chip: 8 ms of dead time, and all four speeds", abs(test.out["dead_ms"] - 8) < 3
-      and set(test.out["frame_ms"]) == {50, 75, 100, 125} and abs(test.out["frame_ms"][100] - 10) < 1)
+check("it measured the chip: 25 ms of dead time switching on each time, 4 leaving it on, and all four speeds",
+      abs(test.out["was_ms"] - 25) < 3 and abs(test.out["dead_ms"] - 4) < 3 and test.out["quick"]
+      and set(test.out["frame_ms"]) == {"50", "75", "100", "125"} and abs(test.out["frame_ms"]["100"] - 10) < 1)
+check("the drive goes on once a walk, not once a push", chip.switched_on < 20 and chip.shows > 100)
 by = [r for r in runs if r["method"] == "pulse"]
 check("shorter pushes really are faster", by[-1]["push_ms"] < by[0]["push_ms"] / 3 and by[-1]["fps"] > by[0]["fps"] * 1.8
       and runs[-1]["fps"] > by[0]["fps"])
@@ -178,14 +190,38 @@ S.results_page(test.out).save(OUT + "/results.png")
 
 chip, who, test, _ = sit(rate_works=False)
 check("if the speed byte turns out to do nothing, it says so by the clock and works at the stock speed",
-      not test.why and set(test.out["frame_ms"]) == {50} and all(r["how"][2] == T.STOCK_RATE for r in test.out["runs"]))
+      not test.why and set(test.out["frame_ms"]) == {"50"} and all(r["how"][2] == T.STOCK_RATE for r in test.out["runs"]))
 chip, who, test, _ = sit(upside=True)
 check("mounted upside down", not test.why and who.seen_square)
+
+# --- leaving the drive on ----------------------------------------------------------------------------------------------
+busy, T.BUSY_LIMIT_S = T.BUSY_LIMIT_S, 0.8
+for quick, what in (("ignores", "won't push unless it's switched on each time"), ("hangs", "jams when it isn't switched on each time"),
+                    ("nothing", "keeps time but pushes nothing")):
+    chip, who, test, _ = sit(quick=quick)
+    check(f"a chip that {what}: done the old way instead", not test.why and not test.out["quick"] and who.seen_square
+          and len(test.out["runs"]) == MANY and abs(test.out["dead_ms"] - 25) < 3 and chip.sins == [])
+T.BUSY_LIMIT_S = busy
+
+# --- what it already knows ---------------------------------------------------------------------------------------------
+before = {"when": "2026-12-22 19:49", "panel": "waveshare-4in2-v2", "runs": [], "dead_ms": 95.4, "box": 4,
+          "frame_ms": {"50": 20.19, "75": 13.42, "100": 10.09, "125": 8.05}, "wire_20mhz": {"clean": True, "fps": 5.9}}
+chip, who, test, _ = sit(known=before)
+check("the last version's results: it remembers which box, and that the fast wire's clean", not test.why and "boxes" not in who.asked
+      and not any("SPECKLES" in q for q in who.asked) and 20_000_000 in chip.speeds and test.out["box"] == 4 and test.out["quick"])
+chip, who, test, _ = sit(known=before, plus_black=False)
+check("...but if that box is wrong now, it asks again", not test.why and "boxes" in who.asked and test.out["box"] != 4 and who.seen_square)
+met = S.Sitting(who, "x")
+t = T.Turbo(__import__("waveshare_epd.epd4in2_V2", fromlist=["EPD"]).EPD())
+who.asked = []
+m = met.meet(None, t)
+check("once met, a panel isn't asked about again", not who.asked and t.quick and t.blocks and set(m["frame_ms"]) == {2, 3, 4, 5})
 
 # --- the ways it can end -----------------------------------------------------------------------------------------------
 for stop in ("boxes", "SQUARE", "CORRIDOR", "HOW WAS IT", "SPECKLES"):
     chip, who, test, _ = sit(stop_at=stop)
     check(f"Esc at '{stop.lower()}': stopped, and back to normal", test.why == "stopped" and back_to_normal(chip) and not chip.sins)
+os.remove(S.RESULTS)
 real = fake_ssd1683.Chip.__init__
 
 
@@ -196,7 +232,7 @@ def deaf(self, *a, **k):
 
 fake_ssd1683.Chip.__init__ = deaf
 chip, who, test, _ = sit()
-check("a panel that ignores the table: gives up before pushing anything", "ignored" in test.why and back_to_normal(chip)
+check("a panel that ignores the table: gives up before pushing anything", "ignored" in test.why and not chip.powered
       and "boxes" not in who.asked)
 fake_ssd1683.Chip.__init__ = real
 busy, T.BUSY_LIMIT_S = T.BUSY_LIMIT_S, 0.3
@@ -205,7 +241,7 @@ go = fake_ssd1683.Chip._go
 
 def jam(self):
     go(self)
-    if self.shows == 40:
+    if self.shows == 60:
         self.shows += 1
         self.busy_until = time.perf_counter() + 0.6             # hangs, then comes back
 fake_ssd1683.Chip._go = jam

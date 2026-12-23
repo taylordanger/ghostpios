@@ -8,6 +8,10 @@ how it looked. The answers, and the measured speeds, are kept in
 
 What's being compared is in ../panels/turbo.py: one push per picture (`pulse`),
 or several small ones the picture can change its mind between (`nudge`).
+
+`Sitting` is the part anything else that drives the panel this way needs too
+(doom.py): asking you things on a screen the shell isn't running, and getting
+to know the panel once and remembering it.
 """
 
 import json
@@ -32,7 +36,7 @@ W, H = T.W, T.H
 RESULTS = os.path.expanduser("~/.local/share/ghostink/speedtest.json")
 WALK_S = 6.0                      # one walk down the corridor
 INK_LIMIT_S = 240                 # of actual pushing, however many times you say "again"
-LOOP_FPS = 30
+LOOP_FPS = 60
 VERDICTS = {"3": "good", "2": "playable", "1": "soup"}
 
 
@@ -115,19 +119,16 @@ def cockpit_label(im, big, small):
 
 
 # ============================================================================================================
+def frames_for(m, rate, ms):
+    """How many frames at `rate` come closest to `ms` of pushing."""
+    return max(1, min(T.MAX_PUSH_FRAMES, round(ms / m["frame_ms"][rate])))
+
+
 def plan(m):
     """[(method, frames, rate, depth)] to try, gentle to rude, from what `measure` found."""
-    rates = m["frame_ms"]
-    fine = max(rates)                                          # the quickest speed that's real: the finest steps
-    ms = rates[fine]
-
-    def frames(want):
-        return max(1, min(T.MAX_PUSH_FRAMES, round(want / ms)))
-    out = []
-    for total in (200, 140, 100, 70, 50):
-        out.append(("pulse", frames(total), fine, 1))
-    for push, depth in ((40, 4), (30, 4), (20, 6), (10, 10)):
-        out.append(("nudge", frames(push), fine, depth))
+    fine = max(m["frame_ms"])                                  # the quickest speed that's real: the finest steps
+    out = [("pulse", frames_for(m, fine, total), fine, 1) for total in (70, 48, 32, 24, 16)]
+    out += [("nudge", frames_for(m, fine, push), fine, depth) for push, depth in ((24, 2), (16, 3), (8, 6))]
     seen, keep = set(), []
     for o in out:                                               # a slow panel may round two of them together
         if o not in seen:
@@ -136,127 +137,50 @@ def plan(m):
     return keep
 
 
+def kept():
+    """What earlier sittings found out about this panel. {} if nothing did."""
+    try:
+        with open(RESULTS, encoding="utf-8") as fh:
+            out = json.load(fh)
+        return out if isinstance(out, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def keep(out):
+    try:
+        os.makedirs(os.path.dirname(RESULTS), exist_ok=True)
+        with open(RESULTS + ".tmp", "w", encoding="utf-8") as fh:
+            json.dump(out, fh, indent=1)
+        os.replace(RESULTS + ".tmp", RESULTS)
+    except OSError as exc:
+        log.info("couldn't keep the results: %s", exc)
+
+
 class Quit(Exception):
     pass
 
 
-class Test:
-    """The whole sitting, run on the mirror's thread. `keys` brings key names from the shell."""
+class Sitting:
+    """Someone in front of a borrowed panel. `keys` brings key names from the
+    shell, and everything here runs on the mirror's thread."""
+
+    LIGHT_WORK_S = 0                                          # pushing less than this only earns one white screen after
 
     def __init__(self, keys, name="", flip=False, clock=time.perf_counter):
         self.keys, self.name, self.flip, self.clock = keys, name, flip, clock
-        self.out = {"when": time.strftime("%Y-%m-%d %H:%M"), "panel": name, "runs": []}
         self.why = ""
 
-    # -- the panel, politely ---------------------------------------------------------------------------------------
     def ask(self, show, img, allowed):
         """An ordinary clean screen, and one of the keys it offers. Esc gives up."""
-        while not self.keys.empty():
-            self.keys.get_nowait()
+        self.quitting()                                       # anything pressed before now was about something else
         show(img)
-        while True:
-            k = self.keys.get()
-            if k == "esc":
-                raise Quit
-            if k in allowed:
-                return k
+        return self._key(allowed)
 
     def quitting(self):
         while not self.keys.empty():
             if self.keys.get_nowait() == "esc":
                 raise Quit
-
-    def __call__(self, show, panel):
-        t = None
-        try:
-            t = T.open_turbo(panel, self.flip)
-            self._sit(show, t)
-        except Quit:
-            self.why = "stopped"
-        except Exception as exc:  # noqa: BLE001  the shell gets its panel back whatever happens
-            log.exception("speed test")
-            self.why = str(exc)[:80] or type(exc).__name__
-        finally:
-            try:
-                if t is not None:
-                    t.leave()
-            except Exception as exc:  # noqa: BLE001  the full refresh below resets the chip anyway
-                log.info("leaving turbo: %s", exc)
-            for shade in (Wt, B, Wt):                          # scrub: the panel's own full refreshes, both ways
-                show(Image.new("1", (W, H), shade))
-            if self.out["runs"]:
-                self.save()
-
-    def save(self):
-        try:
-            os.makedirs(os.path.dirname(RESULTS), exist_ok=True)
-            with open(RESULTS + ".tmp", "w", encoding="utf-8") as fh:
-                json.dump(self.out, fh, indent=1)
-            os.replace(RESULTS + ".tmp", RESULTS)
-        except OSError as exc:
-            log.info("couldn't keep the results: %s", exc)
-
-    # -- the sitting --------------------------------------------------------------------------------------------------
-    def _sit(self, show, t):
-        show(notice("LISTENING TO THE PANEL", "Timing the chip. Nothing should move for a few seconds."))
-        guarded(t.enter)
-        m = t.measure()
-        t.leave()
-        self.out["dead_ms"] = round(m["dead_ms"], 1)
-        self.out["frame_ms"] = {T.RATE_HZ[r]: round(v, 2) for r, v in m["frame_ms"].items()}
-        stock = m["frame_ms"][T.STOCK_RATE]
-        while True:
-            show(boxes_page())
-            guarded(t.enter)
-            t.boxes(stock)
-            t.leave()
-            k = self._key("1234r0")
-            if k == "0":
-                raise RuntimeError("no box went dark: this panel doesn't take our table")
-            if k != "r":
-                break
-        t.learned(int(k) - 1)
-        # Prove it: a square that comes and goes, done in small pushes
-        show(Image.new("1", (W, H), Wt))
-        guarded(t.enter)
-        best = max(m["frame_ms"])
-        t.start(max(1, round(40 / m["frame_ms"][best])), best, 6)
-        square = np.zeros((H, W), bool)
-        square[90:210, 140:260] = True
-        t.settle(square)
-        time.sleep(0.8)
-        t.settle(np.zeros((H, W), bool))
-        t.leave()
-        if self.ask(show, question("DID A BLACK SQUARE COME AND GO?", ["y  yes, more or less", "n  no, something else"]),
-                    "yn") == "n":
-            raise RuntimeError("the pushes went the wrong way: tell Claude which box you picked")
-        self.out["box"] = int(k)
-        self.ask(show, question("NOW THE CORRIDOR", ["Six seconds at a time, faster each time.", "Then say how it looked.", "",
-                                                     "space  start      esc  stop at any point"]), (" ", "space", "enter"))
-        film = [np.asarray(corridor(i / LOOP_FPS), dtype=bool) for i in range(int(WALK_S * LOOP_FPS))]
-        runs = plan(m)
-        i, hz = 0, 10_000_000
-        while i < len(runs):
-            how = runs[i]
-            fps = self.walk(show, t, film, how, m, hz, f"{i + 1}/{len(runs)}")
-            k = self.ask(show, question(f"{how[0].upper()}, {fps:.1f} A SECOND. HOW WAS IT?", [
-                "3  good: I could read everything", "2  playable: smeary, but I knew what I was looking at",
-                "1  soup", "", "r  show me again"]), "123r")
-            if t.driven_s > INK_LIMIT_S:
-                break
-            if k == "r":
-                continue
-            self.note(how, m, fps, VERDICTS[k])
-            i += 1
-        best = self.best()
-        if best is not None and t.driven_s <= INK_LIMIT_S:      # the same again with the data line at its rated top speed
-            how = tuple(best["how"])
-            fps = self.walk(show, t, film, how, m, 20_000_000, "wire")
-            k = self.ask(show, question("SAME AGAIN, FASTER WIRE. ANY SPECKLES OR TEARS?", [
-                "n  no, it looked the same", "y  yes, there was junk on it"]), "ny")
-            self.out["wire_20mhz"] = {"clean": k == "n", "fps": round(fps, 1)}
-        self.save()
-        self.ask(show, results_page(self.out), (" ", "space", "enter"))
 
     def _key(self, allowed):
         """A key, with the panel left as it is."""
@@ -267,39 +191,187 @@ class Test:
             if k in allowed:
                 return k
 
+    def __call__(self, show, panel):
+        t = None
+        try:
+            t = T.open_turbo(panel, self.flip)
+            self._sit(show, t)
+        except Quit:
+            self.why = "stopped"
+        except Exception as exc:  # noqa: BLE001  the shell gets its panel back whatever happens
+            log.exception("borrowed panel")
+            self.why = str(exc)[:80] or type(exc).__name__
+        finally:
+            try:
+                if t is not None:
+                    t.leave()
+            except Exception as exc:  # noqa: BLE001  the full refresh below resets the chip anyway
+                log.info("leaving turbo: %s", exc)
+            if t is not None and t.driven_s:                   # scrub: the panel's own full refreshes, both ways
+                for shade in (Wt, B, Wt) if t.driven_s > self.LIGHT_WORK_S else (Wt,):
+                    show(Image.new("1", (W, H), shade))
+            self._after()
+
+    def _sit(self, show, t):
+        raise NotImplementedError
+
+    def _after(self):
+        pass
+
+    # -- getting to know the panel ----------------------------------------------------------------------------------
+    def meet(self, show, t, again=False):
+        """What this panel's chip does, with `t` set up to match: the dict from
+        Turbo.measure. Known already, unless it's to be done `again`.
+
+        One question for whoever's watching (did a square come and go?), and
+        one more the first time (which box went dark?)."""
+        old = kept()
+        try:
+            m = {k: old[k] for k in ("dead_ms", "was_ms", "quick")}
+            m["frame_ms"] = {r: old["frame_ms"][str(hz)] for r, hz in T.RATE_HZ.items() if str(hz) in old["frame_ms"]}
+            if not again and m["frame_ms"][T.STOCK_RATE] and old["proven"]:
+                t.quick = m["quick"]
+                t.learned(int(old["box"]) - 1)
+                return m
+        except (KeyError, TypeError, ValueError):
+            pass
+        show(notice("LISTENING TO THE PANEL", "Timing the chip. Nothing should move for ten seconds or so."))
+        guarded(t.enter)
+        m = t.measure()
+        t.leave()
+        box = was = old.get("box") if old.get("box") in (1, 2, 3, 4) else None
+        if was:
+            t.learned(was - 1)
+        if not was or not self._proven(show, t, m):
+            box = self._which_box(show, t, m)
+            t.learned(box - 1)
+            if box == was or not self._proven(show, t, m):
+                # The right box and still nothing: then it's leaving the drive on that doesn't take
+                if t.quick:
+                    t.quick = m["quick"] = False
+                    m["dead_ms"] = m["was_ms"]
+                if not self._proven(show, t, m):
+                    raise RuntimeError("the pushes went the wrong way: tell Claude which box you picked")
+        old.update(self.facts(m), box=box, proven=True, panel=self.name)
+        keep(old)
+        return m
+
+    @staticmethod
+    def facts(m):
+        return {"dead_ms": round(m["dead_ms"], 1), "was_ms": round(m["was_ms"], 1), "quick": m["quick"],
+                "frame_ms": {T.RATE_HZ[r]: round(v, 2) for r, v in m["frame_ms"].items()}}
+
+    def _which_box(self, show, t, m):
+        while True:
+            show(boxes_page())
+            guarded(t.enter)
+            t.quick = False                                     # the way that's sure to work
+            t.boxes(m["frame_ms"][T.STOCK_RATE])
+            t.quick = m["quick"]
+            t.leave()
+            k = self._key("1234r0")
+            if k == "0":
+                raise RuntimeError("no box went dark: this panel doesn't take our table")
+            if k != "r":
+                return int(k)
+
+    def _proven(self, show, t, m):
+        """A square that comes and goes, done in small pushes."""
+        show(Image.new("1", (W, H), Wt))
+        guarded(t.enter)
+        fine = max(m["frame_ms"])
+        t.start(frames_for(m, fine, 40), fine, 6)
+        square = np.zeros((H, W), bool)
+        square[90:210, 140:260] = True
+        t.settle(square)
+        time.sleep(0.8)
+        t.settle(np.zeros((H, W), bool))
+        t.leave()
+        return self.ask(show, question("DID A BLACK SQUARE COME AND GO?", ["y  yes, more or less", "n  no, something else"]),
+                        "yn") == "y"
+
+
+class Test(Sitting):
+    """The whole speed test."""
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.out = {}
+        self.runs = []
+
+    def _after(self):
+        if self.runs:
+            self.save()
+
+    def save(self):
+        self.out["runs"] = self.runs
+        keep(self.out)
+
+    # -- the sitting --------------------------------------------------------------------------------------------------
+    def _sit(self, show, t):
+        m = self.meet(show, t, again=True)
+        self.out = dict(kept(), when=time.strftime("%Y-%m-%d %H:%M"))
+        clean = (self.out.get("wire_20mhz") or {}).get("clean")
+        self.ask(show, question("NOW THE CORRIDOR", ["Six seconds at a time, faster each time.", "Then say how it looked.", "",
+                                                     "space  start      esc  stop at any point"]), (" ", "space", "enter"))
+        film = [~np.packbits(np.asarray(corridor(i / LOOP_FPS), dtype=bool), axis=1) for i in range(int(WALK_S * LOOP_FPS))]
+        runs = plan(m)
+        i, hz = 0, 20_000_000 if clean else 10_000_000
+        while i < len(runs):
+            how = runs[i]
+            fps = self.walk(show, t, film, how, hz, f"{i + 1}/{len(runs)}")
+            k = self.ask(show, question(f"{how[0].upper()}, {fps:.1f} A SECOND. HOW WAS IT?", [
+                "3  good: I could read everything", "2  playable: smeary, but I knew what I was looking at",
+                "1  soup", "", "r  show me again"]), "123r")
+            if t.driven_s > INK_LIMIT_S:
+                break
+            if k == "r":
+                continue
+            self.note(how, m, fps, VERDICTS[k])
+            i += 1
+        best = self.best()
+        if best is not None and not clean and t.driven_s <= INK_LIMIT_S:       # again, with the data line at its rated top speed
+            how = tuple(best["how"])
+            fps = self.walk(show, t, film, how, 20_000_000, "wire")
+            k = self.ask(show, question("SAME AGAIN, FASTER WIRE. ANY SPECKLES OR TEARS?", [
+                "n  no, it looked the same", "y  yes, there was junk on it"]), "ny")
+            self.out["wire_20mhz"] = {"clean": k == "n", "fps": round(fps, 1)}
+        self.save()
+        self.ask(show, results_page(self.out), (" ", "space", "enter"))
+
     def note(self, how, m, fps, verdict):
         method, frames, rate, depth = how
         push = frames * m["frame_ms"][rate]
-        self.out["runs"].append({"method": method, "push_ms": round(push), "depth": depth, "fps": round(fps, 1),
-                                 "to_black_ms": round((push + m["dead_ms"]) * depth), "verdict": verdict,
-                                 "how": list(how)})
+        self.runs.append({"method": method, "push_ms": round(push), "depth": depth, "fps": round(fps, 1),
+                          "to_black_ms": round(1000 / fps * (depth - 1) + push + m["dead_ms"]), "verdict": verdict,
+                          "how": list(how), "quick": m["quick"]})
         self.save()
 
     def best(self):
         """The fastest one you called good, or failing that, playable."""
         for v in ("good", "playable"):
-            runs = [r for r in self.out["runs"] if r["verdict"] == v]
+            runs = [r for r in self.runs if r["verdict"] == v]
             if runs:
                 return max(runs, key=lambda r: r["fps"])
         return None
 
-    def walk(self, show, t, film, how, m, hz, tag):
+    def walk(self, show, t, film, how, hz, tag):
         """Six seconds of corridor at one setting. Returns pictures a second."""
         method, frames, rate, depth = how
         label = cockpit_label(Image.new("1", (W, H), B), method.upper(), tag)
-        bar = np.asarray(label, dtype=bool)[252:]
+        bar = ~np.packbits(np.asarray(label, dtype=bool), axis=1)[252:]
         show(Image.new("1", (W, H), Wt))
         guarded(t.enter, hz)
-        t.start(frames, rate, depth)
+        t.start(frames, rate, depth, window=(0, 0, W, 248))
         n, t0 = 0, self.clock()
         while (now := self.clock() - t0) < WALK_S:
             pic = film[min(len(film) - 1, int(now * LOOP_FPS))].copy()
             pic[252:] = bar
-            t.step(~pic)
+            t.step(pic)
             n += 1
             self.quitting()
         took = self.clock() - t0
-        t.settle(~pic)
+        t.settle(pic)
         time.sleep(0.6)
         t.settle(np.zeros((H, W), bool))                      # back to white by the same road, so the charge comes out even
         t.leave()
@@ -368,7 +440,8 @@ def results_page(out):
         y += 16
     y = max(y + 6, 208)
     wire = out.get("wire_20mhz")
-    lines = [f"Dead time a push: {out['dead_ms']} ms.  A frame: " +
+    was = f", not {out['was_ms']}" if out.get("quick") else ""
+    lines = [f"Dead time a push: {out['dead_ms']} ms{was}.  A frame: " +
              ", ".join(f"{v} ms at {k} Hz" for k, v in out["frame_ms"].items())]
     if wire:
         lines.append(f"Data line at 20 MHz: {'clean' if wire['clean'] else 'junk, stay at 10'}, {wire['fps']} a second.")
@@ -414,7 +487,7 @@ class SpeedTestApp(App):
     def key(self, ev):
         if self.grabs:
             self.keys.put(ev.char.lower() if ev.char and ev.char.strip() else ev.name)
-            return True
+            return False                                      # the panel's not the shell's to draw on just now
         if ev.name == "enter" and not self.ready():
             self.keys = queue.Queue()
             m = self.shell.mirror
@@ -434,12 +507,8 @@ class SpeedTestApp(App):
         self.keys.put("esc")                                  # closed some other way: hand the panel back
 
     def saved(self):
-        try:
-            with open(RESULTS, encoding="utf-8") as fh:
-                out = json.load(fh)
-            return out if out["runs"] else None
-        except (OSError, ValueError, KeyError, TypeError):
-            return None
+        out = kept()
+        return out if out.get("runs") and out.get("when") else None
 
     def draw(self, img, d, box, focused):
         x0, y0, x1, y1 = box
@@ -449,7 +518,7 @@ class SpeedTestApp(App):
         out = self.saved()
         no = self.ready()
         lines = ["Pushes the ink faster than it's meant to go, to see where the picture falls apart.", "",
-                 "You'll walk down the same corridor about ten times and say how each one looked. Five minutes or so.", "",
+                 "You'll walk down the same corridor eight times and say how each one looked. Five minutes or so.", "",
                  "The voltages stay as they are, the pushes are kept even, and it scrubs the panel after. It's still "
                  "harder on the ink than reading a book.", ""]
         if self.test is not None and self.test.why:
