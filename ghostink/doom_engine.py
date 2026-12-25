@@ -9,22 +9,19 @@ No levels come with GhostPiOS. `fetch` gets Freedoom, which is free in every
 sense, and any .wad of your own in ~/doom is found too.
 """
 
-import concurrent.futures
 import glob
-import hashlib
 import logging
 import os
 import re
-import select
 import shutil
 import struct
-import subprocess
 import tempfile
-import time
-import urllib.request
 import zipfile
 
 import numpy as np
+
+from . import engines
+from .engines import Trouble, compiler, download
 
 log = logging.getLogger("ghostink.doom")
 
@@ -39,26 +36,12 @@ SIZE = 24_143_781
 WANTED = ("freedoom1.wad", "freedoom2.wad", "COPYING.txt", "CREDITS.txt")
 
 W, H = 320, 200                          # a page
-ANSWER_S = 15                            # it has never needed a hundredth of this
-
-
-class Trouble(RuntimeError):
-    """Something went wrong, in words fit for the screen."""
 
 
 # ============================================================================================================
 # Building it
-def _sources():
-    return sorted(glob.glob(os.path.join(SOURCE, "*.c")))
-
-
 def stamp():
-    """Changes when the engine's source does, so an update to it gets built."""
-    h = hashlib.sha256(" ".join(FLAGS).encode())
-    for path in _sources() + sorted(glob.glob(os.path.join(SOURCE, "*.h"))):
-        with open(path, "rb") as fh:
-            h.update(fh.read())
-    return h.hexdigest()[:12]
+    return engines.stamp(SOURCE, FLAGS)
 
 
 _stamp = None
@@ -74,54 +57,9 @@ def built():
     return os.access(program(), os.X_OK)
 
 
-def compiler():
-    return shutil.which("gcc") or shutil.which("cc") or shutil.which("clang")
-
-
 def build(say=lambda done, total: None, stop=lambda: False):
     """Compile it, with whatever this Pi has. `say(done, total)` as it goes; Trouble if it can't be done."""
-    cc = compiler()
-    if not cc:
-        raise Trouble("There's no C compiler here. sudo apt install gcc libc6-dev")
-    sources = _sources()
-    if not sources:
-        raise Trouble("The engine's source is missing. Run Update ghostpios.")
-    os.makedirs(HOME, exist_ok=True)
-    nice = ["nice", "-n", "10"] if shutil.which("nice") else []
-    with tempfile.TemporaryDirectory(prefix="build-", dir=HOME) as tmp:
-        def one(path):
-            if stop():
-                return None
-            obj = os.path.join(tmp, os.path.basename(path)[:-2] + ".o")
-            r = subprocess.run([*nice, cc, *FLAGS, "-c", path, "-o", obj], capture_output=True, text=True, cwd=tmp)
-            if r.returncode:
-                log.error("%s: %s", path, r.stderr)
-                raise Trouble(f"{os.path.basename(path)} wouldn't compile")
-            return obj
-        done = 0
-        say(0, len(sources) + 1)
-        with concurrent.futures.ThreadPoolExecutor(max(1, os.cpu_count() or 1)) as pool:
-            jobs = [pool.submit(one, s) for s in sources]
-            try:
-                for job in concurrent.futures.as_completed(jobs):
-                    job.result()
-                    done += 1
-                    say(done, len(sources) + 1)
-            except Trouble:
-                for job in jobs:
-                    job.cancel()
-                raise
-        if stop():
-            raise Trouble("stopped")
-        out = os.path.join(tmp, "ghostdoom")
-        r = subprocess.run([cc, *sorted(glob.glob(os.path.join(tmp, "*.o"))), "-o", out, "-lm"], capture_output=True, text=True, cwd=tmp)
-        if r.returncode:
-            log.error("linking: %s", r.stderr)
-            raise Trouble("it wouldn't link")
-        for old in glob.glob(os.path.join(HOME, "ghostdoom-*")):
-            os.unlink(old)
-        os.replace(out, program())
-    say(len(sources) + 1, len(sources) + 1)
+    engines.build(SOURCE, FLAGS, program(), say, stop, compiler())
 
 
 # ============================================================================================================
@@ -129,25 +67,13 @@ def build(say=lambda done, total: None, stop=lambda: False):
 def fetch(say=lambda done, total: None, stop=lambda: False, url=URL, sha=SHA256):
     """Freedoom, checked against the sum we know, into HOME."""
     os.makedirs(HOME, exist_ok=True)
-    part = os.path.join(HOME, "freedoom.zip.part")
+    path = os.path.join(HOME, "freedoom.zip")
     if shutil.disk_usage(HOME).free < 120_000_000:
         raise Trouble("The card's nearly full. The levels need 85 MB while they unpack.")
-    h, done = hashlib.sha256(), 0
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "ghostpios"})
-        with urllib.request.urlopen(req, timeout=30) as src, open(part, "wb") as dst:
-            total = int(src.headers.get("Content-Length") or SIZE)
-            while chunk := src.read(1 << 17):
-                if stop():
-                    raise Trouble("stopped")
-                h.update(chunk)
-                dst.write(chunk)
-                done += len(chunk)
-                say(done, total)
-        if h.hexdigest() != sha:
-            raise Trouble("That download wasn't what it should have been. Nothing was kept.")
+        download(url, sha, path, say, stop, SIZE)
         folder = os.path.join(HOME, FREEDOOM)
-        with zipfile.ZipFile(part) as z, tempfile.TemporaryDirectory(prefix="levels-", dir=HOME) as tmp:
+        with zipfile.ZipFile(path) as z, tempfile.TemporaryDirectory(prefix="levels-", dir=HOME) as tmp:
             for name in WANTED:
                 with z.open(f"{FREEDOOM}/{name}") as src, open(os.path.join(tmp, name), "wb") as dst:
                     shutil.copyfileobj(src, dst)
@@ -158,8 +84,8 @@ def fetch(say=lambda done, total: None, stop=lambda: False, url=URL, sha=SHA256)
         log.warning("levels: %s", exc)
         raise Trouble(f"Couldn't fetch the levels: {getattr(exc, 'reason', exc)}"[:90]) from exc
     finally:
-        if os.path.exists(part):
-            os.unlink(part)
+        if os.path.exists(path):
+            os.unlink(path)
 
 
 class Wad:
@@ -261,100 +187,58 @@ class State:
         self.message = data[96:160].split(b"\0")[0].decode("latin1")
 
 
-class Engine:
+class Engine(engines.Piped):
     """A game in progress, or about to be. `state` and `page` are how things stand.
 
     The page is 200 rows of 40 bytes, a bit a dot, and 1 is black."""
 
     def __init__(self, wad, aim=3, exe=None):
         self.wad = wad
-        self.folder = wad.folder
-        os.makedirs(os.path.join(self.folder, "saves"), exist_ok=True)
-        self.log = os.path.join(self.folder, "log.txt")
-        with open(self.log, "wb") as err:
-            self.p = subprocess.Popen([exe or program(), "-iwad", wad.path, "-nogui", "-mb", "32"], stdin=subprocess.PIPE,
-                                      stdout=subprocess.PIPE, stderr=err, cwd=self.folder, bufsize=0)
-        self.size = _ANSWER
         self.state = self.page = None
+        os.makedirs(os.path.join(wad.folder, "saves"), exist_ok=True)
+        super().__init__([exe or program(), "-iwad", wad.path, "-nogui", "-mb", "32"], _ANSWER, wad.folder)
+        self.start()
         try:
-            self._answer()
             self.aim(aim)
         except Trouble:
             self.close()
             raise
 
-    def _answer(self):
-        buf, fd, end = bytearray(), self.p.stdout.fileno(), time.monotonic() + ANSWER_S
-        while len(buf) < self.size:
-            if not select.select([fd], [], [], max(0, end - time.monotonic()))[0]:
-                raise Trouble("the engine stopped answering")
-            got = os.read(fd, self.size - len(buf))
-            if not got:
-                raise Trouble(self._last_words())
-            buf += got
-        self.state = State(buf)
-        self.page = ~np.frombuffer(bytes(buf[160:]), np.uint8).reshape(H, W // 8)
+    def take(self, data):
+        self.state = State(data)
+        self.page = ~np.frombuffer(data[160:], np.uint8).reshape(H, W // 8)
         return self.state
-
-    def _last_words(self):
-        try:
-            self.p.wait(1)
-            with open(self.log, "rb") as fh:
-                lines = [ln.strip() for ln in fh.read()[-2000:].decode("latin1").splitlines() if ln.strip()]
-            return f"the engine gave up: {lines[-1]}"[:100] if lines else "the engine gave up"
-        except (OSError, subprocess.TimeoutExpired):
-            return "the engine gave up"
-
-    def _send(self, *data):
-        try:
-            self.p.stdin.write(bytes(data))
-        except (OSError, ValueError) as exc:
-            raise Trouble(self._last_words()) from exc
-        return self._answer()
 
     def step(self, tics, events=()):
         """Let `tics` 35ths of a second pass. `events`: (key, down), a key being a name in KEYS or a character."""
         pairs = [(1 if down else 0, KEYS[k] if k in KEYS else ord(k)) for k, down in events][-60:]
-        return self._send(ord("T"), max(1, min(35, tics)), len(pairs), *[b for p in pairs for b in p])
+        return self.send(ord("T"), max(1, min(35, tics)), len(pairs), *[b for p in pairs for b in p])
 
     def new(self, skill, episode, number):
-        return self._send(ord("N"), skill, episode, number)
+        return self.send(ord("N"), skill, episode, number)
 
     def save(self, slot):
-        self._send(ord("S"), slot)
+        self.send(ord("S"), slot)
         return os.path.exists(self.saved(slot))
 
     def load(self, slot):
         if not os.path.exists(self.saved(slot)):
             raise Trouble("there's nothing saved there")
-        return self._send(ord("L"), slot)
+        return self.send(ord("L"), slot)
 
     def aim(self, steps):
-        return self._send(ord("A"), steps)
+        return self.send(ord("A"), steps)
 
     def lines(self, how):
         """The seams and cracks on walls and floors: 2 draws them all, 3 leaves them out while the picture's turning."""
-        return self._send(ord("D"), how)
+        return self.send(ord("D"), how)
 
     def view(self, blocks):
         """How much of the page to draw on: 11 is all of it, 10 down to 3 smaller and smaller (see `window`)."""
-        return self._send(ord("V"), blocks)
+        return self.send(ord("V"), blocks)
 
     def saved(self, slot):
         return self.wad.saved(slot)
-
-    def close(self):
-        try:
-            self.p.stdin.write(b"Q")
-            self.p.stdin.close()
-        except (OSError, ValueError):
-            pass
-        try:
-            self.p.wait(1)
-        except subprocess.TimeoutExpired:
-            self.p.kill()
-            self.p.wait()
-        self.p.stdout.close()
 
 
 _ANSWER = 160 + W * H // 8

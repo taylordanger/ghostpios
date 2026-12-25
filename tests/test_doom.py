@@ -706,7 +706,7 @@ else:
     def leave_by(wad, episode, number):
         story = D.Story(D.Order(wad, episode, number, 1))
         try:
-            story.eng._send(ord("X"))
+            story.eng.send(ord("X"))
             was, going = story.s.state, story.onward()
             return was, going, story.s.map, story.over
         finally:

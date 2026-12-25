@@ -22,7 +22,6 @@ import queue
 import threading
 import time
 
-import numpy as np
 from PIL import Image, ImageDraw
 
 from .. import doom_engine as E
@@ -31,21 +30,16 @@ from ..panels import turbo as T
 from . import deck, gfx
 from .appbase import App
 from .gfx import B, F12, F12B, F14B, Wt
+from .live import (AUTOSAVE_S, ENTER, ESC, H, LESS, MORE, PUSH_MS, PUSHES, SCRUB_AFTER_S, STILL_PUSH_MS, W, LiveGame, Menu, bits,
+                   screen)
 from .pet import draw_ghost
-from .speedtest import Quit, Sitting, frames_for, kept
 
 log = logging.getLogger("ghostink.doom")
 
-W, H = T.W, T.H
 WIN = (40, 22, 360, 222)                 # where the picture goes: the x's on multiples of 8, so its bytes drop straight in
-PUSHES = (16, 24, 32, 40, 48, 64, 80)    # ms a push. Shorter is quicker, longer is cleaner
-PUSH_MS = 40
-STILL_PUSH_MS = 80                       # when nothing's in a hurry
 SKILLS = ("Just haunting", "A little fright", "Properly scared", "Grave mistake", "Unholy")
 AUTOSAVE, FRESH, YOURS = 0, 1, 2         # save slots: every so often, the start of this level, when you ask
 TICRATE = 35
-SCRUB_AFTER_S = 600                      # of play
-AUTOSAVE_S = 60
 ICONS = {
     "heart": gfx.HEART_S,
     "shield": ["XXXXXXX", "X  X  X", "X  X  X", "XXXXXXX", " X X X ", "  XXX  "],
@@ -80,11 +74,6 @@ def remember(**kw):
 
 def sorted_box(x0, y0, x1, y1):
     return min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)
-
-
-def bits(img):
-    """A PIL picture as packed rows, a bit a dot, 1 for black: what the panel wants."""
-    return ~np.packbits(np.asarray(img.convert("1"), dtype=bool), axis=1)
 
 
 # ============================================================================================================
@@ -209,20 +198,7 @@ class Cockpit:
 
 
 # ============================================================================================================
-# Full pages, for when the game's waiting on you. Drawn for the panel being pushed by hand: no greys, big shapes.
-def screen(title, foot=""):
-    im = Image.new("1", (W, H), B)
-    d = ImageDraw.Draw(im)
-    d.line([(10, 40), (268, 40), (280, 28), (390, 28)], fill=Wt)
-    d.line([(10, 43), (269, 43), (281, 31), (390, 31)], fill=Wt)
-    gfx.big_text(im, (12, 5), title, scale=2, anchor="la", invert=True)
-    if foot:
-        d.line([(10, 280), (390, 280)], fill=Wt)
-        d.text((390, 284), foot, font=F12, fill=Wt, anchor="ra")
-    gfx.slashes(d, 12, 285, 8, n=3, w=3, gap=3, ink=Wt)
-    return im, d
-
-
+# Full pages, for when the game's waiting on you
 def splash(label, title):
     im = Image.new("1", (W, H), B)
     d = ImageDraw.Draw(im)
@@ -231,44 +207,6 @@ def splash(label, title):
     d.text((200, 182), f"{label}  {title}".strip().upper(), font=F14B, fill=Wt, anchor="ma")
     d.text((200, 276), "Ctrl or F shoots. Space opens doors. Esc stops for a breath.", font=F12, fill=Wt, anchor="ma")
     return im
-
-
-class Menu:
-    """Rows to pick from. `rows` is [(id, label, value)]; left and right change a value, enter picks."""
-
-    def __init__(self, title, rows, notes=(), mood="content"):
-        self.title, self.rows, self.notes, self.mood, self.at = title, rows, notes, mood, 0
-
-    def key(self, name):
-        """(id, "go" | -1 | 1) or None."""
-        if name in ("up", "w"):
-            self.at = (self.at - 1) % len(self.rows)
-        elif name in ("down", "s", "tab"):
-            self.at = (self.at + 1) % len(self.rows)
-        elif name in ("left", "right", "a", "d"):
-            return self.rows[self.at][0], -1 if name in ("left", "a") else 1
-        elif name in ("enter", "space", " "):
-            return self.rows[self.at][0], "go"
-        return None
-
-    def draw(self, sprites, turn=0):
-        im, d = screen(self.title, "arrows, then enter")
-        y, pitch = 56, 24 if len(self.rows) < 8 else 22
-        for i, (_, label, value) in enumerate(self.rows):
-            on = i == self.at
-            if on:
-                d.polygon([(14, y - 3), (296, y - 3), (288, y + 17), (14, y + 17)], fill=Wt)
-            ink = B if on else Wt
-            d.text((24, y), label, font=F14B, fill=ink)
-            if value:
-                d.text((284, y), f"< {value} >" if on else value, font=F14B, fill=ink, anchor="ra")
-            y += pitch
-        y = max(y + 6, 206)
-        for ln in [w for t in self.notes for w in gfx.wrap(t, 270)][:3]:
-            d.text((24, y), ln, font=F12, fill=Wt)
-            y += 14
-        draw_ghost(im, sprites, self.mood, 314, 150, 4, turn, invert=True)
-        return im
 
 
 def tally(state, label, title):
@@ -468,52 +406,38 @@ def note(wad, slot=AUTOSAVE):
 # Keys, by Linux's numbers, for playing live: held means held
 CODES = {103: "up", 17: "up", 108: "down", 31: "down", 105: "left", 106: "right", 30: "sleft", 32: "sright", 51: "sleft", 52: "sright",
          29: "fire", 97: "fire", 33: "fire", 57: "use", 18: "use", 42: "run", 54: "run", 15: "map", 50: "map"}
-ESC, ENTER, L = 1, 28, 38
-LESS, MORE = (12, 74), (13, 78)          # - and =, and the ones on the number pad
+L = 38
 LETTERS = {code: ch for start, row in ((16, "qwertyuiop"), (30, "asdfghjkl"), (44, "zxcvbnm")) for code, ch in enumerate(row, start)}
 DIGITS = {code: str((code - 1) % 10) for code in range(2, 12)}
 
 
-class Live(Sitting):
-    """A game on the borrowed panel, on the mirror's thread."""
+class Live(LiveGame):
+    """Doom on the borrowed panel."""
 
-    LIGHT_WORK_S = 20
+    WINDOW = WIN
 
     def __init__(self, keys, held, order, sprites=None, name="", flip=False, clock=time.perf_counter):
-        super().__init__(keys, name, flip, clock)
-        self.held, self.o, self.sprites = held, order, sprites       # `held` brings (code, down) as keys go down and up
-        self.fps = self.best_fps = 0.0
-        self.down = set()                                             # engine keys held
+        super().__init__(keys, held, sprites, name, flip, clock)
+        self.o, self.push = order, order.push
         self.enter_is = "use"
-        self.closing = self.was_dead = False
+        self.was_dead = False
         self.story = None
 
     # -- the panel ------------------------------------------------------------------------------------------------
-    def _go(self, t, shown):
-        """(Re)start pushing by hand, with the panel showing `shown` (packed)."""
-        fine = max(self.m["frame_ms"])
-        self.frame_ms = self.m["frame_ms"][fine]
-        frames = frames_for(self.m, fine, STILL_PUSH_MS if self.o.still else self.o.push)
-        t.start(frames, fine, T.finish(frames * self.frame_ms), window=WIN, shown=shown)
+    def remember(self, **kw):
+        remember(**kw)
 
-    def _refeel(self, t, page):
-        t.settle(page)
-        self._go(t, page)
+    def push_ms(self):
+        return STILL_PUSH_MS if self.o.still else self.push
 
     def _dial(self, t, page, by):
-        """Quicker or cleaner. True if there was any further to go."""
-        i = PUSHES.index(self.o.push) + by
-        if not 0 <= i < len(PUSHES):
-            return False
-        self.o.push = PUSHES[i]
-        remember(push=self.o.push)
-        self._refeel(t, page)
-        return True
+        moved = super()._dial(t, page, by)
+        self.o.push = self.push
+        return moved
 
     def _sit(self, show, t):
         self.m = self.meet(show, t)
-        clean = (kept().get("wire_20mhz") or {}).get("clean", True)
-        hz = 20_000_000 if clean else 10_000_000
+        hz = self.hz()
         label, title = self.o.wad.label(self.o.episode, self.o.number), self.o.wad.title(self.o.episode, self.o.number)
         if self.o.resume and (n := note(self.o.wad)):
             label, title = self.o.wad.label(n["episode"], n["map"]), self.o.wad.title(n["episode"], n["map"])
@@ -527,16 +451,6 @@ class Live(Sitting):
             self._play(show, t, hz)
         finally:
             self.story.close()
-
-    def flash(self, t, page, ms, whole=False):
-        only = None
-        if not whole:
-            only = np.zeros((H, W // 8), np.uint8)
-            only[WIN[1]:WIN[3], WIN[0] // 8:WIN[2] // 8] = 255
-        t.flash(page, ms, self.frame_ms, only)
-        if whole:
-            t.settle(page)
-        self.dirt, self.flashed = 0, self.clock()
 
     # -- keys -------------------------------------------------------------------------------------------------------
     def _keys(self):
@@ -682,16 +596,6 @@ class Live(Sitting):
         self.flash(t, self._page(), 100, whole=True)
 
     # -- not playing ----------------------------------------------------------------------------------------------
-    def _wait_key(self, t):
-        """A key's name. The drive goes off if it's a long time coming."""
-        while True:
-            if self.closing:
-                raise Quit
-            try:
-                return self.keys.get(timeout=1.0)
-            except queue.Empty:
-                t.idle()
-
     def _between(self, show, t, s):
         """The tally, or the end. True to go on playing."""
         story = self.story
@@ -718,13 +622,8 @@ class Live(Sitting):
         return False
 
     def _scrub(self, show, t, hz):
-        """Off, a few of the panel's own full refreshes, and back on."""
         self.story.keep()
-        t.leave()
-        for shade in (Wt, B):
-            show(Image.new("1", (W, H), shade))
-        guarded(t.enter, hz)
-        self._go(t, np.full((H, W // 8), 255, np.uint8))
+        super()._scrub(show, t, hz)
 
     def _pause(self, show, t, hz, title="", notes=()):
         """False to stop playing. Runs on the same quick pushes, so it answers like a game's menu ought to."""
@@ -789,11 +688,6 @@ class Live(Sitting):
         self.was_dead = False
         self.flash(t, self._page(), 100, whole=True)
         return True
-
-    def _forget(self):
-        """Keys pressed before now were for something else."""
-        while not self.keys.empty():
-            self.keys.get_nowait()
 
 
 # ============================================================================================================

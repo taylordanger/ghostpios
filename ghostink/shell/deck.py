@@ -76,6 +76,8 @@ GLYPHS["speedtest"] = _etch("  XXXXX  ", " X  X  X ", "X  X X  X", "X     X X", 
                             "  XXXXX  ")
 GLYPHS["doom"] = _etch("X       X", "XX     XX", "XXXXXXXXX", " XXXXXXX ", " X XXX X ", " X  X  X ", " XXXXXXX ", "  X X X  ",
                        "  X X X  ")
+GLYPHS["gameboo"] = _etch(" XXXXXXX ", "XX     XX", "X  X X  X", "X  X X  X", "X       X", "XX     XX", "X XXXX XX", "   XX X  ",
+                          "X XXXXXXX")
 GLYPHS["network"] = GLYPHS["airwaves"]
 GLYPHS["update-ghostpios"] = GLYPHS["ghostie"]
 

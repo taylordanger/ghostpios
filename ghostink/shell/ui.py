@@ -458,6 +458,8 @@ class Shell:
                 self.pointer_on = True
                 self.px, self.py = self.W / 2, self.H / 2
                 self.say(["Mouse found:", ev.name[:22], "Hello, little cursor."], 10)
+            elif "controller" in ev.what:
+                self.say(["Controller found:", ev.name[:22], "It works everywhere."], 8)
             elif "keyboard" in ev.what and len(self.inputs) > 1 and not self.toast:
                 self.say(["Keyboard found:", ev.name[:22]], 6)
         else:

@@ -1,9 +1,13 @@
-"""Keyboards and mice, read straight from Linux (no X, no Wayland).
+"""Keyboards, mice and game controllers, read straight from Linux (no X, no Wayland).
 
-Every keyboard and mouse the Pi sees, USB or Bluetooth, hot-plugged too, is
-grabbed so the text console underneath doesn't also get them. Presses turn
-into KeyEvents with the modifiers applied (US layout for now); the mouse
-turns into MouseEvents. Both arrive in order on one queue.
+Every one the Pi sees, USB or Bluetooth, hot-plugged too, is grabbed so the
+text console underneath doesn't also get them. Presses turn into KeyEvents with
+the modifiers applied (US layout for now); the mouse turns into MouseEvents.
+Both arrive in order on one queue.
+
+A controller's stick and pad are the arrow keys, its bottom button is Enter and
+its right one is Esc, so it'll drive anything here. A game that's watching the
+keys go down and up (`Keyboard.watch`) gets the buttons by their own numbers.
 """
 
 import logging
@@ -44,6 +48,14 @@ NAMES = {ESC: "esc", BACKSPACE: "backspace", TAB: "tab", ENTER: "enter", KPENTER
          PAGEDOWN: "pagedown", INSERT: "insert", DELETE: "delete", LEFTMETA: "super", RIGHTMETA: "super",
          COMPOSE: "menu", **F_KEYS}
 
+# A controller's buttons, by where they are: Linux's numbers again
+SOUTH, EAST, NORTH, WEST, SHOULDER_L, SHOULDER_R, SELECT, START, GUIDE = 304, 305, 307, 308, 310, 311, 314, 315, 316
+PAD_NAMES = {SOUTH: "enter", EAST: "esc", START: "enter", GUIDE: "esc", SHOULDER_L: "pageup", SHOULDER_R: "pagedown", SELECT: "tab"}
+NAMES.update(PAD_NAMES)
+PAD_ARROWS = {544: UP, 545: DOWN, 546: LEFT, 547: RIGHT}
+# The cheap ones only number theirs. This is how the usual SNES-shaped ones are wired
+PLAIN_PAD = {288: NORTH, 289: EAST, 290: SOUTH, 291: WEST, 292: SHOULDER_L, 293: SHOULDER_R, 296: SELECT, 297: START}
+
 TERM_SEQ = {"enter": "\r", "backspace": "\x7f", "tab": "\t", "esc": "\x1b",
             "up": "\x1b[A", "down": "\x1b[B", "right": "\x1b[C", "left": "\x1b[D",
             "home": "\x1b[H", "end": "\x1b[F", "insert": "\x1b[2~", "delete": "\x1b[3~",
@@ -56,7 +68,7 @@ TERM_SEQ = {"enter": "\r", "backspace": "\x7f", "tab": "\t", "esc": "\x1b",
 BTN_LEFT, BTN_RIGHT, BTN_MIDDLE, BTN_TOUCH = 272, 273, 274, 330
 BUTTONS = {BTN_LEFT: "left", BTN_RIGHT: "right", BTN_MIDDLE: "middle", BTN_TOUCH: "left"}
 REL_X, REL_Y, REL_HWHEEL, REL_WHEEL = 0, 1, 6, 8
-ABS_X, ABS_Y = 0, 1
+ABS_X, ABS_Y, HAT_X, HAT_Y = 0, 1, 16, 17
 
 
 @dataclass
@@ -76,7 +88,7 @@ class MotionEvent:
 @dataclass
 class DeviceEvent:
     kind: str                 # added | removed
-    what: str                 # keyboard | mouse | touch | keyboard + mouse ...
+    what: str                 # keyboard | mouse | touch | controller | keyboard + mouse ...
     name: str
 
 
@@ -123,6 +135,7 @@ class Keyboard:
         self.caps = False
         self.devices = {}
         self.abs_range = {}
+        self.pads = {}                 # path: {axis: (middle, how far either way counts, which arrow's down)}
         self.motion = {}
         self.kinds = {}
         self.stop = threading.Event()
@@ -156,6 +169,27 @@ class Keyboard:
         if name is None:
             return
         self.events.put(KeyEvent(code, name, char, ctrl, alt, shift))
+
+    # -- controllers ----------------------------------------------------------
+    def pad(self, path, axes):
+        """A controller at `path`, whose `axes` are {axis: (lowest, highest)}."""
+        self.pads[path] = {a: [(lo + hi) / 2, max(0.5, (hi - lo) / 4), None] for a, (lo, hi) in axes.items() if a in (ABS_X, ABS_Y, HAT_X, HAT_Y)}
+
+    def _lean(self, path, axis, value):
+        """A stick or a pad has moved: that's an arrow going down, or coming up, or nothing."""
+        state = self.pads[path].get(axis)
+        if state is None:
+            return
+        middle, far, was = state
+        less, more = (LEFT, RIGHT) if axis in (ABS_X, HAT_X) else (UP, DOWN)
+        reach = far * (0.7 if was else 1)                       # a stick has to come back a bit further than it went
+        now = less if value < middle - reach else more if value > middle + reach else None
+        if now != was:
+            state[2] = now
+            if was:
+                self.raw(was, 0)
+            if now:
+                self.raw(now, 1)
 
     # -- mouse ----------------------------------------------------------------
     def mouse(self, kind, **kw):
@@ -207,9 +241,12 @@ class Keyboard:
                 is_kbd = ecodes.KEY_A in keys and ecodes.KEY_Z in keys
                 is_mouse = REL_X in rel and REL_Y in rel and BTN_LEFT in keys
                 is_abs = ABS_X in absaxes and ABS_Y in absaxes and (BTN_TOUCH in keys or BTN_LEFT in keys)
-                if not (is_kbd or is_mouse or is_abs):
+                is_pad = not (is_kbd or is_mouse or is_abs) and (SOUTH in keys or (289 in keys and ABS_X in absaxes))
+                if not (is_kbd or is_mouse or is_abs or is_pad):
                     dev.close()
                     continue
+                if is_pad:
+                    self.pad(path, {a: (i.min, i.max) for a in absaxes for i in (dev.absinfo(a),)})
                 if is_abs and not is_mouse:
                     ax, ay = dev.absinfo(ABS_X), dev.absinfo(ABS_Y)
                     self.abs_range[path] = ((ax.min, ax.max), (ay.min, ay.max))
@@ -219,7 +256,7 @@ class Keyboard:
                     log.warning("could not grab %s; it will also reach the console", dev.name)
                 self.devices[path] = dev
                 what = " + ".join(w for w, on in (("keyboard", is_kbd), ("mouse", is_mouse),
-                                                  ("touch", is_abs and not is_mouse)) if on)
+                                                  ("touch", is_abs and not is_mouse), ("controller", is_pad)) if on)
                 self.kinds[path] = (what, dev.name)
                 log.info("%s connected: %s", what, dev.name)
                 self.events.put(DeviceEvent("added", what, dev.name))
@@ -228,6 +265,12 @@ class Keyboard:
 
     def _feed(self, path, ev, ecodes):
         """One evdev event -> keys, buttons, or motion gathered until SYN_REPORT."""
+        if path in self.pads:
+            if ev.type == ecodes.EV_KEY:
+                self.raw(PAD_ARROWS.get(ev.code) or PLAIN_PAD.get(ev.code, ev.code), ev.value)
+            elif ev.type == ecodes.EV_ABS:
+                self._lean(path, ev.code, ev.value)
+            return
         acc = self.motion.setdefault(path, {"dx": 0, "dy": 0, "ax": None, "ay": None, "wheel": 0})
         if ev.type == ecodes.EV_KEY:
             if ev.code in BUTTONS:
@@ -292,8 +335,10 @@ class Keyboard:
                     log.info("disconnected: %s", dev.name)
                     self.devices.pop(path, None)
                     what, name = self.kinds.pop(path, ("device", dev.name))
+                    self.pads.pop(path, None)
+                    for code in list(self.held):               # nobody's going to let go of them now
+                        self.raw(code, 0)
                     self.events.put(DeviceEvent("removed", what, name))
-                    self.held.clear()
 
 
 def lo_differs(code):

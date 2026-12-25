@@ -57,6 +57,7 @@ from .navigator import NavigatorApp  # noqa: E402
 from .sensors import SensorsApp  # noqa: E402
 from .speedtest import SpeedTestApp  # noqa: E402
 from .doom import DoomApp  # noqa: E402
+from .gameboo import GameBooApp  # noqa: E402
 
 
 # --- terminal -----------------------------------------------------------------
@@ -892,7 +893,8 @@ BUILT_IN = [("web", "Web"), ("feeds", "Feeds"), ("tides", "Tides & weather"), ("
 # Games get their own heading, after the Pi's tools (as in the Dead Air handoff's launcher patch).
 # The field kit: what the Pi can hear, feel and find.
 FIELD = [("navigator", "Navigator (GPS)"), ("airwaves", "Airwaves (Wi-Fi tools)"), ("sensors", "Sensors & level")]
-GAMES = [("deadair", "Dead Air Trading Club"), ("sixthlight", "The Sixth Light"), ("doom", "Doom"), ("adventures", "Adventures")]
+GAMES = [("deadair", "Dead Air Trading Club"), ("sixthlight", "The Sixth Light"), ("gameboo", "Game Boo"), ("doom", "Doom"),
+         ("adventures", "Adventures")]
 # Text programs with no menu entry of their own, listed when they're installed.
 TEXT_PROGRAMS = [("w3m (text web)", ["w3m", "https://lite.duckduckgo.com/lite/"], "w3m"),
                  ("Lynx (text web)", ["lynx", "https://lite.duckduckgo.com/lite/"], "lynx")]
@@ -1087,7 +1089,7 @@ class AppsApp(App):
              "speedtest": "How fast can the ink go? For science, and Doom.", "navigator": "Where you are, on a map that works offline.",
              "airwaves": "Who's on the air, and how good your signal is.", "sensors": "Damp, tilt and tremors.",
              "deadair": "Card duels in Port Signal, after midnight.", "sixthlight": "Dead Air's story. Mind the gull.",
-             "doom": "Yes, that one. On e-paper.",
+             "doom": "Yes, that one. On e-paper.", "gameboo": "Game Boy cartridges, on paper.",
              "adventures": "Text adventures, played with frotz.", "settings": "Raspberry Pi OS's own settings.",
              "network": "Join and manage Wi-Fi networks.", "update-ghostpios": "Fetch the newest GhostPiOS and restart.",
              "update": "Every package on the Pi, brought up to date."}
@@ -1183,7 +1185,7 @@ def _settings(shell):
 
 APP_TYPES = {"deadair": DeadAirApp, "sixthlight": SixthLightApp, "clock": ClockApp, "web": WebApp, "feeds": FeedsApp,
              "tides": TidesApp, "inbox": InboxApp, "writer": WriterApp, "airwaves": AirwavesApp,
-             "navigator": NavigatorApp, "sensors": SensorsApp, "speedtest": SpeedTestApp, "doom": DoomApp,
+             "navigator": NavigatorApp, "sensors": SensorsApp, "speedtest": SpeedTestApp, "doom": DoomApp, "gameboo": GameBooApp,
              "bench": BenchApp, "adventures": AdventuresApp, "gallery": GalleryApp, "timer": TimerApp,
              "shelf": ShelfApp, "terminal": TerminalApp, "notes": NotesApp, "stats": StatsApp, "files": FilesApp,
              "reader": ReaderApp, "ghostie": GhostieApp, "apps": AppsApp, "settings": _settings}

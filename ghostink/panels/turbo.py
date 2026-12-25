@@ -214,6 +214,22 @@ class Turbo:
         self.fired = time.perf_counter()
         return s
 
+    # -- a photograph -------------------------------------------------------------------------------------------------
+    def develop(self, shades):
+        """Nothing quick about this one: the panel's own four greys, from Waveshare's table, a few seconds of it.
+
+        `shades` is 300 rows of 400, from 0 for white to 3 for black. The planes come out as the driver's
+        display_4Gray would make them, only it takes them a dot at a time. Leave first, and afterwards nobody can
+        say where the ink's got to, so give it an ordinary full refresh before pushing it about again."""
+        if self.epd.Init_4Gray() == -1:
+            raise RuntimeError("panel init failed (SPI not enabled?)")
+        if self.flip:
+            shades = shades[::-1, ::-1]
+        for ram, bright in ((0x24, (0, 2)), (0x26, (0, 1))):
+            self.epd.send_command(ram)
+            self.epd.send_data2(np.packbits((shades == bright[0]) | (shades == bright[1]), axis=1).tobytes())
+        self.epd.TurnOnDisplay_4GRAY()
+
     # -- finding out ------------------------------------------------------------------------------------------------
     def _clock(self, rate, goes):
         """(seconds a frame, seconds of everything else), from tables of two lengths in which every pixel rests."""

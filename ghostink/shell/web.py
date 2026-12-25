@@ -564,13 +564,18 @@ GAMES_DIR = os.path.expanduser("~/games")
 GAME_EXT = (".z1", ".z2", ".z3", ".z4", ".z5", ".z6", ".z7", ".z8", ".zblorb", ".zlb")
 
 
+CARTS_DIR = os.path.expanduser("~/gameboy")
+
+
 def destination(name, ctype=""):
-    """Where a downloaded file belongs: books, games, or Downloads."""
+    """Where a downloaded file belongs: books, games, cartridges, or Downloads."""
     low = name.lower()
     if ctype == "application/epub+zip" or low.endswith(".epub"):
         return BOOKS_DIR
     if low.endswith(GAME_EXT):
         return GAMES_DIR
+    if low.endswith((".gb", ".gbc")):
+        return CARTS_DIR
     return DOWNLOADS
 
 
@@ -910,6 +915,9 @@ class WebApp(App):
             from .adventures import play
             play(self.shell, url.split(":", 2)[2])
             return
+        if what == "cart":
+            self.shell.open_app("gameboo", path=url.split(":", 2)[2])
+            return
         if remember and self.doc is not None:
             self._push()
         st = self.state
@@ -977,6 +985,9 @@ class WebApp(App):
         if folder == GAMES_DIR:
             return note_doc(final, "Saved to your games", [f"{os.path.basename(path)} ({_human(size)}) is in ~/games."],
                             [("Play it now", f"ghostink:game:{path}", None)]), None
+        if folder == CARTS_DIR:
+            return note_doc(final, "Saved to your cartridges", [f"{os.path.basename(path)} ({_human(size)}) is in ~/gameboy."],
+                            [("Play it now", f"ghostink:cart:{path}", None)]), None
         if folder == BOOKS_DIR:
             return note_doc(final, "Saved to your books", [f"{os.path.basename(path)} ({_human(size)}) is in ~/books."],
                             [("Read it now", f"ghostink:reader:{path}", None)]), None
