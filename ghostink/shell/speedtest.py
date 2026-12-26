@@ -227,37 +227,30 @@ class Sitting:
         """What this panel's chip does, with `t` set up to match: the dict from
         Turbo.measure. Known already, unless it's to be done `again`.
 
-        One question for whoever's watching (did a square come and go?), and
-        one more the first time (which box went dark?)."""
+        The stopwatch finds out most of it. Which way is black takes someone
+        looking, once: `_arrow`."""
         old = kept()
-        try:
-            m = {k: old[k] for k in ("dead_ms", "was_ms", "quick")}
-            m["frame_ms"] = {r: old["frame_ms"][str(hz)] for r, hz in T.RATE_HZ.items() if str(hz) in old["frame_ms"]}
-            if not again and m["frame_ms"][T.STOCK_RATE] and old["proven"]:
-                t.quick = m["quick"]
-                t.learned(int(old["box"]) - 1)
-                return m
-        except (KeyError, TypeError, ValueError):
-            pass
-        show(notice("LISTENING TO THE PANEL", "Timing the chip. Nothing should move for ten seconds or so."))
-        guarded(t.enter)
-        m = t.measure()
-        t.leave()
-        box = was = old.get("box") if old.get("box") in (1, 2, 3, 4) else None
-        if was:
-            t.learned(was - 1)
-        if not was or not self._proven(show, t, m):
-            box = self._which_box(show, t, m)
-            t.learned(box - 1)
-            if box == was or not self._proven(show, t, m):
-                # The right box and still nothing: then it's leaving the drive on that doesn't take
-                if t.quick:
-                    t.quick = m["quick"] = False
-                    m["dead_ms"] = m["was_ms"]
-                if not self._proven(show, t, m):
-                    raise RuntimeError("the pushes went the wrong way: tell Claude which box you picked")
-        old.update(self.facts(m), box=box, proven=True, panel=self.name)
-        keep(old)
+        m = None if again else self.known(old)
+        black = old.get("black") if m else None
+        if m is None:
+            show(notice("LISTENING TO THE PANEL", "Timing the chip. Nothing should move for ten seconds or so."))
+            guarded(t.enter)
+            m = t.measure()
+            t.leave()
+        t.quick = m["quick"]
+        if black not in (0, 1):
+            black = self._arrow(show, t, m)
+            if black is None and t.quick:                       # it kept time and moved nothing: it wants switching on for every push
+                t.quick = m["quick"] = False
+                m["dead_ms"] = m["was_ms"]
+                black = self._arrow(show, t, m)
+            if black is None:
+                raise RuntimeError("no arrow turned up: this panel doesn't take our pushes")
+            for gone in ("box", "proven"):                      # how it used to ask, which you could get wrong without knowing
+                old.pop(gone, None)
+            old.update(self.facts(m), black=black, panel=self.name)
+            keep(old)
+        t.black = black
         return m
 
     @staticmethod
@@ -265,34 +258,32 @@ class Sitting:
         return {"dead_ms": round(m["dead_ms"], 1), "was_ms": round(m["was_ms"], 1), "quick": m["quick"],
                 "frame_ms": {T.RATE_HZ[r]: round(v, 2) for r, v in m["frame_ms"].items()}}
 
-    def _which_box(self, show, t, m):
-        while True:
-            show(boxes_page())
-            guarded(t.enter)
-            t.quick = False                                     # the way that's sure to work
-            t.boxes(m["frame_ms"][T.STOCK_RATE])
-            t.quick = m["quick"]
-            t.leave()
-            k = self._key("1234r0")
-            if k == "0":
-                raise RuntimeError("no box went dark: this panel doesn't take our table")
-            if k != "r":
-                return int(k)
+    @staticmethod
+    def known(old):
+        """`facts` the other way round, or None if they're not all there."""
+        try:
+            m = {k: old[k] for k in ("dead_ms", "was_ms", "quick")}
+            m["frame_ms"] = {r: old["frame_ms"][str(hz)] for r, hz in T.RATE_HZ.items() if str(hz) in old["frame_ms"]}
+        except (KeyError, TypeError):
+            return None
+        return m if m["frame_ms"].get(T.STOCK_RATE) else None
 
-    def _proven(self, show, t, m):
-        """A square that comes and goes, done in small pushes."""
-        show(Image.new("1", (W, H), Wt))
+    def _arrow(self, show, t, m):
+        """1 or 0, for `Turbo.black`, or None if pushing does nothing.
+
+        Two arrows get pushed opposite ways, and only the one that went black can be seen. So there's no
+        wrong answer to give: if it's not the one we meant, then we had black the wrong way round. The pushes
+        stay well away from the words."""
+        show(arrow_page())
         guarded(t.enter)
         fine = max(m["frame_ms"])
-        t.start(frames_for(m, fine, 40), fine, T.finish(40))
-        square = np.zeros((H, W), bool)
-        square[90:210, 140:260] = True
-        t.settle(square)
-        time.sleep(0.8)
-        t.settle(np.zeros((H, W), bool))
+        frames = frames_for(m, fine, 40)
+        t.start(frames, fine, T.finish(frames * m["frame_ms"][fine]))
+        t.either(arrow(-1), arrow(1))
         t.leave()
-        return self.ask(show, question("DID A BLACK SQUARE COME AND GO?", ["y  yes, more or less", "n  no, something else"]),
-                        "yn") == "y"
+        self.quitting()                                         # there was nothing to see until now, so that wasn't the answer
+        k = self._key(("left", "right", "n"))
+        return None if k == "n" else t.black if k == "left" else 1 - t.black
 
 
 class Test(Sitting):
@@ -414,16 +405,21 @@ def question(title, lines):
     return im
 
 
-def boxes_page():
-    im = Image.new("1", (W, H), Wt)
-    d = ImageDraw.Draw(im)
-    for n in range(4):
-        x, y = n % 2 * 200, n // 2 * 150
-        gfx.big_text(im, (x + 100, y + 30), str(n + 1), scale=3)
-    for i, ln in enumerate(("One of these is about to go dark.", "Press its number.  r: again  0: none did")):
-        w = int(d.textlength(ln, font=F12B))
-        d.text((200 - w // 2, 136 + i * 14), ln, font=F12B, fill=B)
+def arrow_page():
+    im, d = _page("ONE QUICK QUESTION")
+    for i, ln in enumerate(("The panel's about to print an arrow, all by itself.", "Press the arrow key that points the same way.")):
+        d.text((24, 40 + i * 20), ln, font=F12B, fill=B)
+    d.text((24, 282), "n: nothing turned up", font=F12, fill=B)
+    d.text((388, 282), "esc: stop and go home", font=F12, fill=B, anchor="ra")
     return im
+
+
+def arrow(way):
+    """The dots of a fat arrow in that page's empty half, -1 for left (and on the left) or 1 for right."""
+    im = Image.new("1", (W, H), 0)
+    ImageDraw.Draw(im).polygon([(200 + way * x, 178 + y) for x, y in
+                                ((165, 0), (95, -62), (95, -28), (30, -28), (30, 28), (95, 28), (95, 62))], fill=1)
+    return np.asarray(im, dtype=bool)
 
 
 def results_page(out):

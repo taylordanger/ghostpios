@@ -224,7 +224,7 @@ check("the end of the game is the end", again.s.state == E.ENDING and not again.
 again.close()
 
 # --- live, on a pretend panel ----------------------------------------------------------------------------------------------
-KNOWN = {"dead_ms": 4.0, "was_ms": 95.0, "quick": True, "proven": True, "box": 4, "wire_20mhz": {"clean": True},
+KNOWN = {"dead_ms": 4.0, "was_ms": 95.0, "quick": True, "black": 1, "wire_20mhz": {"clean": True},
          "frame_ms": {"50": 20.0, "75": 13.33, "100": 10.0, "125": 8.0}}
 UP, FIRE, USE, ENTER, ESC, L, SHIFT = 103, 29, 57, 28, 1, 38, 42
 LETTER = {ch: code for code, ch in D.LETTERS.items()}
@@ -292,7 +292,7 @@ def fresh():
 
 for flip in (False, True):
     fresh()
-    sat = Sat(D.Order(one), flip=flip, plus_black=not flip, known=dict(KNOWN, box=3 if flip else 4))
+    sat = Sat(D.Order(one), flip=flip, plus_black=not flip, known=dict(KNOWN, black=0 if flip else 1))
     name = "upside down: " if flip else ""
     check(name + "it's playing, asking nothing", sat.playing() and sat.keys.empty())
     check(name + "the ink settles on exactly what it should show", sat.right())
@@ -441,7 +441,6 @@ def leftovers(ms, depth):
     t = T.Turbo(__import__("waveshare_epd.epd4in2_V2", fromlist=["EPD"]).EPD())
     t.enter()
     t.quick = True
-    t.learned(3)
     was = np.zeros((300, 400), bool)
     was[:, ::3] = True
     chip.ink[:] = was

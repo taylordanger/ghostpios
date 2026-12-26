@@ -7,6 +7,12 @@ setting here: which voltage is black, which way round the four programs go,
 whether the speed byte works, and what it does when asked to push without
 being switched on again (`quick`: "yes", or it "ignores" that, or "hangs", or
 takes just as long and pushes "nothing").
+
+After every push it swaps its two memories over. So does the real one: it's
+how a quick refresh that only sends the new picture still knows the old one.
+For two versions this file didn't, and the tests passed while a real panel
+filled up with other people's rectangles. `swaps=False` for one that doesn't.
+
 Anything a careful driver shouldn't do is written down in `sins`.
 """
 
@@ -22,10 +28,11 @@ WINDOW = {0x44: 2, 0x45: 4, 0x4E: 1, 0x4F: 2}                                   
 
 class Chip:
     def __init__(self, plus_black=True, backwards=True, rate_works=True, dead_ms=25, quick_ms=4, quick="yes",
-                 black_ms=130, waste_ms=0, full_s=0.02):
+                 black_ms=130, waste_ms=0, full_s=0.02, swaps=True):
         self.plus_black, self.backwards, self.rate_works, self.quick = plus_black, backwards, rate_works, quick
         self.dead, self.quick_dead, self.black_ms, self.full_s = dead_ms / 1000, quick_ms / 1000, black_ms, full_s
         self.waste_ms = waste_ms                                 # of every push, before the ink gets going
+        self.swaps = swaps                                       # the two memories change places after every push
         self.ink = np.zeros((H, W), np.float32)                  # 0 white, 1 black
         self.charge = np.zeros((H, W), np.float32)               # ms of push, signed, since the last full refresh
         self.ram = {0x24: np.full((H, W // 8), 255, np.uint8), 0x26: np.full((H, W // 8), 255, np.uint8)}
@@ -141,6 +148,8 @@ class Chip:
                 return
             self.shows += 1
             self._table(self.quick_dead if quick else self.dead, push=not quick or self.quick == "yes")
+            if self.swaps:
+                self.ram[0x24], self.ram[0x26] = self.ram[0x26], self.ram[0x24]
         else:
             self.sins.append(f"unknown sequence {self.seq:#x}")
 

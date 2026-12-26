@@ -350,7 +350,7 @@ for size, scale in (((396, 230), 1), ((790, 440), 3), ((330, 300), 2)):
 check("too small a panel: says what it needs", "160 by 144" in trouble(G.Still, G.Order(ours), (250, 90)))
 
 # --- live, on a pretend panel ----------------------------------------------------------------------------------------------------------
-KNOWN = {"dead_ms": 4.0, "was_ms": 95.0, "quick": True, "proven": True, "box": 4, "wire_20mhz": {"clean": True},
+KNOWN = {"dead_ms": 4.0, "was_ms": 95.0, "quick": True, "black": 1, "wire_20mhz": {"clean": True},
          "frame_ms": {"50": 20.0, "75": 13.33, "100": 10.0, "125": 8.0}}
 CODE = {"esc": 1, "enter": 28, "left": 105, "right": 106, "up": 103, "down": 108, "x": 45, "c": 46, "v": 47, "p": 25, "r": 19, "f": 33, "-": 12, "=": 13}
 
@@ -412,7 +412,7 @@ class Sat:
 
 for flip in (False, True):
     shutil.rmtree(ours.folder, ignore_errors=True)
-    sat = Sat(G.Order(ours), flip=flip, plus_black=not flip, known=dict(KNOWN, box=3 if flip else 4))
+    sat = Sat(G.Order(ours), flip=flip, plus_black=not flip, known=dict(KNOWN, black=0 if flip else 1))
     name = "upside down: " if flip else ""
     check(name + "it's playing, asking nothing", sat.playing() and sat.keys.empty())
     check(name + "the ink settles on exactly what it should show", sat.right())
@@ -576,8 +576,9 @@ sh.apps.clear()
 inbox.open_item(sh, {"kind": "file", "path": mine})
 check("...and opening one opens it here", sh.apps[-1].kind == "gameboo" and sh.apps[-1].picked()[1].name == "Some Game")
 
-# the whole way through: the shell lends its panel, and gets it back
-S.keep(KNOWN)
+# the whole way through: the shell lends its panel, and gets it back. This panel was told which way is black by
+# an older version, which asked in a way that got the wrong answer
+S.keep({**{k: v for k, v in KNOWN.items() if k != "black"}, "box": 3, "proven": True})
 shutil.rmtree(ours.folder, ignore_errors=True)
 chip = fake_ssd1683.Chip(dead_ms=20, black_ms=30)
 panel = make_panel(chip)
@@ -591,12 +592,18 @@ app.sel = next(i for i, r in enumerate(app.rows) if r[0] == "cart" and r[1].name
 sh.render()
 check("on the 4.2\" V2 it's live", app.quick())
 key(sh, "enter")
-check("Enter: the panel's borrowed, and the keyboard's listened to directly", until(lambda: app.grabs and app.live.flashed, 15) and sh.keyboard.watch is not None)
+check("Enter: it asks which way is black, since what it was told can't be trusted", until(lambda: chip.ink[150:206, 110:170].mean() > 0.95, 15)
+      and chip.ink[150:206, 230:290].mean() < 0.05 and app.grabs and not app.live.flashed)
+time.sleep(0.2)
+key(sh, "left")
+check("...and then the panel's borrowed, and the keyboard's listened to directly", until(lambda: app.grabs and app.live.flashed, 15) and sh.keyboard.watch is not None)
 time.sleep(2.5)
 sh.keyboard.raw(28, 1)
 time.sleep(0.05)
 sh.keyboard.raw(28, 0)
 check("...and the game hears it", until(lambda: np.unpackbits(app.live._page(), axis=1)[267, 40:360].all()))
+check("...and black's black and white's white", until(lambda: ((chip.ink > 0.5) == np.unpackbits(app.live._page(), axis=1)).all(), 6)
+      and S.kept()["black"] == 1 and "box" not in S.kept())
 sh.keyboard.raw(1, 1)
 sh.keyboard.raw(1, 0)
 time.sleep(0.6)

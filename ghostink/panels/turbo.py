@@ -31,12 +31,13 @@ Pushing is only half of it. Waveshare's driver has the chip switch its drive
 voltages on for every refresh, which costs nearly a tenth of a second, more
 than the push itself. They can simply be left on: `fire` asks for them once,
 and after that only for the push. And only the part of the picture that
-changed goes down the wire.
+changed goes down the wire (`_write` has the catch: the chip swaps its two
+memories over after every push).
 
 What the datasheet's text leaves open is found out on the panel itself: which
-voltage is black (`boxes`, one look by a person), whether the speed byte is
-where it seems to be and whether the chip will push without being switched on
-again (`measure`, by timing pushes of nothing at all).
+way is black (`either`, one look by a person), whether the speed byte is where
+it seems to be and whether the chip will push without being switched on again
+(`measure`, by timing pushes of nothing at all).
 """
 
 import importlib
@@ -47,6 +48,9 @@ import numpy as np
 
 W, H = 400, 300
 HOLD, PLUS, MINUS = 0, 1, 2                       # a table's voltage codes: none, VSH1 (+15 V), VSL (-15 V)
+# The four pixel programs. A pixel's two bits pick one. Both set or both clear gets the first or the last, so
+# that's a push, one way or the other. One of each gets one in the middle: a rest, whichever of them is set.
+PROGRAMS = (PLUS, HOLD, HOLD, MINUS)
 RATE_HZ = {2: 50, 3: 75, 4: 100, 5: 125}          # what the speed byte should mean
 STOCK_RATE = 2
 MAX_PUSH_FRAMES = 40                              # nothing needs a longer push than this
@@ -102,14 +106,13 @@ class Turbo:
         self.hz = 10_000_000
         self.driven_s = 0.0                       # how long the ink's been pushed, all told
         self.fired = 0.0                          # when it last was
-        # Learned by `boxes`: codes are a pixel's (0x26, 0x24) bits as 0..3
-        self.black = self.white = self.hold = None
-        self.blocks = None
+        # Both bits set is a push towards black, going by where the pushes end up in Waveshare's table of greys.
+        # `either` lets someone make sure.
+        self.black = 1
         self.frames, self.rate = 1, STOCK_RATE
         self.depth = 1
         self.planes = [np.zeros((H, W // 8), np.uint8)]          # how far along each pixel is, in binary, lowest bit first
-        self.boxes_sent = 0
-        self._ram, self._last = {}, None
+        self._sent = self._last = None            # the two memories, and the table, as they last went down the wire
         self.regions = [(0, 0, W // 8, H)]
 
     # -- talking to it ---------------------------------------------------------------------------------------------
@@ -143,7 +146,7 @@ class Turbo:
         self.cmd(0x3C, 0x80)                      # leave the border alone
         self.speed(self.hz)
         self.on, self.powered = True, False
-        self._last, self._ram = None, {}
+        self._last = self._sent = None
 
     def leave(self):
         """Drive off. The next ordinary refresh resets the chip and its table with it."""
@@ -153,9 +156,9 @@ class Turbo:
             self.on = False
 
     def rest(self):
-        """Drive off, picture and all else as they were. The next push switches it on again."""
+        """Drive off, picture as it was. The next push switches it on again, and sends everything afresh."""
         if self.powered:
-            self.powered = False
+            self.powered, self._sent = False, None
             self.cmd(0x22, 0x83)
             self.cmd(0x20)
             self.wait()
@@ -173,27 +176,30 @@ class Turbo:
             self._last = want
         self.frames, self.rate = frames, rate
 
-    def _write(self, ram, plane):
-        """One of the chip's two memories, packed: only what's different from what it holds."""
-        old = self._ram.get(ram)
+    def _write(self, first, second):
+        """The chip's two memories, packed: in each region, the box round what's different from last time.
+
+        The same box for both, even if only one of them has anything new in it. After every push the chip swaps
+        its memories over ("RAM ping-pong", an option in the datasheet, and switched on in this panel): that's how,
+        on an ordinary quick refresh, it still knows what it showed before. So outside the box the bits are the
+        right ones in the wrong memories. A push is two bits alike and a rest is two that differ, so that makes no
+        odds, but update one memory without the other and it does."""
+        old, self._sent = self._sent, (first, second)
         for x0, y0, x1, y1 in self.regions:
-            new = plane[y0:y1, x0:x1]
             if old is not None:
-                diff = old[y0:y1, x0:x1] != new
+                diff = (old[0][y0:y1, x0:x1] ^ first[y0:y1, x0:x1]) | (old[1][y0:y1, x0:x1] ^ second[y0:y1, x0:x1])
                 rows = np.flatnonzero(diff.any(axis=1))
                 if not len(rows):
                     continue
                 cols = np.flatnonzero(diff.any(axis=0))
-                a, b, c, e = int(rows[0]), int(rows[-1]) + 1, int(cols[0]), int(cols[-1]) + 1
-                new, y0, x0, y1, x1 = new[a:b, c:e], y0 + a, x0 + c, y0 + b, x0 + e
-            self.cmd(0x44, x0, x1 - 1)
-            self.cmd(0x45, y0 & 0xFF, y0 >> 8, (y1 - 1) & 0xFF, (y1 - 1) >> 8)
-            self.cmd(0x4E, x0)
-            self.cmd(0x4F, y0 & 0xFF, y0 >> 8)
-            self.epd.send_command(ram)
-            self.epd.send_data2(new.tobytes())
-            self.boxes_sent += 1
-        self._ram[ram] = plane
+                x0, y0, x1, y1 = x0 + int(cols[0]), y0 + int(rows[0]), x0 + int(cols[-1]) + 1, y0 + int(rows[-1]) + 1
+            for ram, plane in ((0x24, first), (0x26, second)):
+                self.cmd(0x44, x0, x1 - 1)
+                self.cmd(0x45, y0 & 0xFF, y0 >> 8, (y1 - 1) & 0xFF, (y1 - 1) >> 8)
+                self.cmd(0x4E, x0)
+                self.cmd(0x4F, y0 & 0xFF, y0 >> 8)
+                self.epd.send_command(ram)
+                self.epd.send_data2(plane[y0:y1, x0:x1].tobytes())
 
     def _power(self):
         self.cmd(0x22, 0xC0)                      # clock and drive voltages on, and they stay on
@@ -247,8 +253,7 @@ class Turbo:
         it left on if this chip can (`quick`)."""
         driven = self.driven_s
         blank = np.zeros((H, W // 8), np.uint8)
-        self._write(0x24, blank)
-        self._write(0x26, blank.copy())
+        self._write(blank, blank)
         self.quick = False
         stock, was = self._clock(STOCK_RATE, goes)
         if stock <= 0.0005:
@@ -274,27 +279,13 @@ class Turbo:
         self.driven_s = driven                    # nothing was driven
         return {"dead_ms": dead * 1000, "was_ms": was * 1000, "quick": self.quick, "frame_ms": good}
 
-    def boxes(self, ms_per_frame, push_ms=220):
-        """On a white panel, push each quarter with a different pair of memory bits. One goes dark."""
-        codes = np.zeros((H, W), np.uint8)
-        for n in range(4):
-            codes[(n // 2) * 150:(n // 2) * 150 + 150, (n % 2) * 200:(n % 2) * 200 + 200] = n
-        if self.flip:
-            codes = codes[::-1, ::-1]
-        self.load((PLUS, MINUS, HOLD, HOLD), round(push_ms / ms_per_frame))
-        self._write(0x24, np.packbits(codes & 1 != 0, axis=1))
-        self._write(0x26, np.packbits(codes & 2 != 0, axis=1))
-        self.fire()
-
-    def learned(self, dark):
-        """What the dark quarter (0..3) says. The four programs belong to the
-        pairs of bits in order, one way round or the other, and the first got
-        PLUS and the second MINUS, so each quarter can mean only one thing."""
-        volts, order = {0: (PLUS, (0, 1, 2, 3)), 3: (PLUS, (3, 2, 1, 0)),
-                        1: (MINUS, (0, 1, 2, 3)), 2: (MINUS, (3, 2, 1, 0))}[dark]
-        other = MINUS if volts == PLUS else PLUS
-        self.blocks = (volts, HOLD, HOLD, other)
-        self.black, self.hold, self.white = order[0], order[1], order[3]
+    def either(self, one, other):
+        """Which way is black? After `start` on a white panel: push `one` all the way towards what we take for
+        black, and `other` all the way towards white. White can't get any whiter, so only one of the two turns up,
+        and which one says whether `self.black` is right."""
+        one, other = self._packed(one), self._packed(other)
+        for _ in range(self.depth):
+            self._push(one, other)
 
     # -- moving pictures ----------------------------------------------------------------------------------------------
     def start(self, frames, rate, depth, window=None, shown=None):
@@ -302,7 +293,7 @@ class Turbo:
 
         `window` (x0, y0, x1, y1, with the x's on multiples of 8) is where most
         of the changes will be: it goes down the wire apart from its frame."""
-        self.load(self.blocks, frames, rate)
+        self.load(PROGRAMS, frames, rate)
         self.depth = depth
         already = self._packed(shown) if shown is not None else np.zeros((H, W // 8), np.uint8)
         self.planes = [already.copy() if depth >> i & 1 else np.zeros((H, W // 8), np.uint8) for i in range(depth.bit_length())]
@@ -320,14 +311,8 @@ class Turbo:
         return _TURN[p[::-1, ::-1]] if self.flip else p
 
     def _push(self, darker, lighter):
-        # A pixel's two bits pick its program. The way the codes fall, one memory says who
-        # gets darker and the other who gets lighter, and one of the two is written inside out.
-        if self.black == 0:
-            self._write(0x24, ~darker)
-            self._write(0x26, lighter)
-        else:
-            self._write(0x24, darker)
-            self._write(0x26, ~lighter)
+        ones, zeros = (darker, lighter) if self.black else (lighter, darker)
+        self._write(ones, ~zeros)                 # both bits set for the ones, both clear for the zeros, one of each for the rest
         self.fire()
 
     def step(self, black):
@@ -354,23 +339,30 @@ class Turbo:
                 break
 
     def flash(self, black, push_ms, frame_ms, only=None):
-        """Everything away from this picture and back towards it, in two long
+        """Everything away from this picture and back to it, in two long
         pushes. Or not everything: `only` is a packed mask of what.
 
         A flash, for when something should flash. It also shakes loose whatever
-        a lot of short pushes have left behind. Each dot goes as far one way as
-        the other, so it owes nothing after, and however far along it was it
-        still is: `step` or `settle` finishes the picture."""
-        want = self._packed(black)
-        dark, light = want, ~want
+        a lot of short pushes have left behind. One of its pushes is as long as
+        a few ordinary ones and counts as that many, so the books still balance.
+        A dot that hasn't got where it's going yet doesn't turn back: it carries
+        on, if it has that far to go. If not it sits this out, since pushed past
+        the end it would look finished before it was, and leave a speck behind
+        if it was called back."""
+        want = np.unpackbits(self._packed(black), axis=1) > 0
+        at = sum(np.unpackbits(p, axis=1).astype(np.int8) << i for i, p in enumerate(self.planes))         # how far along they all are
+        there = at == np.where(want, self.depth, 0)
         if only is not None:
-            only = self._packed(only)
-            dark, light = dark & only, light & only
+            there &= np.unpackbits(self._packed(only), axis=1) > 0
+        n = max(1, min(self.depth, MAX_PUSH_FRAMES // self.frames, math.ceil(push_ms / (self.frames * frame_ms) - 0.1)))
         keep = self.frames, self.rate
-        self.load(self.blocks, max(1, min(MAX_PUSH_FRAMES, round(push_ms / frame_ms))), self.rate)
-        self._push(light, dark)
-        self._push(dark, light)
-        self.load(self.blocks, *keep)
+        self.load(PROGRAMS, n * self.frames, self.rate)
+        for to in (want ^ there, want):
+            darker, lighter = to & (at <= self.depth - n), ~to & (at >= n)
+            self._push(np.packbits(darker, axis=1), np.packbits(lighter, axis=1))
+            at = at + np.int8(n) * darker - np.int8(n) * lighter
+        self.planes = [np.packbits(at >> i & 1, axis=1) for i in range(len(self.planes))]
+        self.load(PROGRAMS, *keep)
 
 
 def supported(panel):

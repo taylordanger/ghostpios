@@ -2,7 +2,7 @@
 Waveshare's real driver.
 
 Whichever way round the real chip turns out to be, the test finds out and the
-picture comes out right. It leaves the drive on between pushes if the chip
+picture comes out right, dot for dot, every time it's finished. It leaves the drive on between pushes if the chip
 allows it, and notices if it doesn't. The voltages are never touched, nobody
 speaks while the chip's busy, every push is paid back, and however it ends
 (finished, stopped, unplugged, or on a panel that ignores us) the shell gets
@@ -64,6 +64,19 @@ check("227 bytes, laid out like Waveshare's own", len(t) == 227 and len(stock) =
       and all(t[(b * 6 + g) * 7 + k] == 1 for b in range(5) for g in range(6) for k in (0, 5, 6)))
 check("the common electrode rests; two programs push opposite ways", t[1] == 5 and t[43] == 0x45 and t[169] == 0x85)
 check("a longer push than makes sense is cut short", T.table((1, 2, 0, 0), 500)[1] == T.MAX_PUSH_FRAMES)
+
+
+def ends(program, dot):
+    """Where one of Waveshare's four grey programs leaves a dot, 0 the way MINUS goes and 1 the way PLUS does."""
+    for repeat, *phases, _, _ in (program[g * 7:g * 7 + 7] for g in range(6)):
+        for p in phases * repeat:
+            dot = min(1, max(0, dot + (0, 1, -1, 0)[p >> 6] * (p & 63) / 6))
+    return dot
+
+
+greys = [stock[b * 42:b * 42 + 42] for b in range(1, 5)]
+check("which way is black, by Waveshare's greys: white is both bits set, and gets the opposite of what we'd give it",
+      all(ends(greys[0], d) == 0 and ends(greys[3], d) == 1 for d in (0, 1)) and T.PROGRAMS[0] == T.PLUS and T.PROGRAMS[3] == T.MINUS)
 check("the voltage nobody uses, and made-up speeds, are refused", refused((3, 0, 0, 0), 5) and refused((1, 0, 0, 0), 5, 9)
       and refused((1, 0), 5))
 
@@ -77,25 +90,25 @@ class Person(queue.Queue):
     def __init__(self, chip, says="3", stop_at=None):
         super().__init__()
         self.chip, self.says, self.stop_at = chip, says, stop_at
-        self.asked, self.page, self.square = [], "", 0.0
+        self.asked, self.page, self.arrows, self.upside = [], "", [], False
+        self.wrong = 0                                          # dots, whenever a picture's meant to be finished
+
+    def looks(self):
+        return self.chip.ink[::-1, ::-1] if self.upside else self.chip.ink
 
     def get(self, *a, **k):
+        if not self.empty():                                    # pressed before they looked up
+            return super().get(False)
         q = self.page
         self.asked.append(q)
         if len(self.asked) > 200:
             raise RuntimeError(f"stuck on {q}")
         if self.stop_at and self.stop_at in q:
             return "esc"
-        if q == "boxes":
-            real_sleep(0.3)
-            dark = [self.chip.ink[y:y + 60, x + 20:x + 60].mean() for y in (80, 160) for x in (0, 200)]
-            self.dark = dark
-            if max(dark) < 0.5:
-                return "0"
-            n = int(np.argmax(dark))
-            return str(4 - n if getattr(self, "upside", False) else n + 1)
-        if "SQUARE" in q:
-            return "y" if self.seen_square else "n"
+        if q == "arrow":
+            left, right = (self.looks()[150:206, x:x + 60].mean() for x in (110, 230))
+            self.arrows.append("left" if left > 0.9 and right < 0.1 else "right" if right > 0.9 and left < 0.1 else "n")
+            return self.arrows[-1]
         if "HOW WAS IT" in q:
             return self.says
         if "SPECKLES" in q:
@@ -115,33 +128,33 @@ def sit(says="3", stop_at=None, upside=False, known=None, **chip_kw):
     panel._load = lambda: None
     panel._epd = __import__("waveshare_epd.epd4in2_V2", fromlist=["EPD"]).EPD()
     who = Person(chip, says, stop_at)
-    who.upside, who.seen_square = upside, False
+    who.upside = upside
     charges = []
-    q0, b0, set0, start0, r0 = S.question, S.boxes_page, T.Turbo.settle, T.Turbo.leave, S.results_page
+    q0, a0, set0, start0, r0 = S.question, S.arrow_page, T.Turbo.settle, T.Turbo.leave, S.results_page
 
     def question(title, lines):
         who.page = title
         return q0(title, lines)
 
-    def boxes():
-        who.page = "boxes"
-        return b0()
+    def arrow_page():
+        who.page = "arrow"
+        return a0()
 
     def settle(self, black):
         set0(self, black)
-        if black.shape == (300, 400) and black.sum() == 120 * 120:
-            c = chip.ink
-            who.seen_square = c[100:200, 150:250].mean() > 0.9 and c[:80].mean() < 0.05
+        want = black if black.shape == (300, 400) else np.unpackbits(black, axis=1) > 0
+        who.wrong = max(who.wrong, int(((who.looks() > 0.5) != want).sum()))
+        who.finished = getattr(who, "finished", 0) + 1
 
     def leave(self):
         start0(self)
-        if self.blocks is not None:
+        if who.page != "arrow":                                 # which is lopsided by nature, and scrubbed straight after
             charges.append(float(np.abs(chip.charge).max()))
 
     def results(out):
         who.page = "results"
         return r0(out)
-    S.question, S.boxes_page, T.Turbo.settle, T.Turbo.leave, S.results_page = question, boxes, settle, leave, results
+    S.question, S.arrow_page, T.Turbo.settle, T.Turbo.leave, S.results_page = question, arrow_page, settle, leave, results
     S.time.sleep = lambda s: None if s > 0.1 else real_sleep(s)
     test = S.Test(who, panel.name, flip=upside)
 
@@ -151,7 +164,7 @@ def sit(says="3", stop_at=None, upside=False, known=None, **chip_kw):
     try:
         test(show, panel)
     finally:
-        S.question, S.boxes_page, T.Turbo.settle, T.Turbo.leave, S.results_page = q0, b0, set0, start0, r0
+        S.question, S.arrow_page, T.Turbo.settle, T.Turbo.leave, S.results_page = q0, a0, set0, start0, r0
         S.time.sleep = real_sleep
     return chip, who, test, charges
 
@@ -171,7 +184,9 @@ for plus in (True, False):
         chip, who, test, charges = sit(plus_black=plus, backwards=backwards)
         runs = test.out["runs"]
         name = f"black is {'+' if plus else '-'}, programs {'last' if backwards else 'first'} to first"
-        check(f"{name}: works it out, and finishes", not test.why and len(runs) == MANY and who.seen_square)
+        check(f"{name}: one arrow, and it finishes", not test.why and len(runs) == MANY and who.asked.count("arrow") == 1
+              and test.out["black"] == (1 if plus == backwards else 0))
+        check(f"...every picture right, dot for dot, once it's finished ({who.finished} of them)", who.wrong == 0 and who.finished >= 2 * MANY)
         check("...never touching a voltage, never talking over it", chip.sins == [])
         check("...every push paid back by the end of each walk", len(charges) > 8 and max(charges[1:]) < 0.5)
         check("...and scrubbed, reset, powered down", back_to_normal(chip))
@@ -192,35 +207,114 @@ chip, who, test, _ = sit(rate_works=False)
 check("if the speed byte turns out to do nothing, it says so by the clock and works at the stock speed",
       not test.why and set(test.out["frame_ms"]) == {"50"} and all(r["how"][2] == T.STOCK_RATE for r in test.out["runs"]))
 chip, who, test, _ = sit(upside=True)
-check("mounted upside down", not test.why and who.seen_square)
+check("mounted upside down", not test.why and who.arrows == ["left"] and who.wrong == 0)
 
 # --- leaving the drive on ----------------------------------------------------------------------------------------------
 busy, T.BUSY_LIMIT_S = T.BUSY_LIMIT_S, 0.8
 for quick, what in (("ignores", "won't push unless it's switched on each time"), ("hangs", "jams when it isn't switched on each time"),
                     ("nothing", "keeps time but pushes nothing")):
     chip, who, test, _ = sit(quick=quick)
-    check(f"a chip that {what}: done the old way instead", not test.why and not test.out["quick"] and who.seen_square
+    check(f"a chip that {what}: done the old way instead", not test.why and not test.out["quick"] and who.wrong == 0
           and len(test.out["runs"]) == MANY and abs(test.out["dead_ms"] - 25) < 3 and chip.sins == [])
 T.BUSY_LIMIT_S = busy
+
+# --- a chip that swaps its memories, and one that doesn't -----------------------------------------------------------------
+
+
+def scribble(swaps, black, window):
+    """Little things moving about on a page that otherwise keeps still, with everything else that goes on in a game."""
+    chip = fake_ssd1683.Chip(plus_black=bool(black), swaps=swaps, dead_ms=0, quick_ms=0, black_ms=50, waste_ms=4)
+    chip._busy = lambda s: None
+    fake_ssd1683.install(wire, chip)
+    t = T.Turbo(__import__("waveshare_epd.epd4in2_V2", fromlist=["EPD"]).EPD())
+    t.black, t.quick = black, True
+    t.enter()
+    rng = np.random.default_rng(3)
+    base = rng.random((300, 400)) < 0.3
+    chip.ink[:] = base
+    t.start(5, 5, 4, window, base)
+    right, inks = True, []
+    for i in range(240):
+        page = base.copy()
+        for k in range(rng.integers(1, 4)):                     # a few of them, some of them no more than a dot
+            x, y, w, h = rng.integers(0, 380), rng.integers(0, 280), rng.choice([1, 8, 20]), rng.choice([1, 12, 20])
+            page[y:y + h, x:x + w] ^= rng.random((h, w)) < 0.6
+        t.step(page)
+        if i % 17 == 0:
+            t.flash(page, 60, 8.0)
+        if i % 29 == 0:
+            t.rest()
+        if i % 40 == 0:
+            t.settle(page)
+            right = right and (chip.ink == page).all()
+            base[rng.integers(0, 280):, rng.integers(0, 380):] ^= True            # somewhere else
+        if i % 61 == 0:
+            t.settle(page)
+            t.start(3 + i % 5, 5, 6, window, page)
+        inks.append(chip.ink.copy())
+    return right and not chip.sins, inks, chip.sent
+
+
+for black in (1, 0):
+    for window in (None, (40, 22, 360, 222)):
+        (ok1, a, sent), (ok2, b, _) = scribble(True, black, window), scribble(False, black, window)
+        check(f"black {black}, {'a window' if window else 'no window'}: the ink's the same all the way, whether or not the chip swaps its memories",
+              ok1 and ok2 and all((x == y).all() for x, y in zip(a, b)))
+check("...and most of the page never has to go down the wire", sent < 240 * 15000)
 
 # --- what it already knows ---------------------------------------------------------------------------------------------
 before = {"when": "2026-12-22 19:49", "panel": "waveshare-4in2-v2", "runs": [], "dead_ms": 95.4, "box": 4,
           "frame_ms": {"50": 20.19, "75": 13.42, "100": 10.09, "125": 8.05}, "wire_20mhz": {"clean": True, "fps": 5.9}}
 chip, who, test, _ = sit(known=before)
-check("the last version's results: it remembers which box, and that the fast wire's clean", not test.why and "boxes" not in who.asked
-      and not any("SPECKLES" in q for q in who.asked) and 20_000_000 in chip.speeds and test.out["box"] == 4 and test.out["quick"])
-chip, who, test, _ = sit(known=before, plus_black=False)
-check("...but if that box is wrong now, it asks again", not test.why and "boxes" in who.asked and test.out["box"] != 4 and who.seen_square)
-met = S.Sitting(who, "x")
-t = T.Turbo(__import__("waveshare_epd.epd4in2_V2", fromlist=["EPD"]).EPD())
-who.asked = []
-m = met.meet(None, t)
-check("once met, a panel isn't asked about again", not who.asked and t.quick and t.blocks and set(m["frame_ms"]) == {2, 3, 4, 5})
+check("the last version's results: it remembers that the fast wire's clean", not test.why and test.out["quick"]
+      and not any("SPECKLES" in q for q in who.asked) and 20_000_000 in chip.speeds)
+
+
+def meet(known, early=(), **chip_kw):
+    """A game sits down at a panel it's told that much about. What it asked, how many pushes that took, and is black black?"""
+    S.keep(known)
+    chip = fake_ssd1683.Chip(**chip_kw)
+    fake_ssd1683.install(wire, chip)
+    panel = WS.WavesharePanel("waveshare-4in2-v2", WS.PROFILES["waveshare-4in2-v2"])
+    panel._load = lambda: None
+    panel._epd = __import__("waveshare_epd.epd4in2_V2", fromlist=["EPD"]).EPD()
+    who, t = Person(chip), T.open_turbo(panel)
+    who.page = "arrow"
+    for k in early:
+        who.put(k)
+    m = S.Sitting(who, "x").meet(lambda img: panel.show_full(panel.encode(np.asarray(img.convert("1"), dtype=bool))), t)
+    shows = chip.shows
+    square = np.zeros((300, 400), bool)
+    square[90:210, 140:260] = True
+    chip.ink[:] = 0
+    t.enter()
+    t.start(5, 5, 4)
+    t.settle(square)
+    return who.asked, shows, bool(((chip.ink > 0.5) == square).all()), t.quick and set(m["frame_ms"]) == {2, 3, 4, 5}
+
+
+said = {**before, "was_ms": 95.4, "dead_ms": 12.0, "quick": True, "proven": True}
+for box in (1, 2, 3, 4):                                         # it used to ask which of four boxes went dark, and you could get that wrong
+    for plus in (True, False):
+        asked, shows, black, knows = meet({**said, "box": box}, plus_black=plus)
+        kept = S.kept()
+        check(f"told box {box} by an older version, black is {'+' if plus else '-'}: asks again, properly, without the stopwatch",
+              asked == ["arrow"] and shows < 10 and black and knows and "box" not in kept and "proven" not in kept and "wire_20mhz" in kept)
+        asked, shows, black, knows = meet(kept, plus_black=plus)
+        check("...and once met, a panel isn't asked about again", not asked and not shows and black and knows)
+for plus in (True, False):
+    check("somebody leaning on the arrow keys while the page is drawn isn't an answer",
+          meet(said, ("right", "left", "left") if plus else ("left",), plus_black=plus)[2])
+S.keep({"dead_ms": "junk"})
+check("a results file that's been mangled is as good as none", S.Sitting.known(S.kept()) is None and S.Sitting.known({}) is None
+      and S.Sitting.known({**said, "frame_ms": {"125": 8.0}}) is None and S.Sitting.known({**said, "frame_ms": 3}) is None)
 
 # --- the ways it can end -----------------------------------------------------------------------------------------------
-for stop in ("boxes", "SQUARE", "CORRIDOR", "HOW WAS IT", "SPECKLES"):
+for stop in ("arrow", "CORRIDOR", "HOW WAS IT", "SPECKLES"):
     chip, who, test, _ = sit(stop_at=stop)
     check(f"Esc at '{stop.lower()}': stopped, and back to normal", test.why == "stopped" and back_to_normal(chip) and not chip.sins)
+    if stop != "arrow":
+        check("...with the arrow's answer kept", S.kept().get("black") == 1)
 os.remove(S.RESULTS)
 real = fake_ssd1683.Chip.__init__
 
@@ -233,7 +327,7 @@ def deaf(self, *a, **k):
 fake_ssd1683.Chip.__init__ = deaf
 chip, who, test, _ = sit()
 check("a panel that ignores the table: gives up before pushing anything", "ignored" in test.why and not chip.powered
-      and "boxes" not in who.asked)
+      and "arrow" not in who.asked)
 fake_ssd1683.Chip.__init__ = real
 busy, T.BUSY_LIMIT_S = T.BUSY_LIMIT_S, 0.3
 go = fake_ssd1683.Chip._go
