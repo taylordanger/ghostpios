@@ -69,6 +69,7 @@ cfg = open(f"{root}/boot/firmware/config.txt").read()
 check("SPI uncommented once", cfg.count("dtparam=spi=on") == 1 and "#dtparam=spi=on" not in cfg)
 check("config.txt keeps its line breaks", "dtparam=spi=on\n\n[all]" in cfg)
 gtxt = open(f"{root}/boot/firmware/ghostink.txt").read()
+check("desktop mode gets the cartridge folder too", os.path.exists(f"{root}/boot/firmware/roms/README.txt"))
 check("ghostink.txt mode/panel", "mode = desktop" in gtxt and "panel = waveshare-4in2-v2" in gtxt)
 
 sd.enable(root)  # running twice must not lose the saved Pi session
@@ -110,7 +111,15 @@ check("console enables the service", os.path.islink(link)
 gtxt = open(f"{lite}/boot/firmware/ghostink.txt").read()
 check("console sets mode = shell", "\nmode = shell" in gtxt and "panel = waveshare-4in2-v2" in gtxt)
 check("console turns on SPI", "\ndtparam=spi=on" in open(f"{lite}/boot/firmware/config.txt").read())
+roms = f"{lite}/boot/firmware/roms"
+note = open(f"{roms}/README.txt", newline="").read()
+check("there's a folder on the card for cartridges, and it says what goes in it", ".sfc" in note and ".gb" in note and "\r\n" in note)
+open(f"{roms}/Mine.sfc", "w").write("a game")
 sd.console(lite, mode="terminal")
+check("console again: what's in there is left alone", sorted(os.listdir(roms)) == ["Mine.sfc", "README.txt"] and open(f"{roms}/Mine.sfc").read() == "a game")
+stuck = tempfile.mkdtemp()
+open(f"{stuck}/roms", "w").write("not a folder")
+check("if it can't be made, that's not worth stopping for", "couldn't" in sd.roms_folder(stuck))
 gtxt = open(f"{lite}/boot/firmware/ghostink.txt").read()
 check("console again: terminal, panel kept", "mode = terminal" in gtxt and "mode = shell" not in gtxt
       and "panel = waveshare-4in2-v2" in gtxt)

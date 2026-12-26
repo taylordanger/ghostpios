@@ -1,12 +1,14 @@
-"""Game Boo: Game Boy cartridges, on paper.
+"""Game Boo: Game Boy and Super Nintendo cartridges, on paper.
 
-The machine is our own (../boo, in C, and ../boo_engine.py). It knows what's
-scenery, what's a character and what's a panel laid over the top, and that's
-what makes it fit for ink: the page holds still and you walk across it, fades
-don't happen, and nothing flickers (boo/ink.c says how).
+There's a machine for each. The Game Boy is our own (../boo, in C, and
+../boo_engine.py). The Super Nintendo is bsnes, with an artist of ours looking
+over its shoulder (../../vendor/bsnes, and ../super_engine.py). Both know what's
+scenery, who's a character and what's a panel laid over the top, and that's what
+makes them fit for ink: the page holds still and you walk across it, fades don't
+happen, and nothing flickers (boo/ink.c and bsnes/ghost/art.c say how).
 
   live    on the Waveshare 4.2" V2: a borrowed panel, pushed by hand (live.py),
-          two dots to one of the game's
+          with the game filling most of it
   still   anywhere big enough. Press something and the game carries on until the
           page settles, then you get an ordinary refresh. Fine for anything
           that waits its turn
@@ -26,6 +28,8 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from .. import boo_engine as E
+from .. import cartridges
+from .. import super_engine as S
 from ..mirror import guarded
 from ..panels import turbo as T
 from . import deck, gfx
@@ -40,21 +44,59 @@ YOURS = 1                                # save slots: 0 is your place, kept for
 MOST = 6                                 # pictures of the game to one push. Slower than that and the world slows down
 SPEEDS = ((1.0, "full"), (0.75, "three quarters"), (0.5, "half"))
 FAST = 4
+AHEAD_MOST = 6                           # pictures to guess ahead. More, and you'd see it change its mind
 CAMERAS = ((E.PAGES, "holds still"), (E.STEPS, "in steps"), (E.FOLLOWS, "slides"))
 SHADES = ((E.FOUR, "all four"), (E.COMIC, "comic"), (E.WOODCUT, "woodcut"))
 SCRUB_PUSHED_S = 380                     # of actual pushing: ten minutes of something busy, or an evening of something calm
 PHOTOS = os.path.expanduser("~/Pictures/gameboo")
-MARGIN = 40                              # dots of paper either side, when the scenery doesn't reach that far
+TW, TH = 160, 144                        # the picture on a headstone, whatever it's a picture of
 
 # Keys, by Linux's numbers: held means held. Arrows or WASD, then X and Z the way round they were
 PAD = {103: E.UP, 17: E.UP, 108: E.DOWN, 31: E.DOWN, 105: E.LEFT, 30: E.LEFT, 106: E.RIGHT, 32: E.RIGHT,
        45: E.A, 37: E.A, 57: E.A, 44: E.B, 36: E.B, 28: E.START, 96: E.START, 14: E.SELECT, 15: E.SELECT, 54: E.SELECT,
        305: E.A, 307: E.A, 304: E.B, 308: E.B, 315: E.START, 314: E.SELECT}
 OURS = {ESC: "pause", 316: "pause", 46: "camera", 47: "shades", 25: "photo"}
-BACK, HURRY = (19, 310), (33, 311)       # R and F, or a controller's shoulders
+BACK, HURRY = (19, 310), (33, 311)       # R and F, or a controller's shoulders. (Its triggers, on a machine that has shoulders)
 # and by name, for a move at a time
 NAMED = {"up": E.UP, "w": E.UP, "down": E.DOWN, "s": E.DOWN, "left": E.LEFT, "a": E.LEFT, "right": E.RIGHT, "d": E.RIGHT, "x": E.A, "k": E.A,
          "space": E.A, "z": E.B, "j": E.B, "enter": E.START, "backspace": E.SELECT, "tab": E.SELECT}
+# The other one has six buttons where that had two. X and Z are still A and B, the keys over them (S and A) are the buttons over
+# those (X and Y), and the ones over them (Q and W) are the shoulders
+SUPER_PAD = {103: S.UP, 108: S.DOWN, 105: S.LEFT, 106: S.RIGHT, 45: S.A, 44: S.B, 57: S.B, 31: S.X, 30: S.Y, 16: S.L, 17: S.R,
+             28: S.START, 96: S.START, 14: S.SELECT, 15: S.SELECT, 54: S.SELECT,
+             305: S.A, 304: S.B, 307: S.X, 308: S.Y, 310: S.L, 311: S.R, 315: S.START, 314: S.SELECT}
+SUPER_NAMED = {"up": S.UP, "down": S.DOWN, "left": S.LEFT, "right": S.RIGHT, "x": S.A, "z": S.B, "space": S.B, "s": S.X, "a": S.Y, "q": S.L,
+               "w": S.R, "enter": S.START, "backspace": S.SELECT, "tab": S.SELECT}
+
+
+class Kind:
+    """What's different about a machine, as far as the page and the keyboard are concerned."""
+
+    def __init__(self, engine, title, pad, named, back, hurry, edges, letters, hint):
+        self.E, self.title, self.pad, self.named, self.back, self.hurry = engine, title, pad, named, set(back), set(hurry)
+        self.edges = edges                                            # dots of paper either side, when the scenery doesn't reach that far
+        self.letters, self.hint = letters, hint                       # which key's which
+        self.arrows = engine.UP, engine.DOWN, engine.LEFT, engine.RIGHT
+
+
+BOO = Kind(E, "GAME BOO", PAD, NAMED, BACK, HURRY, (40, 40), (("X", "A"), ("Z", "B")), "arrows, x: A  z: B  enter: start  r: take it back  f: wait  esc: stop")
+SUPER = Kind(S, "SUPER BOO", SUPER_PAD, SUPER_NAMED, (19, 312), (33, 313), (30, 29),
+             (("X", "A"), ("Z", "B"), ("S", "X"), ("A", "Y"), ("Q", "L"), ("W", "R")), "x: A  z: B  s: X  a: Y  q w: L R  enter: start  r: back  f: wait  esc: stop")
+
+
+def kind_of(cart):
+    return SUPER if isinstance(cart, S.Cart) else BOO
+
+
+def everything():
+    """Every cartridge for either, the ones you played last at the front, and then ours."""
+    out = E.carts() + S.carts()
+    names = [c.name.lower() for c in out]
+    out = [cartridges.longer(c) if names.count(name) > 1 else c for c, name in zip(out, names)]
+    when = {c.key: c.note().get("when", "") for c in out}
+    out.sort(key=lambda c: (c.free not in (E.OURS, S.OURS), c.name.lower()))
+    out.sort(key=lambda c: when[c.key], reverse=True)
+    return out
 
 
 # What the pause page says underneath. There's room for two lines
@@ -130,6 +172,20 @@ def ribbon(d, x, y, ink):
     d.polygon([(x, y), (x + 6, y), (x + 6, y + 10), (x + 3, y + 7), (x, y + 10)], fill=ink)
 
 
+def thumb(shades):
+    """The same, the size of a Game Boy's screen, if it wasn't."""
+    if shades.shape == (TH, TW):
+        return shades
+    im = greys(shades)
+    tall = round(im.height * TW / im.width)
+    small = 255 - np.asarray(im.resize((TW, tall), Image.BOX), np.int16)
+    out = np.zeros((TH, TW), np.uint8)
+    top = (TH - tall) // 2
+    out[top:top + tall] = (small + 42) // 85
+    out[:top], out[top + tall:] = out[top], out[top + tall - 1]       # it's a little wider than it was tall. Let the edges run on
+    return out
+
+
 def key_cap(d, x, y, text, w=0):
     """A key, on paper. How wide it came out."""
     w = w or int(d.textlength(text, font=F12B)) + 7
@@ -139,23 +195,41 @@ def key_cap(d, x, y, text, w=0):
     return w
 
 
-def margins(sprites):
+def margins(kind, sprites):
     """What's on the paper either side of a game that doesn't fill it: Ghostie, looking on, and what the keys are."""
     im = Image.new("1", (W, H), Wt)
     d = ImageDraw.Draw(im)
     for y in range(0, H, 16):
         for x in range(0, W, 16):
             d.point((x, y), fill=B)
-    draw_ghost(im, sprites, "content", 4, 250, 2, 0)
-    d.rectangle((362, 6, 399, 56), fill=Wt)
-    for i, (key, what) in enumerate((("X", "A"), ("Z", "B"))):
-        key_cap(d, 366, 12 + i * 24, key, 14)
-        d.text((390, 14 + i * 24), what, font=F12B, fill=B, anchor="ma")
-    for i, (key, what) in enumerate((("Ent", "start"), ("Tab", "sel"), ("C", "page"), ("R", "back"), ("Esc", "stop"))):
-        y = 76 + i * 44
-        d.rectangle((362, y - 1, 399, y + 31), fill=Wt)
-        key_cap(d, 381 - (int(d.textlength(key, font=F12B)) + 7) // 2, y, key)
-        d.text((381, y + 19), what, font=F12, fill=B, anchor="ma")
+    x0 = W - kind.edges[1]
+    mid = (x0 + W) // 2
+
+    def named(middle, y, key, what):
+        w = int(d.textlength(key, font=F12B)) + 7
+        d.rectangle((middle - w // 2 - 1, y - 1, middle + w // 2 + 1, y + 31), fill=Wt)
+        key_cap(d, middle - w // 2, y, key)
+        d.text((middle, y + 19), what, font=F12, fill=B, anchor="ma")
+    rest = [("Ent", "start"), ("Tab", "sel"), ("C", "page"), ("R", "back"), ("Esc", "stop")]
+    n = len(kind.letters)
+    d.rectangle((x0 + 1, 6, W - 1, 12 + 24 * n), fill=Wt)
+    for i, (key, what) in enumerate(kind.letters):
+        key_cap(d, mid - 14, 12 + i * 24, key, 14)
+        d.text((mid + 10, 14 + i * 24), what, font=F12B, fill=B, anchor="ma")
+    if n < 4:
+        draw_ghost(im, sprites, "content", 4, 250, 2, 0)
+        for i, (key, what) in enumerate(rest):
+            named(mid, 76 + i * 44, key, what)
+    else:                                                             # there's only room for so many down one side
+        d.rectangle((0, 6, kind.edges[0] - 2, 12 + 44 * 3), fill=Wt)
+        for i, (key, what) in enumerate(rest[2:]):
+            named(kind.edges[0] // 2, 12 + i * 44, key, what)
+        for i, (key, what) in enumerate(rest[:2]):
+            named(mid, 40 + 24 * n + i * 44, key, what)
+        if sprites:
+            sprites.draw(im, "content", kind.edges[0] // 2, 294, 28)
+        else:
+            draw_ghost(im, sprites, "content", kind.edges[0] // 2 - 8, 274, 1, 0)
     return bits(im)
 
 
@@ -164,7 +238,7 @@ def headstone(img, d, box, title, shades, lines, sprites, mood="content"):
     has some ground to stand in, and somebody visiting."""
     x0, y0, x1, y1 = box
     cx, arch = (x0 + x1) // 2, 22
-    deep = y0 + 24 + E.H + 8 + 13 * len(lines)
+    deep = y0 + 24 + TH + 8 + 13 * len(lines)
     if y1 - deep > 20:
         d.line((x0 - 6, y1 - 1, x1, y1 - 1), fill=Wt)
         for i in range(x0 - 6, x1, 7):                                # grass, a bit of it longer than the rest
@@ -183,14 +257,14 @@ def headstone(img, d, box, title, shades, lines, sprites, mood="content"):
     d.arc((x1 - 3 - 2 * arch, y0 + 3, x1 - 3, y0 + 3 + 2 * arch), 270, 360, fill=B)
     d.line((x0 + 3 + arch, y0 + 3, x1 - 3 - arch, y0 + 3), fill=B)
     d.text((cx, y0 + 7), gfx.fit_text(d, title, F12B, x1 - x0 - 34), font=F12B, fill=B, anchor="ma")
-    px, py = cx - E.W // 2, y0 + 24
+    px, py = cx - TW // 2, y0 + 24
     if shades is not None:
-        img.paste(inked(shades), (px, py))
+        img.paste(inked(thumb(shades)), (px, py))
     else:
-        deck.grid(d, (px + 4, py + 4, px + E.W - 5, py + E.H - 5), 16, B)
+        deck.grid(d, (px + 4, py + 4, px + TW - 5, py + TH - 5), 16, B)
         draw_ghost(img, sprites, mood, cx - 40, py + 20, 5, 0)
-    d.rectangle((px - 1, py - 1, px + E.W, py + E.H), outline=B)
-    y = py + E.H + 4
+    d.rectangle((px - 1, py - 1, px + TW, py + TH), outline=B)
+    y = py + TH + 4
     for ln in lines:
         if y + 13 > y1:
             break
@@ -219,7 +293,7 @@ class Order:
 
     def __init__(self, cart, resume=True, push=PUSH_MS):
         note = cart.note()
-        self.cart, self.resume, self.push = cart, resume, push
+        self.cart, self.kind, self.resume, self.push = cart, kind_of(cart), resume, push
         self.camera = note.get("camera") if note.get("camera") in (0, 1, 2) else E.PAGES
         self.shades = note.get("shades") if note.get("shades") in (0, 1, 2) else E.FOUR
         self.speed = note.get("speed") if note.get("speed") in range(len(SPEEDS)) else 0
@@ -251,7 +325,7 @@ class Pause(Menu):
 
     def company(self, im, d, sprites, turn):
         d.rectangle((222, 50, 391, 218), fill=Wt)
-        im.paste(inked(self.shades), (227, 55))
+        im.paste(inked(thumb(self.shades)), (227, 55))
         d.rectangle((226, 54, 387, 199), outline=B)
         d.text((307, 203), gfx.fit_text(d, self.name, F12B, 156), font=F12B, fill=B, anchor="ma")
         draw_ghost(im, sprites, self.mood, 340, 234, 2, turn, invert=True)
@@ -262,11 +336,12 @@ class Live(LiveGame):
 
     def __init__(self, keys, held, order, sprites=None, name="", flip=False, clock=time.perf_counter):
         super().__init__(keys, held, sprites, name, flip, clock)
-        self.o, self.push = order, order.push
+        self.o, self.kind, self.push = order, order.kind, order.push
         self.eng = None
         self.fresh = 0                                                # buttons pressed since the game last looked, up again or not
         self.words, self.words_until = "", 0.0
         self.seconds = 0.0                                            # played since your place was last kept
+        self.each = 0.001                                             # and what a picture's worth of game takes to work out, lately
         self.prints = 0
 
     def remember(self, **kw):
@@ -284,12 +359,15 @@ class Live(LiveGame):
         dark = Image.new("1", (W, H), B)
         show(dark)
         cart = self.o.cart
-        self.eng = E.Engine(cart)
+        self.eng = self.kind.E.Engine.live(cart)
         try:
             self.eng.camera(self.o.camera)
             self.eng.shades(self.o.shades)
             back = self.o.resume and os.path.exists(cart.slot(0)) and self.eng.load(0)
-            self.margin = margins(self.sprites)
+            self.margin = margins(self.kind, self.sprites)
+            across = np.arange(W)
+            self.paper = np.packbits((across < self.kind.edges[0]) | (across >= W - self.kind.edges[1]))
+            self.margin &= self.paper
             self.driven = t.driven_s
             guarded(t.enter, hz)
             self._go(t, bits(dark))
@@ -313,7 +391,7 @@ class Live(LiveGame):
             y = round(92 - 170 * (1 - i / 12) ** 2)
             draw_ghost(im, self.sprites, "content" if i < 12 else "happy", 160, y, 5, 0, invert=True)
             if i == 12:
-                gfx.big_text(im, (200, 210), "GAME BOO", scale=2, invert=True)
+                gfx.big_text(im, (200, 210), self.kind.title, scale=2, invert=True)
             t.step(bits(im))
             if not self.keys.empty() or self.closing:
                 break
@@ -339,8 +417,8 @@ class Live(LiveGame):
     def _page(self):
         page = self.eng.page.copy()
         if not self.eng.state.wide:
-            page[:, :MARGIN // 8] = self.margin[:, :MARGIN // 8]
-            page[:, -(MARGIN // 8):] = self.margin[:, -(MARGIN // 8):]
+            page &= ~self.paper
+            page |= self.margin
         if self.words:
             if self.clock() < self.words_until:
                 self._stamp(page, self.words)
@@ -373,7 +451,7 @@ class Live(LiveGame):
             (self.down.add if down else self.down.discard)(code)
             if not down:
                 continue
-            self.fresh |= PAD.get(code, 0)
+            self.fresh |= self.kind.pad.get(code, 0)
             if code in OURS:
                 ours.append(OURS[code])
             elif code in LESS + MORE:
@@ -384,11 +462,12 @@ class Live(LiveGame):
     def _buttons(self):
         out = self.fresh
         for code in self.down:
-            out |= PAD.get(code, 0)
-        if out & E.LEFT and out & E.RIGHT:                            # a real pad can't, and some games go to pieces
-            out &= ~(E.LEFT | E.RIGHT)
-        if out & E.UP and out & E.DOWN:
-            out &= ~(E.UP | E.DOWN)
+            out |= self.kind.pad.get(code, 0)
+        up, down, left, right = self.kind.arrows
+        if out & left and out & right:                                # a real pad can't, and some games go to pieces
+            out &= ~(left | right)
+        if out & up and out & down:
+            out &= ~(up | down)
         return out
 
     def _let_go(self):
@@ -398,6 +477,13 @@ class Live(LiveGame):
             self.held.get_nowait()
 
     # -- playing ------------------------------------------------------------------------------------------------------------
+    def _ahead(self, t, n):
+        """How many of the game's pictures from now this one will be there, dry, on the page. That's as well as the `n` that
+        have to happen first, and if this Pi's not up to so many before the ink's ready then it's fewer."""
+        push = t.takes.get((t.frames, t.rate, t.quick), 0.05)
+        want = min(AHEAD_MOST, round((self.think + push) * self.o.cart.a_second * SPEEDS[self.o.speed][0]))
+        return max(0, min(want, int(0.8 * push / self.each) - n))
+
     def _play(self, show, t, hz):
         eng = self.eng
         self._let_go()
@@ -406,6 +492,7 @@ class Live(LiveGame):
         last = since = kept_at = self.clock()
         owed, pushes, played = 0.0, 0, 0.0
         while not self.closing:
+            self._last_minute(t)
             now = self.clock()
             dt, last = min(0.25, now - last), now
             ours = self._keys()
@@ -432,7 +519,7 @@ class Live(LiveGame):
                     self.flash(t, page, 100, whole=True)
                     last = since = self.clock()
                     owed, pushes = 0.0, 0
-            if self.down & set(BACK):                                 # that didn't happen
+            if self.down & self.kind.back:                            # that didn't happen
                 if eng.back(1):
                     self.seconds = max(0.0, self.seconds - 0.5)
                     self.say(f"Taking it back. {eng.state.behind // 2} s left.", 0.8)
@@ -444,15 +531,18 @@ class Live(LiveGame):
                 self.fresh = 0
                 last, owed = self.clock(), 0.0
                 continue
-            fast = FAST if self.down & set(HURRY) else 1
-            owed += dt * E.A_SECOND * SPEEDS[self.o.speed][0] * fast
+            fast = FAST if self.down & self.kind.hurry else 1
+            owed += dt * self.o.cart.a_second * SPEEDS[self.o.speed][0] * fast
             n = min(MOST * fast, int(owed))
             owed = min(1.0, owed - n)                                  # what we can't keep up with never happened
             if n:
-                eng.run(n, self._buttons())
-                self.fresh = 0
-                self.seconds += n / E.A_SECOND
-                played += n / E.A_SECOND / fast
+                keys, self.fresh = self._buttons(), 0
+                ahead = self._ahead(t, n) if fast == 1 else 0
+                before = time.perf_counter()
+                eng.play(n, keys, self._buttons(), ahead)
+                self.each += ((time.perf_counter() - before) / (n + ahead) - self.each) / 16
+                self.seconds += n / self.o.cart.a_second
+                played += n / self.o.cart.a_second / fast
             if eng.state.prints != self.prints:
                 self.prints = eng.state.prints
                 self._printed(show, t, hz)
@@ -461,6 +551,7 @@ class Live(LiveGame):
                 last, owed = self.clock(), 0.0
                 continue
             page = self._page()
+            self._thought()
             if t.step(page):
                 pushes += 1
                 self.dirt += 1
@@ -572,8 +663,8 @@ class Live(LiveGame):
         except OSError as exc:
             log.warning("photo: %s", exc)
             where = "Couldn't keep a copy: the card's full."
-        k = 2 if shades.shape[0] <= H // 2 else 1
-        big = np.repeat(np.repeat(shades, k, axis=0), k, axis=1)[:H]
+        up, down = (2, 1) if shades.shape[0] <= H // 2 else (4, 3) if shades.shape[0] <= H * 3 // 4 else (1, 1)
+        big = shades[np.arange(shades.shape[0] * up // down) * down // up][:, np.arange(shades.shape[1] * up // down) * down // up][:H]
         page = np.zeros((H, W), np.uint8)
         y, x = (H - big.shape[0]) // 2, (W - big.shape[1]) // 2
         page[y:y + big.shape[0], x:x + big.shape[1]] = big
@@ -600,19 +691,16 @@ class Still:
     """A cartridge a move at a time, for the shell to show with its own refreshes."""
 
     def __init__(self, order, size):
-        self.o, self.eng, self.words = order, None, ""
+        self.o, self.kind, self.eng, self.words = order, order.kind, None, ""
         self.fit(size, order.resume)
 
     def fit(self, size, resume=True):
-        """The biggest whole number of dots there's room for."""
-        self.size = w, h = size
-        self.scale = min(w // E.W, h // E.H, 8)
-        if self.scale < 1:
-            raise E.Trouble(f"It needs {E.W} by {E.H} dots, and there are only {w} by {h} here.")
+        """As big as there's room for."""
+        self.size = size
         if self.eng is not None:
             self.keep()
             self.eng.close()
-        self.eng = E.Engine(self.o.cart, E.W, E.H, self.scale)
+        self.eng = self.kind.E.Engine.still(self.o.cart, *size)
         self.eng.shades(self.o.shades)
         if not (resume and os.path.exists(self.o.cart.slot(0)) and self.eng.load(0)):
             self.eng.move(0, 60, 30)
@@ -620,7 +708,7 @@ class Still:
             self.eng.move(0, 2, 6)
 
     def picture(self):
-        w, h = E.W * self.scale, E.H * self.scale
+        w, h = self.eng.width, self.eng.height
         return Image.frombytes("1", (self.eng.stride * 8, h), (~self.eng.page).tobytes()).crop((0, 0, w, h))
 
     def key(self, ev):
@@ -637,9 +725,9 @@ class Still:
             self.words = "Kept in Pictures."
         elif name == "f":
             self.eng.move(0, 120, 24)
-        elif name in NAMED:
-            b = NAMED[name]
-            self.eng.move(b, (40 if ev.shift else 10) if b in (E.UP, E.DOWN, E.LEFT, E.RIGHT) else 6)
+        elif name in self.kind.named:
+            b = self.kind.named[name]
+            self.eng.move(b, (40 if ev.shift else 10) if b in self.kind.arrows else 6)
         else:
             return False
         return True
@@ -671,23 +759,24 @@ class GameBooApp(App):
         self.keys, self.held = queue.Queue(), queue.Queue()
         self.why = ""
         self.job, self.progress, self.stop = None, None, False        # building or fetching: a thread, and (what, done, of)
+        self.wish, self.wanted = None, True                           # what to do after that, and whether to carry on where it was left
         self.told = 0.0
         self.showing = []
-        self.box = (0, 0, E.W - 1, E.H + 15)
+        self.box = (0, 0, TW - 1, TH + 15)
         self.push = first_push()
         self.look()
         if path:
             key = next((i for i, c in enumerate(self.carts) if os.path.abspath(c.path) == os.path.abspath(path)), None)
             self.sel = key or 0
             if key is None:
-                self.why = f"{os.path.basename(path)} isn't a Game Boy cartridge."
+                self.why = f"{os.path.basename(path)} isn't a cartridge I know."
         if not E.built():
             self.prepare()
 
     # -- what there is ---------------------------------------------------------------------------------------------------------
     def look(self):
         was = self.picked() if self.carts else None
-        self.carts = E.carts()
+        self.carts = everything()
         have = {c.free[0] for c in self.carts if c.free}
         self.rows = [("cart", c) for c in self.carts] + [("free", g) for g in E.FREE if g[0] not in have]
         if was is not None:
@@ -704,9 +793,10 @@ class GameBooApp(App):
         return m is not None and T.supported(m.panel) and m.rotate % 180 == 0 and self.shell.s2_app is not self
 
     # -- getting ready ---------------------------------------------------------------------------------------------------------
-    def prepare(self, game=None, then=None):
-        """Build the machine if need be, and fetch `game` if there is one. `then` gets the Cart."""
+    def prepare(self, kind=BOO, game=None, cart=None):
+        """Build that machine if need be, fetch `game` if there is one, and then play it, or `cart`."""
         if self.job is not None and self.job.is_alive():
+            self.wish = kind, game, cart                              # one thing at a time
             return
         self.why, self.stop = "", False
 
@@ -719,48 +809,58 @@ class GameBooApp(App):
                     self.shell.dirty()
             return tell
 
+        building = "Building the machine" if kind is BOO else "Building a Super Nintendo. Only the once"
+
         def work():
-            cart = None
+            got = cart
             try:
-                if not E.built():
-                    E.build(say("Building the machine"), lambda: self.stop)
+                if not kind.E.built():
+                    kind.E.build(say(building), lambda: self.stop)
                 if game:
-                    cart = E.fetch(game, say(f"Fetching {game[1]}"), lambda: self.stop)
+                    got = kind.E.fetch(game, say(f"Fetching {game[1]}"), lambda: self.stop)
             except E.Trouble as exc:
-                self.why = str(exc)
+                self.why, got = str(exc), None
             except Exception as exc:  # noqa: BLE001
-                log.exception("getting the Game Boy ready")
-                self.why = str(exc)[:90] or type(exc).__name__
+                log.exception("getting it ready")
+                self.why, got = str(exc)[:90] or type(exc).__name__, None
             self.progress = None
-            if cart is not None:
-                self.fetched = cart, then
+            if got is not None:
+                self.fetched = got
             self.shell.dirty()
         self.fetched = None
-        self.progress = (f"Fetching {game[1]}" if game and E.built() else "Building the machine"), 0, 1
+        self.progress = (f"Fetching {game[1]}" if game and kind.E.built() else building), 0, 1
         self.job = threading.Thread(target=work, name="gameboo-setup", daemon=True)
         self.job.start()
 
     def tick(self, now):
         got, self.fetched = getattr(self, "fetched", None), None
-        if got:                                                       # a free one's arrived. Straight in
+        if got:                                                       # it's arrived, or there's something to play it on. Straight in
             self.look()
-            self.sel = next((i for i, r in enumerate(self.rows) if r[0] == "cart" and r[1].key == got[0].key), self.sel)
-            if got[1] and not self.stop:
-                self.play()
+            self.sel = next((i for i, r in enumerate(self.rows) if r[0] == "cart" and r[1].key == got.key), self.sel)
+            if not self.stop:
+                self.play(self.wanted)
+            return True
+        if self.wish and not self.job.is_alive():
+            wish, self.wish = self.wish, None
+            self.prepare(*wish)
             return True
         return False
 
     # -- starting and stopping ---------------------------------------------------------------------------------------------------
     def play(self, resume=True):
-        kind, what = self.picked() or ("", None)
-        self.why = ""
-        if kind == "free" or not E.built():
-            self.prepare(what if kind == "free" else None, then=True)
+        row, what = self.picked() or ("", None)
+        self.why, self.wanted = "", resume
+        if row == "free":
+            self.prepare(game=what)
             return
         if what is None:
             return
         if what.odd:
-            self.why = f"That one has a {what.odd} chip in it, and I don't know how those work."
+            self.why = f"That one has a {what.odd} chip in it, and I don't know how those work." if kind_of(what) is BOO else \
+                f"That's a {what.odd}, for putting other cartridges in. Those go on the shelf by themselves."
+            return
+        if not kind_of(what).E.built():
+            self.prepare(kind_of(what), cart=what)
             return
         order = Order(what, resume, self.push)
         if not self.quick():
@@ -805,7 +905,7 @@ class GameBooApp(App):
 
     def hint(self):
         if self.still is not None:
-            return "arrows, x: A  z: B  enter: start  r: take it back  f: wait  esc: stop"
+            return self.still.kind.hint
         kind, what = self.picked() or ("", None)
         if kind == "free":
             return "enter: fetch it and play  esc: back"
@@ -896,7 +996,8 @@ class GameBooApp(App):
             self._stone(img, d, (x1 - 173, y0, x1 - 1, y1))
         words = self.why or (f"{self.progress[0]}: {100 * self.progress[1] // max(1, self.progress[2])}%" if self.progress else "")
         if not words and wide:
-            words = "Your own .gb and .gbc files go in a folder called gameboy, or send them from a phone."
+            words = "Yours go in the roms folder on the SD card: .gb, .gbc, .sfc or .smc." if cartridges.card() else \
+                "Your own .gb, .gbc, .sfc and .smc files go in a folder called roms, or send them from a phone."
         if words:
             lines = gfx.wrap(words, right - x0)[:3 if wide else 2]
             y = y1 - 13 * len(lines) + 1
@@ -919,14 +1020,14 @@ class GameBooApp(App):
             if on:
                 deck.bar(d, (x0, y, x1, y + pitch - 3), focused, ink=Wt, paper=B)
             ink = B if on and focused else Wt
-            name, tag = (what.name, "") if kind == "cart" else (what[1], "free")
+            name, tag = (what.name, "super" if kind_of(what) is SUPER else "") if kind == "cart" else (what[1], "free")
             kept = kind == "cart" and bool(self._note(what).get("when"))
             ty = y + (pitch - 3 - 12) // 2
-            tw = int(d.textlength(tag, font=F12)) + 8 if tag else 14 if kept else 0
+            tw = (int(d.textlength(tag, font=F12)) + 8 if tag else 0) + (14 if kept else 0)
             d.text((x0 + 6, ty), gfx.fit_text(d, name, F12B, x1 - x0 - 20 - tw), font=F12B, fill=ink)
             if tag:
-                d.text((x1 - 10, ty), tag, font=F12, fill=ink, anchor="ra")
-            elif kept:
+                d.text((x1 - 10 - 14 * kept, ty), tag, font=F12, fill=ink, anchor="ra")
+            if kept:
                 ribbon(d, x1 - 18, y, ink)
             self.showing.append((i, y - self.box[1], y - self.box[1] + pitch - 1))
             y += pitch
@@ -950,14 +1051,14 @@ class GameBooApp(App):
             lines = [f"{ago(note['when'])}, {spent(note.get('seconds', 0))} in all"] if note.get("when") else ["Never been played."]
             if what.odd:
                 lines = [f"{what.odd}: can't play it"]
-            lines += [f"by {what.free[2]}", what.free[3]] if what.free else ["colour cartridge" if what.colour else f"{what.size // 1024}K"]
+            lines += [f"by {what.free[2]}", what.free[3]] if what.free else [what.about()]
             headstone(img, d, box, what.name, shades, lines, sprites, "worried" if what.odd else "content")
         elif kind == "free":
             headstone(img, d, box, what[1], None, [f"by {what[2]}", f"{what[3]}, {what[5] // 1024}K"], sprites, "mischievous")
             x0, y0, x1, y1 = box
             words = gfx.wrap(what[4], 146)
-            y = y0 + 24 + E.H - 6 - 13 * len(words)
-            d.rectangle((x0 + 7, y - 3, x1 - 7, y0 + 24 + E.H - 1), fill=Wt)
+            y = y0 + 24 + TH - 6 - 13 * len(words)
+            d.rectangle((x0 + 7, y - 3, x1 - 7, y0 + 24 + TH - 1), fill=Wt)
             d.line((x0 + 7, y - 3, x1 - 7, y - 3), fill=B)
             for ln in words:
                 d.text(((x0 + x1) // 2, y), ln, font=F12, fill=B, anchor="ma")

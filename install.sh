@@ -53,6 +53,10 @@ apt-get install -y --no-install-recommends python3-smbus2 || apt-get install -y 
   || echo "   (no smbus module: battery boards on I2C won't be read)"
 apt-get install -y --no-install-recommends python3-readability \
   || echo "   (no python3-readability: the Web app uses its own simpler article finder)"
+apt-get install -y --no-install-recommends gcc g++ libc6-dev \
+  || echo "   (no compiler: Doom and Game Boo need one, to build their engines the first time)"
+# Raspberry Pi OS comes with it; a trimmed-down one might not.
+apt-get install -y --no-install-recommends bluez || echo "   (no bluez: nothing can be paired over Bluetooth)"
 if [[ $MODE == desktop ]]; then
   apt-get install -y --no-install-recommends wayvnc wlr-randr
 fi
@@ -78,7 +82,7 @@ install -d /etc/ghostink
 echo "$TARGET_USER" > /etc/ghostink/user
 
 echo "==> Giving $TARGET_USER access to SPI, GPIO and keyboards"
-for g in spi gpio i2c input video render dialout; do
+for g in spi gpio i2c input video render dialout bluetooth; do
   if getent group "$g" >/dev/null; then usermod -aG "$g" "$TARGET_USER"; fi
 done
 
@@ -102,6 +106,7 @@ Done ($MODE mode). Reboot:   sudo reboot
 After the reboot:
   * panel set in ghostink.txt on the boot partition -> it comes up by itself
   * no panel set yet -> open http://$HOST.local:8080 and pick yours
+  * cartridges for Game Boo go in the roms folder on the card, next to ghostink.txt
 
 EOF
 if [[ $MODE == desktop ]]; then

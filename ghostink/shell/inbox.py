@@ -4,8 +4,9 @@ links, text and files from your phone to the panel.
 Open http://<the pi's name>.local:8475 on your phone, type the four-digit code
 the Inbox app shows (once; the phone remembers it), and send. Links open in
 Web, text can go to Notes, and files land where they belong: EPUB and .txt in
-~/books, pictures in ~/Pictures, story files in ~/games, Game Boy cartridges
-in ~/gameboy, the rest in ~/Downloads. Ghostie tells you when something arrives.
+~/books, pictures in ~/Pictures, story files in ~/games, cartridges in
+~/gameboy or ~/snes, the rest in ~/Downloads. Ghostie tells you when
+something arrives.
 
 Anyone on your network can see the page, but nothing gets in without the code;
 ten wrong codes and it stops listening to that address for a minute. inbox = off
@@ -35,8 +36,8 @@ MAX_TEXT = 100_000
 BOOK_EXT = (".epub", ".txt")
 PIC_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp")
 GAME_EXT = (".z1", ".z2", ".z3", ".z4", ".z5", ".z6", ".z7", ".z8", ".zblorb", ".zlb")
-CART_EXT = (".gb", ".gbc")
-PLACES = {BOOK_EXT: "~/books", PIC_EXT: "~/Pictures", GAME_EXT: "~/games", CART_EXT: "~/gameboy"}
+CART_EXT, SUPER_EXT = (".gb", ".gbc"), (".sfc", ".smc")
+PLACES = {BOOK_EXT: "~/books", PIC_EXT: "~/Pictures", GAME_EXT: "~/games", CART_EXT: "~/gameboy", SUPER_EXT: "~/snes"}
 
 PAGE = """<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -289,7 +290,7 @@ def open_item(shell, item):
         elif low.endswith(GAME_EXT):
             from .adventures import play
             play(shell, path)
-        elif low.endswith(CART_EXT):
+        elif low.endswith(CART_EXT + SUPER_EXT):
             shell.open_app("gameboo", path=path)
         else:
             shell.say(["It's in ~/Downloads:", os.path.basename(path)[:22]], 8)

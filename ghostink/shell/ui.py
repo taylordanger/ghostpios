@@ -36,6 +36,7 @@ from .gfx import (B, CURSOR, F12, F12B, F14B, HEART_S, HEART_S_EMPTY, ICONS, MEN
 from . import afterhours, clock, deck, kana, launcher, pocket, town
 from .pet import Pet, Sprites, draw_ghost
 from .keys import DeviceEvent, Keyboard, MotionEvent, MouseEvent
+from .. import bluez
 from ..senses import Senses
 from .sysinfo import SysInfo
 
@@ -48,12 +49,12 @@ HOME_ART = {"terminal": "terminal", "notes": "doc", "files": "folder", "settings
             "web": "search"}
 HOME_ICONS = [("terminal", "Terminal"), ("notes", "Notes"), ("files", "Files"), ("reader", "Reader"),
               ("apps", "Apps"), ("settings", "Settings"), ("web", "Web"), ("ghostie", "Ghostie")]
-LAUNCHER = HOME_ICONS + launcher.EXTRAS
+LAUNCHER = HOME_ICONS + launcher.EXTRAS + [("bluetooth", "Bluetooth")]
 HOME_STYLES = ("launcher", "town", "icons")
 MENU = [("About ghostpios", "", "about"), None,
         ("Terminal", "ctrl+alt+T", "open:terminal"), ("Notes", "ctrl+alt+N", "open:notes"),
         ("Files", "ctrl+alt+F", "open:files"), ("Reader", "", "open:reader"), ("Web", "ctrl+alt+W", "open:web"),
-        ("Apps", "ctrl+alt+A", "open:apps"), ("Settings", "", "open:settings"), ("Stats", "", "open:stats"), None,
+        ("Apps", "ctrl+alt+A", "open:apps"), ("Bluetooth", "", "open:bluetooth"), ("Settings", "", "open:settings"), ("Stats", "", "open:stats"), None,
         ("Exorcise screen", "ctrl+alt+R", "exorcise"), ("Sleep panel", "ctrl+alt+S", "sleep"), None,
         ("Change home", "", "home-style"), ("Restart", "", "restart"), ("Shut down", "", "poweroff")]
 MENU_ROWS = [i for i, m in enumerate(MENU) if m]
@@ -98,6 +99,7 @@ class Shell:
         self.drag = None               # (app, content box) that got the button press
         self.hits = {}                 # clickable areas from the last render
         self.inputs = {}               # name -> what, for About
+        self.tooth, self._tooth_at = None, 0.0      # (Bluetooth's on, how many things are connected), for the top bar
         # second panel
         self.second = size2 is not None
         self.W2, self.H2 = size2 or (0, 0)
@@ -288,6 +290,8 @@ class Shell:
             self.pet.advance(active_minutes=1 if now - self.last_input < 60 else 0)
             if self.view == "home" or self.second:
                 self.dirty()
+        if now - self._tooth_at >= 5:
+            self.check_tooth()
         if now - self._tracked >= 1:
             self._tracked = now
             from .navigator import Track
@@ -338,6 +342,14 @@ class Shell:
             log.info("ghostpios was updated; restarting to load it")
             self.cfg.exit_card = False          # straight back, no resting card
             os.kill(os.getpid(), signal.SIGTERM)  # systemd starts the new version
+
+    def check_tooth(self):
+        """Look at Bluetooth again, for the top bar."""
+        self._tooth_at = time.monotonic()
+        tooth = bluez.tooth()
+        if tooth != self.tooth:
+            self.tooth = tooth
+            self.dirty()
 
     # -- After Hours ------------------------------------------------------------
     def _panel_done(self):
@@ -457,7 +469,7 @@ class Shell:
             if pointer:
                 self.pointer_on = True
                 self.px, self.py = self.W / 2, self.H / 2
-                self.say(["Mouse found:", ev.name[:22], "Hello, little cursor."], 10)
+                self.say(["Mouse found:", ev.name[:22], "Hello, little cursor."], 10 if not self.mouse_only() else 5)
             elif "controller" in ev.what:
                 self.say(["Controller found:", ev.name[:22], "It works everywhere."], 8)
             elif "keyboard" in ev.what and len(self.inputs) > 1 and not self.toast:
@@ -596,6 +608,11 @@ class Shell:
     def buttons_only(self):
         """GPIO buttons and no keyboard: up and down have to reach everything on their own."""
         return bool(getattr(self.cfg, "buttons", "")) and not any("keyboard" in v for v in self.inputs.values())
+
+    def mouse_only(self):
+        """Something to click with and nothing to type on: what they need next is a keyboard."""
+        what = " ".join(self.inputs.values())
+        return ("mouse" in what or "touch" in what) and "keyboard" not in what and not getattr(self.cfg, "buttons", "")
 
     def roomy(self, app):
         """Has this app the main panel to itself, and is it big enough for the full instruments?"""
@@ -1011,6 +1028,9 @@ class Shell:
         if y < BAR and self._inside(self.hits.get("clock", (0, 0, -1, -1)), x, y):
             self.open_app("clock")
             return
+        if y < BAR and self._inside(self.hits.get("tooth", (0, 0, -1, -1)), x, y):
+            self.open_app("bluetooth")
+            return
         if y < BAR and self._inside(self.hits.get("hearts", (0, 0, -1, -1)), x, y):
             self.open_app("ghostie")
             return
@@ -1074,7 +1094,7 @@ class Shell:
                 self.open_app("ghostie")
             return
         if "open" in self.hits and self._inside(self.hits["open"], x, y):
-            self.open_app(LAUNCHER[self.launch_sel][0])
+            self.open_app("bluetooth" if self.mouse_only() else LAUNCHER[self.launch_sel][0])
             return
         for box, key in self.hits.get("launcher_pages", []):
             if self._inside(box, x, y):
@@ -1354,6 +1374,8 @@ class Shell:
             else:
                 d.point((rx, 11), fill=Wt)
         x = self._bar_sep(d, x - 4)
+        if W >= 240:
+            x = self._draw_tooth(d, x)
         if W >= 340 and self.info.temp is not None:
             t = f"{self.info.temp:.0f}°"
             x -= int(d.textlength(t, font=F12))
@@ -1379,6 +1401,21 @@ class Shell:
         if title == "GHOSTPIOS" and room >= 140:
             gfx.slashes(d, 102, 4, 8, n=2, w=3, gap=3, ink=Wt)
             kana.draw(d, 126, 4, "ゴースト", Wt)
+
+    def _draw_tooth(self, d, x):
+        """Bluetooth's button: BT, solid while something's connected, struck out while it's off. Click it from anywhere."""
+        on, linked = self.tooth or (False, 0)
+        w = 33 if self.W >= 340 else 13
+        x0 = x - w + 1
+        ink, paper = (B, Wt) if linked else (Wt, B)
+        d.rectangle((x0 - 2, 0, x + 2, BAR - 3), fill=paper)
+        deck.glyph(d, x0 + 1, 2, "bluetooth", ink)
+        if self.W >= 340:
+            d.text((x0 + 14, 1), "BT", font=F12B, fill=ink)
+        if not on:
+            d.line((x0, 11, x - 2, 1), fill=Wt)
+        self.hits["tooth"] = (x0 - 4, 0, x + 4, BAR)
+        return self._bar_sep(d, x0 - 5)
 
     def _draw_alert(self, img, d, kind, title, lines, button):
         """An alert panel in the middle of the screen. Returns its button's box."""
@@ -1420,7 +1457,7 @@ class Shell:
         gx = W - 4 - 10 * 5
         gfx.segments(d, gx, y + 4, 10, round(min(1, frac) * 10), w=4, h=8, invert=True)
         d.text((gx - 4, y + 2), "EXO", font=F12B, fill=Wt, anchor="ra")
-        up = "F1: menu" if self.home_style == "launcher" else f"UP {self.info.uptime()}"
+        up = "right-click: menu" if self.mouse_only() else "F1: menu" if self.home_style == "launcher" else f"UP {self.info.uptime()}"
         if W >= 380 and x + d.textlength(up, font=F12) < gx - 30:
             d.text((x + 2, y + 2), up, font=F12, fill=Wt)
 
@@ -1472,6 +1509,8 @@ class Shell:
                     self.clean_next = True               # a new picture deserves a clean start
                 self._home_art = art
             says = facts["says"].get(LAUNCHER[self.launch_sel][0], ("", ""))[1]
+            if self.mouse_only():
+                says = "No keyboard? Click here and I'll pair one."
             self.hits.update(launcher.draw(img, d, self.TOP, self.BOTTOM, LAUNCHER, self.launch_sel, lines, art,
                                            launcher.readings(self, facts), says, self._ghost_mood()))
             return

@@ -1,5 +1,7 @@
 # ghostink config. Lives on the boot partition, so you can edit it from any
 # computer before the Pi ever boots. Lines starting with # are ignored.
+#
+# Looking for where the games go? The roms folder, right next to this file.
 
 # shell    = the ghostpios e-paper desktop: home screen, terminal, notes, files,
 #            reader, stats and Ghostie, drawn in crisp 1-bit for the panel

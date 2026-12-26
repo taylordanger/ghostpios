@@ -33,7 +33,7 @@ class LauncherTest(unittest.TestCase):
 
     def test_pages(self):
         self.assertLessEqual(set(town.KINDS), set(deck.GLYPHS))
-        self.assertCountEqual([kind for kind, _ in LAUNCHER], town.KINDS)
+        self.assertCountEqual([kind for kind, _ in LAUNCHER], town.KINDS + ["bluetooth"])      # it isn't somewhere you'd go
         for size in ((200, 200), (250, 122), (296, 128), (264, 176), (300, 400),
                      (340, 240), (400, 300), (640, 384), (800, 480)):
             with self.subTest(size=size):

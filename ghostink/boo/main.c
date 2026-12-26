@@ -8,6 +8,8 @@
  * only passes in here when it's told to. A command is a letter and its bytes:
  *
  *   T n keys       n pictures' worth of time, with these keys held
+ *   G n keys after ahead      the same, but draw the page as it'll be `ahead` pictures from now, if `after` are the keys
+ *                  that stay held. Nothing's any different for having looked
  *   U n keys most  the same, then let go and carry on until the page settles, up to `most` tens of pictures in all
  *   O what value   0 the camera, 1 the shades
  *   S slot         write everything down (folder/slot0.state and so on)
@@ -58,6 +60,11 @@ static double wall, owed;                    /* the clock in the cartridge, and 
 
 static struct { uint8_t *at; uint32_t n; } past[REWIND];
 static int past_at, past_n, since;
+
+static uint32_t at, looked;                  /* pictures' worth of time gone by, and how much of it the page has been shown */
+static GB kept;                              /* how things are, while the page is being shown how they're going to be */
+static uint32_t kept_at;
+static int ahead;
 
 static double now(void)
 {
@@ -221,6 +228,30 @@ static void look(void)                       /* a new picture */
     memcpy(was, ink.pix, sizeof was);
 }
 
+static void one(uint8_t keys)                /* The page wants to see every picture once, and it may have seen this one before it happened */
+{
+    int whole = gb_frame(&g, keys);
+
+    if (++at <= looked)
+        return;
+    looked = at;
+    if (whole)
+        look();
+    else if (quiet < 255)
+        quiet++;                             /* the screen's off */
+}
+
+/* Ink takes a moment to get where it's going, so a picture of now is a picture of a moment ago by the time it's there.
+ * Better to draw the one that'll be right by then: carry on a little with the same keys held, look, and come back
+ * (`answer` does that part, when the page is drawn). If you let go in the meantime it was a guess, and only just wrong. */
+static void look_ahead(int n, uint8_t keys)
+{
+    kept = g, kept_at = at, ahead = 1;
+    g.link = NULL;                           /* nobody prints anything that hasn't happened */
+    while (n-- > 0 && !g.stuck)
+        one(keys);
+}
+
 static void run(int n, uint8_t keys)
 {
     double t = now();
@@ -228,10 +259,7 @@ static void run(int n, uint8_t keys)
     owed += t - wall;
     wall = t;
     while (n-- > 0 && !g.stuck) {
-        if (gb_frame(&g, keys))
-            look();
-        else if (quiet < 255)
-            quiet++;                         /* the screen's off */
+        one(keys);
         ran++;
         owed -= (double)GB_FRAME / GB_CLOCK;
         if (++since >= 30)
@@ -251,6 +279,7 @@ static void again(void)                      /* the picture's jumped: start the 
 {
     ink_start(&ink);
     quiet = 0;
+    looked = at;
 }
 
 /* ------------------------------------------------------------------ the pipe */
@@ -261,6 +290,10 @@ static void answer(int raw)
     static uint32_t printed;
     int x, y;
 
+    if (!raw)
+        ink_dots(&ink, &g, scale, bits, stride);
+    if (ahead)
+        g = kept, at = kept_at, ahead = 0;   /* that hasn't happened yet */
     memset(&r, 0, sizeof r);
     memcpy(r.magic, "Bo", 2);
     r.flags = (ink.wide && !ink.covered) | (g.lcdc & 0x80 ? 0 : 2) | g.stuck << 2 | g.cgb << 3 | g.cart_battery << 4 | (g.cart == CART_UNKNOWN) << 5;
@@ -283,10 +316,8 @@ static void answer(int raw)
         for (y = 0; y < GB_H; y++)
             for (x = 0; x < GB_W; x++)
                 putchar(PIX(ink.pix[y][x]));
-    else {
-        ink_dots(&ink, &g, scale, bits, stride);
+    else
         fwrite(bits, 1, (size_t)stride * height * scale, stdout);
-    }
     fflush(stdout);
 }
 
@@ -339,6 +370,11 @@ int main(int argc, char **argv)
         case 'T':
             n = getchar(), keys = getchar();
             run(n, keys);
+            break;
+        case 'G':
+            n = getchar(), keys = getchar(), most = getchar();
+            run(n, keys);
+            look_ahead(getchar(), most);
             break;
         case 'U':
             n = getchar(), keys = getchar(), most = getchar() * 10;

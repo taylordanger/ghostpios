@@ -26,7 +26,7 @@ from ghostink import config as configmod  # noqa: E402
 from ghostink.mirror import Mirror  # noqa: E402
 from ghostink.panels.mock import MockPanel  # noqa: E402
 from ghostink.shell import keys as K  # noqa: E402
-from ghostink.shell.ui import Shell, ShellSource  # noqa: E402
+from ghostink.shell.ui import MENU, MENU_ROWS, Shell, ShellSource  # noqa: E402
 
 OUT = "/tmp/ghostink-shell-test"
 shutil.rmtree(OUT, ignore_errors=True)
@@ -97,9 +97,14 @@ wait(0.5)
 check("reader opened the book and paged", shell.apps[shell.active].kind == "reader"
       and shell.apps[shell.active].page == 1)
 
+def down_to(action):
+    """The menu's open: walk down it."""
+    for _ in range([MENU[i][2] for i in MENU_ROWS].index(action)):
+        kb.press(K.DOWN)
+
+
 kb.press(59)                           # F1: ghost menu
-for _ in range(8):
-    kb.press(K.DOWN)                   # down to Stats
+down_to("open:stats")
 snap("06-menu")
 kb.press(K.ENTER)
 snap("07-stats")
@@ -122,8 +127,7 @@ check("exorcise ended in a full refresh", "full" in panel.history[len(before):])
 
 kb.press(11, (K.LEFTALT,))
 kb.press(59)
-for _ in range(10):
-    kb.press(K.DOWN)                   # Sleep panel
+down_to("sleep")
 kb.press(K.ENTER)
 wait(1.5)
 log = open(os.path.join(OUT, "panel", "refresh.log")).read()

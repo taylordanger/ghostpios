@@ -79,6 +79,8 @@ def readings(shell, s):
     out["navigator"] = {"fix": "FIX", "talking": "..."}.get(senses.gps.state(), "")
     out["ghostie"] = {"hungry": "FEED", "sad": "PET"}.get(shell.pet.mood(), "")
     out["tides"] = s.get("tide_way", "")
+    on, linked = shell.tooth or (None, 0)
+    out["bluetooth"] = "" if on is None else "OFF" if not on else f"{linked} ON" if linked else "ON"
     return out
 
 

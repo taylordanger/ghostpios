@@ -36,8 +36,8 @@ if ! pick_user; then
   pick_user || { echo "ghostink: still no account" >&2; exit 1; }
 fi
 
-# SPI + GPIO for the panel, input for keyboards.
-for g in spi gpio i2c input video render dialout; do
+# SPI + GPIO for the panel, input for keyboards, bluetooth to pair them.
+for g in spi gpio i2c input video render dialout bluetooth; do
   if getent group "$g" >/dev/null && ! id -nG "$U" | tr ' ' '\n' | grep -qx "$g"; then
     usermod -aG "$g" "$U"
   fi

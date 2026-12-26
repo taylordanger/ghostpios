@@ -110,6 +110,8 @@ class Turbo:
         # `either` lets someone make sure.
         self.black = 1
         self.frames, self.rate = 1, STOCK_RATE
+        self.pushing = False                      # there's a push on its way that nobody's waited for yet
+        self.takes = {}                           # how long they turn out to be, chip and all
         self.depth = 1
         self.planes = [np.zeros((H, W // 8), np.uint8)]          # how far along each pixel is, in binary, lowest bit first
         self._sent = self._last = None            # the two memories, and the table, as they last went down the wire
@@ -117,6 +119,7 @@ class Turbo:
 
     # -- talking to it ---------------------------------------------------------------------------------------------
     def cmd(self, c, *data):
+        self.done()
         self.epd.send_command(c)
         if data:
             self.epd.send_data2(list(data))
@@ -145,7 +148,7 @@ class Turbo:
             raise RuntimeError("panel init failed (SPI not enabled?)")
         self.cmd(0x3C, 0x80)                      # leave the border alone
         self.speed(self.hz)
-        self.on, self.powered = True, False
+        self.on, self.powered, self.pushing = True, False, False
         self._last = self._sent = None
 
     def leave(self):
@@ -171,8 +174,7 @@ class Turbo:
     def load(self, blocks, frames, rate=STOCK_RATE):
         want = (tuple(blocks), frames, rate)
         if want != self._last:
-            self.epd.send_command(0x32)
-            self.epd.send_data2(list(table(blocks, frames, rate)))
+            self.cmd(0x32, *table(blocks, frames, rate))
             self._last = want
         self.frames, self.rate = frames, rate
 
@@ -208,17 +210,47 @@ class Turbo:
         self.powered = True
 
     def fire(self):
-        """Run the table once. Returns the seconds the chip was busy."""
+        """Run the table once. Doesn't hang about for it: `done` does that, and whoever next wants the chip."""
+        self.done()
         if not self.powered:
             self._power()
         # Show, by our table, and leave everything on after. The C in front asks for the voltages again:
         # they're already on, but it goes through the whole warm-up regardless.
         self.cmd(0x22, 0x0C if self.quick else 0xCC)
         self.cmd(0x20)
-        s = self.wait()
-        self.driven_s += s
         self.fired = time.perf_counter()
+        pin, read = self.epd.busy_pin, self.io.digital_read
+        while not read(pin) and time.perf_counter() - self.fired < 0.002:           # it takes a moment to come up
+            pass
+        self.pushing = True
+
+    def done(self):
+        """Until the push that's on its way is over, if there is one. Returns the seconds it took, all told."""
+        if not self.pushing:
+            return 0.0
+        self.pushing = False
+        pin, read, how = self.epd.busy_pin, self.io.digital_read, (self.frames, self.rate, self.quick)
+        early = read(pin)
+        while read(pin):
+            if time.perf_counter() - self.fired > BUSY_LIMIT_S:
+                raise PanelStuck("the panel stopped answering")
+            time.sleep(0.0003)
+        s = time.perf_counter() - self.fired
+        if early:                                 # we were there when it finished, so that's how long they are
+            self.takes[how] = s
+        else:
+            s = min(s, self.takes.get(how, s))
+        self.driven_s += s
         return s
+
+    def nearly(self, s):
+        """Sleep until the push that's on its way has only this many seconds to go. The first of a kind gets seen
+        right out, and after that we know."""
+        takes = self.takes.get((self.frames, self.rate, self.quick))
+        if self.pushing and takes is None:
+            self.done()
+        elif self.pushing:
+            time.sleep(max(0.0, self.fired + takes - s - time.perf_counter()))
 
     # -- a photograph -------------------------------------------------------------------------------------------------
     def develop(self, shades):
@@ -242,7 +274,7 @@ class Turbo:
         t = []
         for frames in (4, 24):
             self.load((HOLD,) * 4, frames, rate)
-            t.append(min(self.fire() for _ in range(goes)))      # a busy Pi can only ever make it look slower
+            t.append(min((self.fire(), self.done())[1] for _ in range(goes)))         # a busy Pi can only ever make it look slower
         frame = (t[1] - t[0]) / 20
         return frame, max(0.0, t[0] - 4 * frame)
 

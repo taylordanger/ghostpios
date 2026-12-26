@@ -510,6 +510,7 @@ class Live(LiveGame):
         page = self._page()
         self.flash(t, page, 100, whole=True)
         while not self.closing:
+            self._last_minute(t)
             now = self.clock()
             dt, last = min(0.25, now - last), now
             events, ours = self._keys()
@@ -547,6 +548,7 @@ class Live(LiveGame):
                 pushes = 0
                 continue
             page = self._page()
+            self._thought()
             if t.step(page):
                 pushes += 1
                 self.dirt += 1

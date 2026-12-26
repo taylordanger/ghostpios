@@ -1,6 +1,7 @@
-"""What the game engines have in common (doom_engine.py, boo_engine.py).
+"""What the game engines have in common (doom_engine.py, boo_engine.py,
+super_engine.py).
 
-They're C. The Pi builds one the first time it's wanted, and it runs as a
+They're C, or C++. The Pi builds one the first time it's wanted, and it runs as a
 program of its own at the other end of a pipe: say something to it and it
 answers, always at the same length. Nothing happens in there otherwise, and if
 one falls over it doesn't take the shell with it.
@@ -33,26 +34,43 @@ def compiler():
     return shutil.which("gcc") or shutil.which("cc") or shutil.which("clang")
 
 
+def compiler_plus():
+    return shutil.which("g++") or shutil.which("c++") or shutil.which("clang++")
+
+
 def sources(folder):
     return sorted(glob.glob(os.path.join(folder, "*.c")))
 
 
-def stamp(folder, flags):
-    """Changes when the source does, so an update to it gets built."""
+def stamp(folder, flags, files=None):
+    """Changes when the source does, so an update to it gets built. `files` if it's not only the C in `folder` that matters."""
     h = hashlib.sha256(" ".join(flags).encode())
-    for path in sources(folder) + sorted(glob.glob(os.path.join(folder, "*.h"))):
+    for path in files or sources(folder) + sorted(glob.glob(os.path.join(folder, "*.h"))):
         with open(path, "rb") as fh:
             h.update(fh.read())
     return h.hexdigest()[:12]
 
 
-def build(folder, flags, out, say, stop, cc):
+def hands(each=0):
+    """How many files to compile at once: one to a processor, if there's the memory for it at `each` KB apiece."""
+    n = os.cpu_count() or 1
+    try:
+        with open("/proc/meminfo", encoding="ascii") as fh:
+            free = next(int(ln.split()[1]) for ln in fh if ln.startswith("MemAvailable"))
+        n = min(n, free // each) if each else n
+    except (OSError, StopIteration, ValueError):
+        pass
+    return max(1, n)
+
+
+def build(folder, flags, out, say, stop, cc, files=None, plus=None, each=0):
     """Compile everything in `folder` into the program `out` (its name ends in -stamp) with the compiler `cc`.
-    `say(done, total)` as it goes; Trouble if it can't be done."""
-    if not cc:
-        raise Trouble("There's no C compiler here. sudo apt install gcc libc6-dev")
-    files = sources(folder)
-    if not files:
+    `say(done, total)` as it goes; Trouble if it can't be done. If that's not all there is to it: `files` is what to compile,
+    from `folder`, `plus` is (compiler, flags) for the C++ ones, and `each` is how much memory one takes, in KB."""
+    if not cc or plus and not plus[0]:
+        raise Trouble("There's no C compiler here. sudo apt install gcc libc6-dev" if not cc else "There's no C++ compiler here. sudo apt install g++")
+    files = [os.path.join(folder, f) for f in files] if files else sources(folder)
+    if not files or not all(os.path.exists(f) for f in files):
         raise Trouble("The engine's source is missing. Run Update ghostpios.")
     home = os.path.dirname(out)
     os.makedirs(home, exist_ok=True)
@@ -61,15 +79,16 @@ def build(folder, flags, out, say, stop, cc):
         def one(path):
             if stop():
                 return None
-            obj = os.path.join(tmp, os.path.basename(path)[:-2] + ".o")
-            r = subprocess.run([*nice, cc, *flags, "-c", path, "-o", obj], capture_output=True, text=True, cwd=tmp)
+            obj = os.path.join(tmp, os.path.relpath(path, folder).replace(os.sep, "-") + ".o")
+            how = [plus[0], *plus[1]] if path.endswith(".cpp") else [cc, *flags]
+            r = subprocess.run([*nice, *how, "-c", path, "-o", obj], capture_output=True, text=True, cwd=tmp)
             if r.returncode:
                 log.error("%s: %s", path, r.stderr)
                 raise Trouble(f"{os.path.basename(path)} wouldn't compile")
             return obj
         done = 0
         say(0, len(files) + 1)
-        with concurrent.futures.ThreadPoolExecutor(max(1, os.cpu_count() or 1)) as pool:
+        with concurrent.futures.ThreadPoolExecutor(hands(each)) as pool:
             jobs = [pool.submit(one, s) for s in files]
             try:
                 for job in concurrent.futures.as_completed(jobs):
@@ -83,7 +102,8 @@ def build(folder, flags, out, say, stop, cc):
         if stop():
             raise Trouble("stopped")
         new = os.path.join(tmp, "engine")
-        r = subprocess.run([cc, *sorted(glob.glob(os.path.join(tmp, "*.o"))), "-o", new, "-lm"], capture_output=True, text=True, cwd=tmp)
+        r = subprocess.run([plus[0] if plus else cc, *sorted(glob.glob(os.path.join(tmp, "*.o"))), "-o", new, "-lm", "-ldl"], capture_output=True,
+                           text=True, cwd=tmp)
         if r.returncode:
             log.error("linking: %s", r.stderr)
             raise Trouble("it wouldn't link")

@@ -7,6 +7,7 @@ the keys do to it, is up to doom.py and gameboo.py.
 """
 
 import queue
+import time
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -109,6 +110,7 @@ class LiveGame(Sitting):
         self.closing = False
         self.push = PUSH_MS
         self.dirt, self.flashed = 0, 0.0                              # pushes since the last flash, and when that was
+        self.think, self.began = 0.006, 0.0                           # seconds to work out the next page, lately
 
     def remember(self, **kw):
         """Keep a setting."""
@@ -126,6 +128,16 @@ class LiveGame(Sitting):
         self.frame_ms = self.m["frame_ms"][fine]
         frames = frames_for(self.m, fine, self.push_ms())
         t.start(frames, fine, T.finish(frames * self.frame_ms), window=self.WINDOW, shown=shown)
+
+    def _last_minute(self, t):
+        """Hang on until there's only just time to work out the next page before the ink's ready for it. Then look at
+        the buttons: whatever you've pressed in the meantime counts."""
+        t.nearly(self.think + 0.0015)
+        self.began = time.perf_counter()
+
+    def _thought(self):
+        """Ready with it. How long was that?"""
+        self.think += (min(0.05, time.perf_counter() - self.began) - self.think) / 8
 
     def _refeel(self, t, page):
         t.settle(page)

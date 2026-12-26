@@ -360,10 +360,10 @@ class Test(Sitting):
         t.start(frames, rate, depth, window=(0, 0, W, 248))
         n, t0 = 0, self.clock()
         while (now := self.clock() - t0) < WALK_S:
+            t.nearly(0.004)
             pic = film[min(len(film) - 1, int(now * LOOP_FPS))].copy()
             pic[252:] = bar
-            t.step(pic)
-            n += 1
+            n += bool(t.step(pic))
             self.quitting()
         took = self.clock() - t0
         t.settle(pic)

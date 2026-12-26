@@ -45,6 +45,8 @@ ghostink draws every frame of the shell itself, in pure black and white, sized t
 
 A keyboard is all you need. A game controller works too, USB or Bluetooth: the pad is the arrows, the bottom button is Enter and the right one Esc. So does a mouse: click icons, tabs and menu items, a window's **[x]** to close it or **[_]** to tuck it away and go home; right-click outside a window for the ghost menu; the wheel scrolls lists and turns reader pages. In lists, click once to pick and again to open (e-paper is too slow for double-clicks). The pointer hides while you type. Each move costs a quick partial refresh, so it hops rather than glides; `mouse_speed` in `ghostink.txt` sets how far.
 
+**No keyboard yet?** Click **BT** at the top of any screen and pair one without typing a thing. [More below](#bluetooth).
+
 **Home opens on the launcher.** Each chip holds a different app symbol. Press ↑ or ↓ to choose an app and Enter to open it. Press ← or → to turn pages, or click a page arrow. The wheel moves through the list. A single click opens a row. The After Hours portrait stays still as the selection moves.
 
 The rows carry live readings: to-dos due, how far into your book you are, disk space, Wi-Fi strength, humidity, a GPS fix, your Signal in Dead Air. The line under the portrait says more about the one you're on. The portrait picks itself: rain when it's raining where you are, the lamp room at dusk, the cinema roof at midnight. `home_art` in `ghostink.txt` pins one you like. The rail down the right-hand side is the day, midnight to midnight.
@@ -89,12 +91,27 @@ Open F1 to change the home style. Choose *Switch to town* for Port Signal, where
 - **Navigator**, **Airwaves** and **Sensors**: the field kit. [More below](#the-field-kit).
 - **Apps**: everything else, as a parts bay of cards. Arrows walk between them, **Tab** goes to the next bay.
   - *GhostPiOS*: the shell's other apps: Web, Feeds, Tides & weather, Send to Ghostie, Writer, Bench, Gallery, Timer, Shelf, Time & date and Stats. [More below](#more-apps).
-  - *Raspberry Pi*: Settings, Wi-Fi & network (`nmtui`), **Update ghostpios** (pulls the latest from GitHub and restarts the shell), Update everything (`apt full-upgrade`).
-  - *Games*: Dead Air Trading Club, The Sixth Light (its story), [Game Boo](#game-boo) (Game Boy cartridges), [Doom](#doom) and Adventures. [More below](#games).
+  - *Raspberry Pi*: [Bluetooth](#bluetooth), Settings, Wi-Fi & network (`nmtui`), **Update ghostpios** (pulls the latest from GitHub and restarts the shell), Update everything (`apt full-upgrade`).
+  - *Games*: Dead Air Trading Club, The Sixth Light (its story), [Game Boo](#game-boo) (Game Boy and Super Nintendo cartridges), [Doom](#doom) and Adventures. [More below](#games).
   - *Programs*: every installed program with a menu entry. Text ones (htop, w3m, Lynx...) open in a terminal window. **GUI ones open in a window too**: each gets its own invisible X screen the size of the window, turned 1-bit, with your keys and mouse passed in. Browsers and editors start **sharp** (a plain black-or-white cut: crisp letters); everything else is dithered (smoother pictures). **Ctrl+Alt+D** flips a window between the two.
   - *Add programs*: one-click `apt install` for Thonny, Chromium, NetSurf, w3m, Lynx, Mousepad, a calculator, PCManFM, htop and frotz. Anything else: `sudo apt install` in the terminal, then it shows up here.
 
 Plug in a mouse or keyboard and Ghostie says so (F1 → About lists what's connected). The dock always shows how to get back out of what you're in.
+
+### Bluetooth
+
+What you're pairing is usually the keyboard, so none of this needs one. A mouse does all of it.
+
+<div align="center">
+<img src="docs/bluetooth-simulated.png" alt="Pairing a keyboard with only a mouse, on a simulated 400 by 300 panel: home offering to pair one, the list of what's nearby, a code to type on the new keyboard, and Ghostie in hand once it's linked" width="820">
+</div>
+
+- **Getting there**: click **BT** in the top bar, on any screen. It's an outline while Bluetooth's on, solid while something's connected, and struck out while it's off. It's also in the ghost menu (right-click), on the launcher's second page, and in Apps → Raspberry Pi. With a mouse and no keyboard, the strip at the foot of the home screen offers to take you.
+- **Pairing**: it's already looking when it opens. Put the thing in pairing mode, and click its name when it turns up. If there's a code, it comes up a key at a time: type it on the new keyboard, then Enter. For anything that wants a yes, a no or a number, there's a button for each. Whatever's under the pointer lights up before you click it.
+- **Afterwards**: it finds its own way back. Click a connected one for its card, to disconnect it or forget it. One that's wandered off gets called back with a click. If you're about to let go of your only mouse or keyboard, it asks first.
+- **What works**: keyboards, mice and game controllers. Phones and computers pair, but there's nothing for them to do here yet, and the Lite system has nothing that plays sound to headphones.
+
+It talks to BlueZ, the Bluetooth service that Raspberry Pi OS already runs, over the system's message bus. The shell's user joins the `bluetooth` group for that.
 
 ### The reader
 
@@ -141,7 +158,7 @@ All in **Apps**, under GhostPiOS (Adventures is under Games). Everything they ke
 
 - **Tides & weather** (US places): today's tide as a curve with the highs and lows, from NOAA's nearest prediction station; the National Weather Service's forecast and any alerts. The first time, type a town, a ZIP code or `lat,lon` (looked up on OpenStreetMap); it's kept in `~/.local/share/ghostink/place.json`. Tides are fetched once a day, the forecast every half hour, and the next tide shows on screen 2's status screen too. **p** changes the place, **r** refreshes. `place` and `tide_station` in `ghostink.txt` set them ahead of time.
 - **Feeds**: RSS and Atom (Hackaday to start with). **a** adds one; a site's own address is fine, its feed is found. Posts open in Web, straight from the feed when it carries the whole post (so they read offline). **m** marks a feed read, **d d** removes it.
-- **Send to Ghostie**: on your phone, open `http://<the Pi's name>.local:8475` (the app shows the address and a four-digit code). Send a link and it opens in Web; send text and **n** puts it in Notes; send a file and it lands in `~/books` (EPUB, .txt), `~/Pictures`, `~/games` (story files) or `~/Downloads`. Ghostie tells you when something arrives. Without the code nothing gets in, and ten wrong tries lock that address out for a minute. `inbox = off` turns it off.
+- **Send to Ghostie**: on your phone, open `http://<the Pi's name>.local:8475` (the app shows the address and a four-digit code). Send a link and it opens in Web; send text and **n** puts it in Notes; send a file and it lands in `~/books` (EPUB, .txt), `~/Pictures`, `~/games` (story files), `~/gameboy` or `~/snes` ([cartridges](#game-boo)) or `~/Downloads`. Ghostie tells you when something arrives. Without the code nothing gets in, and ten wrong tries lock that address out for a minute. `inbox = off` turns it off.
 - **Writer**: a quiet place to type, files in `~/writing`. 16px text (Ctrl+- for 12px), words counted, saved as you go. The page jumps half a screen at the bottom instead of scrolling line by line. **Ctrl+E** turns it into an EPUB in `~/books` (lines starting `#` become chapters); `writer_author` names you in it.
 - **Bench**: a serial monitor for ESP32s, Arduinos and Picos on USB. Redraws at most once a second, so a chatty board doesn't keep the panel flashing; everything is logged to `~/bench`. **b** baud rate, **space** pause, **Enter** send a line, **r** reset the board (the ESP32 DTR/RTS dance).
 - **Adventures**: interactive fiction (.z3/.z5/.z8 story files) in `~/games`, played with frotz in a terminal window. **f** opens the IF Archive in Web; download a story there and it lands in `~/games`.
@@ -185,7 +202,17 @@ The classic game runs in a plain terminal: `python3 /opt/ghostink/ghostink/dead_
 
 ### Game Boo
 
-Apps → Games → *Game Boo*. Game Boy cartridges, on paper. The emulator is our own, written from scratch for ink, and the first time you open it the Pi builds it (a few seconds).
+Apps → Games → *Game Boo*. Game Boy and Super Nintendo cartridges, on paper. There's a machine in there for each. The Game Boy is our own, written from scratch for ink. The Super Nintendo is [bsnes](https://github.com/bsnes-emu/bsnes), with an artist of ours looking over its shoulder and drawing what it sees. The Pi builds each one the first time it's wanted: a few seconds for the first, more like half a minute for the second.
+
+#### Putting your own cartridges in
+
+**There's a folder for them on the SD card.** Put the card in any computer, open the drive called `bootfs`, and next to `ghostink.txt` there's a folder called **`roms`**. Drop in **.gb**, **.gbc**, **.sfc** or **.smc** files, or zips of them, in folders of their own if you like. Eject the card, put it back in the Pi, and they're on the shelf. (*Update ghostpios* makes the folder on a card that hasn't got one. There's about 400 MB of room on that part of the card.)
+
+They can also come from your phone, with [Send to Ghostie](#more-apps), or go in `~/roms`, `~/gameboy` or `~/snes` on the Pi itself.
+
+The Pi reads that folder and never writes to it, so your saves are kept at home, in `~/.local/share/ghostink`. If you're bringing one from another emulator (**.sav** or **.srm**, with the same name as its game), put it next to the game and that's where it starts from. (For a cartridge in a folder at home, the save goes right next to it, where any other emulator would look.) No commercial games come with this, and it won't find you any.
+
+There are two cartridges in it already, both ours. In **Lights Out**, on the Game Boy, Ghostie has views about lamps. In **Lights On**, on the Super Nintendo, he's been made to go round and light them again. After those there's a shelf of nine free Game Boy games (puzzles, a platformer, a whole city), fetched one at a time.
 
 <div align="center">
 <img src="docs/gameboo-simulated.png" alt="Game Boo on a simulated 400 by 300 panel: the shelf of headstones, two moments in Lights Out, another game as a comic and as a woodcut, and the pause page" width="820">
@@ -193,32 +220,49 @@ Apps → Games → *Game Boo*. Game Boy cartridges, on paper. The emulator is ou
 
 <div align="center"><sub>Also in the picture: Big2Small by mdsteele, and Tobu Tobu Girl by Tangram Games (art CC BY 4.0).</sub></div>
 
-There's a cartridge in it already: **Lights Out**, in which Ghostie has views about lamps. Under that is a shelf of nine free games (puzzles, a platformer, a whole city), fetched one at a time. Your own **.gb** and **.gbc** files, zipped or not, go in a folder called `gameboy` in your home folder, or send them from your phone with Send to Ghostie. No commercial games come with it, and it won't find you any.
+#### What ink does to them
 
-A Game Boy redraws everything sixty times a second and thinks nothing of it. Ink minds. So:
+They redraw everything sixty times a second and think nothing of it. Ink minds. So:
 
-- **The page holds still, and you walk across it.** A real one slides the whole world along every time you take a step. This one knows what's scenery and what's you, so the scenery stays put, new ground gets inked in as you reach it, and the page turns when you run out. It remembers what's gone past, so you see further than a Game Boy ever could. In Lights Out that's a quarter of the ink the sliding way takes, for the same walk. **C** goes through the other ways: *in steps*, and *slides*, like the real thing.
+- **The page holds still, and you walk across it.** The real ones slide the whole world along every time you take a step. These know what's scenery and what's you, so the scenery stays put, new ground gets inked in as you reach it, and the page turns when you run out. It remembers what's gone past, so you see further than you ever could. In Lights Out that's a quarter of the ink the sliding way takes, for the same walk. **C** goes through the other ways: *in steps*, and *slides*, like the real thing.
+- **It looks ahead.** Ink takes a moment to get where it's going, so a picture of now is a picture of a moment ago by the time it's dry. So before each push the game's run on a few pictures with whatever you're holding down, the page is drawn from that, and then the game's put back where it was. With a simulated panel that keeps time like the real one, what you see trails your thumb by 45 ms on the Game Boy (it was 93) and 36 on the Super Nintendo (it would have been 102). If you let go in the meantime it guessed wrong, and the next push puts it right.
 - **Fades don't happen.** The old room stays until the new one's ready.
-- **Nothing flickers.** Things that blink because the old chip could only draw ten in a row are just there.
-- **Shades**, on **V**: all four, as dots; *comic*, where pale things go white; or *woodcut*, black and white and nothing else.
+- **Nothing flickers.** Things that blink because the old chip could only draw so many in a row are just there.
+- **Shades**, on **V**: all of them, as dots; *comic*, where pale things go white; or *woodcut*, black and white and nothing else.
 - **R takes it back.** Hold it and time runs backwards, for up to a minute. Ink's slower than glass, so it's only fair.
-- **P takes a photograph**, in the panel's own four greys, which take a few seconds and look it. There's a copy in `~/Pictures/gameboo`. Games that used the little printer print the same way.
+- **P takes a photograph**, in the panel's own four greys, which take a few seconds and look it. There's a copy in `~/Pictures/gameboo`. Game Boy games that used the little printer print the same way.
 
-| Key | Does | On a controller |
-|---|---|---|
-| arrows, or **W A S D** | the pad | pad or stick |
-| **X** (or K, or Space) and **Z** (or J) | A and B | the right and bottom buttons |
-| **Enter** and **Tab** | Start and Select | Start and Select |
-| hold **R**, hold **F** | take it back, get on with it | the shoulder buttons |
-| **C**, **V**, **P** | how the page moves, the shades, a photograph | |
-| **-** and **=** | quicker or cleaner ink | |
-| **Esc** | pause, and everything else | the middle button |
+A Super Nintendo has more to say for itself: thirty-two thousand colours, and three or four sheets of scenery all sliding at different speeds. So there's a bit more to that one. It works out which sheet is the ground and holds that still. Far-off hills are drawn once, pale, and put right when you stop. The score stays where it is and gets a strip of paper to itself. Whatever most of the picture is (the sky, as a rule) is left as bare paper, anywhere busy becomes a line drawing, and everybody gets a black edge with a white line round it, so they don't get lost in the bricks.
 
-Your place is kept when you pause, when you leave and every minute or so. A game's own saves go next to the cartridge as a `.sav`, where any other emulator would look, so you can bring one with you or take it away. On the Waveshare 4.2" V2 (landscape) it plays live, on the same quick pushes as Doom and with the same scrub now and then. Other panels with room for 160 by 144 get it a move at a time: press something, and the game carries on until the page settles.
+<div align="center">
+<img src="docs/superboo-simulated.png" alt="The Super Nintendo on a simulated 400 by 300 panel: the shelf, and Lights On: its title page with the keys down either side, what Ghostie's told at the start, two lamps being lit, and the end" width="820">
+</div>
 
-It runs ordinary and colour cartridges (colour ones in four shades), with the usual chips inside: MBC1, 2, 3 with its clock, 5 and HuC1. It passes the 94 [Mooneye tests](https://github.com/c-sp/game-boy-test-roms) of what an ordinary Game Boy's chips do and exactly when, and Blargg's for the processor and the sound, and draws the test pictures dot for dot. There's no sound, because there's no speaker, and no link cable yet. On its first real panel, v0.16.0 came out in negative and in patches. That was how the panel was being driven and not the emulator, so Doom had it too: [what went wrong](#panel-speed-test-42-v2-only). v0.16.1 fixes it on a simulated panel with the same two faults, and hasn't been back on a real one yet.
+| Key | Game Boy | Super Nintendo | On a controller |
+|---|---|---|---|
+| arrows | the pad (so are **W A S D**) | the pad | pad or stick |
+| **X** and **Z** | A and B (so are Space and J, K) | A and B (Space is B too) | the right and bottom buttons |
+| **S** and **A** | | X and Y | the other two |
+| **Q** and **W** | | L and R | the shoulder buttons |
+| **Enter** and **Tab** | Start and Select | Start and Select | Start and Select |
+| hold **R**, hold **F** | take it back, get on with it | the same | the shoulders, or the triggers on the Super Nintendo |
+| **C**, **V**, **P** | how the page moves, the shades, a photograph | the same | |
+| **-** and **=** | quicker or cleaner ink | the same | |
+| **Esc** | pause, and everything else | the same | the middle button |
 
-The machine is in `ghostink/boo`, in plain C with no libraries and nothing to allocate, so it could move to an ESP32 with PSRAM one day. Lights Out is in `extras/lights-out`, with its art as text and an assembler small enough to read.
+When the scenery doesn't reach the edges of the page, the keys are written down the sides.
+
+Your place is kept when you pause, when you leave and every minute or so. On the Waveshare 4.2" V2 (landscape) it plays live, on the same quick pushes as Doom and with the same scrub now and then. Other panels get it a move at a time: press something, and the game carries on until the page settles. That needs room for 160 by 144 dots, or 192 by 168 for a Super Nintendo.
+
+#### What works
+
+**Game Boy**: ordinary and colour cartridges (colour ones in four shades), with the usual chips inside: MBC1, 2, 3 with its clock, 5 and HuC1. It passes the 94 [Mooneye tests](https://github.com/c-sp/game-boy-test-roms) of what an ordinary Game Boy's chips do and exactly when, and Blargg's for the processor and the sound, and draws the test pictures dot for dot. On its first real panel, v0.16.0 came out in negative and in patches. That was how the panel was being driven and not the emulator, so Doom had it too: [what went wrong](#panel-speed-test-42-v2-only). v0.16.1 fixes it: worked out on a simulated panel with the same two faults, then seen to on that real one.
+
+**Super Nintendo**: whatever bsnes can do, which is very nearly everything, including the cartridges with a second processor in them (Super FX, SA-1 and the rest). A few of those need a copy of what was inside the chip, which nobody's allowed to give away, and it says so. New in v0.17.0, and so far only played on a simulated panel. It's been built for the Pi's processor and draws the same pages there, dot for dot, but nobody's timed it on a real Pi yet. If a game's too much for yours, the world slows down rather than leaving you behind.
+
+There's no sound, because there's no speaker, and no link cable yet.
+
+The Game Boy is in `ghostink/boo`, in plain C with no libraries and nothing to allocate, so it could move to an ESP32 with PSRAM one day. The Super Nintendo is a program of its own, under the GPL, in [`vendor/bsnes`](vendor/bsnes/README.md), with a list of everything that was changed; the artist is `ghost/art.c` in there, and knows nothing about the rest. Lights Out is in `extras/lights-out`, with its art as text and an assembler small enough to read. Lights On is in `extras/lights-on`, and wants `sudo apt install cc65` if you'd like to build it yourself.
 
 ### Doom
 
@@ -536,14 +580,16 @@ Apps → *Panel speed test* finds out how fast your panel can go before the pict
 
 It loads its own timing table into the controller, the way Waveshare's 4-gray mode does, and pushes the ink in shorter bursts than a normal refresh. Waveshare's driver switches the drive voltages on again for every refresh, which on the first real panel it met cost 95 ms a time, twice as long as the push. Now they're switched on once and left on, if timing the chip shows that it allows that; if not, it goes the long way round. The voltages are left exactly as Waveshare's driver sets them, every push is paid back by an equal one the other way, the data line stays within the controller's 20 MHz rating, and there's a limit on the total. Esc stops it at any point, and however it ends the panel is reset to its own settings and scrubbed. It's still harder on the ink than reading a book. How it works is written up in `ghostink/panels/turbo.py`.
 
-Live Doom and Game Boo use the same driver. Two things about it were wrong until v0.16.1, and it took a video of a real panel to show them:
+Live Doom and Game Boo use the same driver. From v0.17.0 it doesn't stand about while a push is going: the next page is worked out in the meantime, and the buttons aren't read until the last moment there's time for that, so what you've just pressed counts.
+
+Two things about it were wrong until v0.16.1, and it took a video of a real panel to show them:
 
 - **Patches.** A pixel's two bits live in two memories, and on this panel the controller swaps the memories over after every push. (The data sheet calls it RAM ping-pong. It's how an ordinary quick refresh still knows what it showed last time.) The driver only sent what had changed, worked out for each memory on its own, so when one got an update that the other didn't, whole rectangles were left being pushed the wrong way. Now both always get the same rectangle, and it makes no odds whether they've swapped.
 - **Negative.** The test used to ask which of four boxes had gone dark, on a page where the dark box covered its own number and the one beside it lost its number too. Get it wrong and everything after was drawn in negative, and the check that followed couldn't tell. Now one of two arrows turns up, whichever one the panel makes black, and you press the way it points. Answers from older versions aren't trusted: you're asked again once. (Pressed the wrong one? Start the speed test, and stop it after the arrow.)
 
 ## Config
 
-All settings live in `ghostink.txt` on the boot partition, so you can edit them from any computer. `ghostink.txt.example` documents every key.
+All settings live in `ghostink.txt` on the boot partition, so you can edit them from any computer. `ghostink.txt.example` documents every key. The `roms` folder next to it is for [cartridges](#putting-your-own-cartridges-in).
 
 ```ini
 mode = shell              # or terminal, desktop
@@ -599,6 +645,7 @@ Tests:
 - `tests/test_two_panels.py`: two panels through Waveshare's real `epdconfig` with fake GPIO/SPI: separate driver copies, pins and chip selects
 - `tests/test_dual_screen.py`: the shell on two simulated panels: status screen, moving apps, focus, the book, the pointer crossing over, exorcise and sleep on both
 - `tests/test_shell_mouse.py`: the mouse, Apps, Settings, and a real X11 program in a shell window getting keys and clicks
+- `tests/test_bluetooth.py`: Bluetooth with nothing but a mouse, against a pretend BlueZ that sulks the way the real one does: codes, yes or no, a number pad, devices that refuse, hang up, never answer, or pair without saying so, letting go and forgetting, your only mouse, Bluetooth off, missing, not running or not allowed, clicks meant for the last picture, and every screen at eight panel sizes
 - `tests/test_reader.py`: EPUB 3, EPUB 2 and Gutenberg-style text, contents, bookmarks, and reopening at the same place on a different panel
 - `tests/test_pocket.py`: every battery board against fake I2C chips, a fake `pisugar-server` and a fake sysfs; the warnings and the low-battery shutdown; buttons
 - `tests/test_pet.py`: Ghostie over days of fake time: hunger, moods, feeding, petting, hide and seek, exorcisms, absences, sprite packs
@@ -608,6 +655,7 @@ Tests:
 - `tests/test_launcher.py`, `tests/test_sleep_frame.py`: the launcher and menu at nine sizes, and the last frame before the panel sleeps
 - `tests/test_turbo.py`: the panel speed test on a simulated controller, through Waveshare's real driver: every way round the chip might be, whether or not it lets the drive stay on and swaps its memories, every finished picture right to the dot, no voltage touched, every push paid back, and the panel put right however it ends
 - `tests/test_boo.py`: Game Boo, with Lights Out doing most of the work: a bot wins it, prints the certificate, and checks the page against the map as it goes. Cartridges, saves (old ones, damaged ones), photographs byte for byte against Waveshare's driver, controllers, live on the simulated controller, and a move at a time on seven sizes of panel. With `BOO_ROMS=/folder/with/game-boy-test-roms` it also runs the hardware tests and compares pictures dot for dot
+- `tests/test_super.py`: Game Boo's Super Nintendo, with Lights On doing most of the work: a bot lights every lamp, and the page is checked as it goes (the layers sorted out, the score dot for dot, nothing drawn during a fade, nobody blinking). Looking ahead leaves the game exactly as it was, all twelve buttons get there, cartridges wired every which way, the folder on the card (never written to), damaged saves turned down, live on the simulated controller, and a move at a time at four sizes. Building the console takes most of the time
 - `tests/test_doom.py`: Doom from fetching the levels to the end of the game, against a pretend engine: built and rebuilt, saves, dying, the pause page, played live on the simulated controller (the ink has to end up exactly right), and a move at a time on seven sizes of panel. With `FREEDOOM=/folder/with/the/wads` it also builds the real engine and plays that
 - `tests/test_senses.py`: every accelerometer and humidity chip on a pretend I2C bus, NMEA from the textbook and from a noisy line, a GPS over a pseudo-terminal, UDP and a make-believe gpsd, gestures from synthetic motion, and what the shell does about each
 - `tests/test_field_kit.py`: the town, Navigator, Airwaves and Sensors, with a fake `nmcli`, `iw`, `ip` and `ping`, a local server pretending to be Overpass, QR codes read back by a decoder (needs OpenCV), the Starlight Navigator bridge on a pretend board, and every screen at seven panel sizes
@@ -635,4 +683,4 @@ The board shows the logo and icon designs for GhostPiOS.
 
 ## Credits
 
-Panel drivers: Waveshare's [e-Paper](https://github.com/waveshareteam/e-Paper) Python library, unmodified and pinned to one commit. Release zips include it in `vendor/waveshare_epd/`. In a git checkout, `install.sh` and the image builder fetch it with `vendor/fetch-waveshare.sh` (or run that yourself before the tests). See the license header in each driver file. Built on Raspberry Pi OS, labwc, wlroots, wayvnc and pyte. The shell's text is Terminus, a bitmap font by Dimitar Zhekov. The Web app finds articles with readability-lxml (Apache 2.0) when it's installed. Tides & weather uses NOAA's tide predictions and the National Weather Service's forecasts, and looks places up on OpenStreetMap's Nominatim (© OpenStreetMap contributors). Navigator's maps are OpenStreetMap data fetched through Overpass (© OpenStreetMap contributors, ODbL). Doom's engine is id Software's, by way of Chocolate Doom and [doomgeneric](https://github.com/ozkl/doomgeneric) (GPL, in `vendor/doom` with its licence and our changes); the levels it fetches are [Freedoom](https://freedoom.github.io)'s (BSD-style licence, saved alongside them). Game Boo's emulator is ours, written from the hardware notes in [Pan Docs](https://gbdev.io/pandocs) and checked with the test cartridges [c-sp](https://github.com/c-sp/game-boy-test-roms) collects; its free games belong to their authors (the shelf says who, and under what licence) and come from [Homebrew Hub](https://github.com/gbdev/database)'s collection. Ghostie, its icons and the window styling come from Ghostie OS, by TheCatwoman.
+Panel drivers: Waveshare's [e-Paper](https://github.com/waveshareteam/e-Paper) Python library, unmodified and pinned to one commit. Release zips include it in `vendor/waveshare_epd/`. In a git checkout, `install.sh` and the image builder fetch it with `vendor/fetch-waveshare.sh` (or run that yourself before the tests). See the license header in each driver file. Built on Raspberry Pi OS, labwc, wlroots, wayvnc and pyte. The shell's text is Terminus, a bitmap font by Dimitar Zhekov. The Web app finds articles with readability-lxml (Apache 2.0) when it's installed. Tides & weather uses NOAA's tide predictions and the National Weather Service's forecasts, and looks places up on OpenStreetMap's Nominatim (© OpenStreetMap contributors). Navigator's maps are OpenStreetMap data fetched through Overpass (© OpenStreetMap contributors, ODbL). Doom's engine is id Software's, by way of Chocolate Doom and [doomgeneric](https://github.com/ozkl/doomgeneric) (GPL, in `vendor/doom` with its licence and our changes); the levels it fetches are [Freedoom](https://freedoom.github.io)'s (BSD-style licence, saved alongside them). Game Boo's emulator is ours, written from the hardware notes in [Pan Docs](https://gbdev.io/pandocs) and checked with the test cartridges [c-sp](https://github.com/c-sp/game-boy-test-roms) collects; its free games belong to their authors (the shelf says who, and under what licence) and come from [Homebrew Hub](https://github.com/gbdev/database)'s collection. Its Super Nintendo is [bsnes](https://github.com/bsnes-emu/bsnes), by byuu and others (GPL 3, in `vendor/bsnes` with its licence and our changes), and was tried out on [Peter Lemon](https://github.com/PeterLemon/SNES)'s test cartridges. Ghostie, its icons and the window styling come from Ghostie OS, by TheCatwoman.

@@ -262,6 +262,37 @@ for black in (1, 0):
               ok1 and ok2 and all((x == y).all() for x, y in zip(a, b)))
 check("...and most of the page never has to go down the wire", sent < 240 * 15000)
 
+# --- not standing about while a push is going --------------------------------------------------------------------------------
+chip = fake_ssd1683.Chip(quick_ms=14, dead_ms=95, black_ms=60, waste_ms=4)
+fake_ssd1683.install(wire, chip)
+t = T.Turbo(__import__("waveshare_epd.epd4in2_V2", fromlist=["EPD"]).EPD())
+t.black, t.quick = 1, True
+t.enter()
+page = np.zeros((300, 400), bool)
+t.start(4, 5, 4, None, page)
+page[100:140, 100:140] = True
+t.step(page)
+t.nearly(0.01)
+check("the first push of a kind is seen right out, to find out how long they are", not t.pushing and len(t.takes) == 1)
+takes = next(iter(t.takes.values()))
+offs, lefts = [], []
+for i in range(6):
+    page = np.roll(page, 9, axis=1)
+    began = time.perf_counter()
+    t.step(page)
+    offs.append(time.perf_counter() - began)
+    t.nearly(0.012)
+    lefts.append(t.fired + takes - time.perf_counter())
+    t.done()
+print(f"     (a push takes {takes * 1000:.0f} ms, setting one off {np.median(offs) * 1000:.0f}, and there's {np.median(lefts) * 1000:.0f} left at the tap)")
+check("after that it's set going and left to it", 0.03 < takes < 0.09 and np.median(offs) < takes / 2)
+check("...and there's a tap on the shoulder just before it's over", 0.004 < np.median(lefts) <= 0.0121)
+before = t.driven_s
+t.step(np.roll(page, 9, axis=1))
+t.rest()
+check("nobody talks to the chip until it's done, and every push is on the books", chip.sins == [] and t.driven_s - before > takes * 0.8)
+t.leave()
+
 # --- what it already knows ---------------------------------------------------------------------------------------------
 before = {"when": "2026-12-22 19:49", "panel": "waveshare-4in2-v2", "runs": [], "dead_ms": 95.4, "box": 4,
           "frame_ms": {"50": 20.19, "75": 13.42, "100": 10.09, "125": 8.05}, "wire_20mhz": {"clean": True, "fps": 5.9}}

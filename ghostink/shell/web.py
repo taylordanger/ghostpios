@@ -564,7 +564,7 @@ GAMES_DIR = os.path.expanduser("~/games")
 GAME_EXT = (".z1", ".z2", ".z3", ".z4", ".z5", ".z6", ".z7", ".z8", ".zblorb", ".zlb")
 
 
-CARTS_DIR = os.path.expanduser("~/gameboy")
+CARTS_DIR, SUPER_DIR = os.path.expanduser("~/gameboy"), os.path.expanduser("~/snes")
 
 
 def destination(name, ctype=""):
@@ -576,6 +576,8 @@ def destination(name, ctype=""):
         return GAMES_DIR
     if low.endswith((".gb", ".gbc")):
         return CARTS_DIR
+    if low.endswith((".sfc", ".smc")):
+        return SUPER_DIR
     return DOWNLOADS
 
 
@@ -985,8 +987,8 @@ class WebApp(App):
         if folder == GAMES_DIR:
             return note_doc(final, "Saved to your games", [f"{os.path.basename(path)} ({_human(size)}) is in ~/games."],
                             [("Play it now", f"ghostink:game:{path}", None)]), None
-        if folder == CARTS_DIR:
-            return note_doc(final, "Saved to your cartridges", [f"{os.path.basename(path)} ({_human(size)}) is in ~/gameboy."],
+        if folder in (CARTS_DIR, SUPER_DIR):
+            return note_doc(final, "Saved to your cartridges", [f"{os.path.basename(path)} ({_human(size)}) is in ~/{os.path.basename(folder)}."],
                             [("Play it now", f"ghostink:cart:{path}", None)]), None
         if folder == BOOKS_DIR:
             return note_doc(final, "Saved to your books", [f"{os.path.basename(path)} ({_human(size)}) is in ~/books."],

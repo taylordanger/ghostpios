@@ -58,6 +58,7 @@ from .sensors import SensorsApp  # noqa: E402
 from .speedtest import SpeedTestApp  # noqa: E402
 from .doom import DoomApp  # noqa: E402
 from .gameboo import GameBooApp  # noqa: E402
+from .bluetooth import BluetoothApp  # noqa: E402
 
 
 # --- terminal -----------------------------------------------------------------
@@ -972,6 +973,7 @@ class AppsApp(App):
         rows.append(("FIELD KIT", "head", None, None))
         rows += [(label, "app", kind, None) for kind, label in FIELD]
         rows.append(("RASPBERRY PI", "head", None, None))
+        rows.append(("Bluetooth", "app", "bluetooth", None))
         rows += [(label, kind, argv, ident) for label, kind, argv, ident in pi_tools()]
         rows.append(("GAMES", "head", None, None))
         rows += [(label, "app", kind, None) for kind, label in GAMES]
@@ -1089,8 +1091,9 @@ class AppsApp(App):
              "speedtest": "How fast can the ink go? For science, and Doom.", "navigator": "Where you are, on a map that works offline.",
              "airwaves": "Who's on the air, and how good your signal is.", "sensors": "Damp, tilt and tremors.",
              "deadair": "Card duels in Port Signal, after midnight.", "sixthlight": "Dead Air's story. Mind the gull.",
-             "doom": "Yes, that one. On e-paper.", "gameboo": "Game Boy cartridges, on paper.",
+             "doom": "Yes, that one. On e-paper.", "gameboo": "Game Boy and Super Nintendo, on paper.",
              "adventures": "Text adventures, played with frotz.", "settings": "Raspberry Pi OS's own settings.",
+             "bluetooth": "Pair a keyboard, mouse or controller. No typing.",
              "network": "Join and manage Wi-Fi networks.", "update-ghostpios": "Fetch the newest GhostPiOS and restart.",
              "update": "Every package on the Pi, brought up to date."}
 
@@ -1184,7 +1187,7 @@ def _settings(shell):
 
 
 APP_TYPES = {"deadair": DeadAirApp, "sixthlight": SixthLightApp, "clock": ClockApp, "web": WebApp, "feeds": FeedsApp,
-             "tides": TidesApp, "inbox": InboxApp, "writer": WriterApp, "airwaves": AirwavesApp,
+             "tides": TidesApp, "inbox": InboxApp, "writer": WriterApp, "airwaves": AirwavesApp, "bluetooth": BluetoothApp,
              "navigator": NavigatorApp, "sensors": SensorsApp, "speedtest": SpeedTestApp, "doom": DoomApp, "gameboo": GameBooApp,
              "bench": BenchApp, "adventures": AdventuresApp, "gallery": GalleryApp, "timer": TimerApp,
              "shelf": ShelfApp, "terminal": TerminalApp, "notes": NotesApp, "stats": StatsApp, "files": FilesApp,

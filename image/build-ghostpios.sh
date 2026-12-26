@@ -26,7 +26,7 @@ OUT="$(pwd)/out"
 NO_APT=0
 # Shell and terminal mode packages go in every image, so `mode =` can be switched later.
 PACKAGES="python3-pil python3-numpy python3-evdev python3-spidev python3-gpiozero python3-lgpio
-python3-pyte fonts-terminus-otb fonts-dejavu-core ncurses-term avahi-daemon xvfb xterm python3-xlib"
+python3-pyte fonts-terminus-otb fonts-dejavu-core ncurses-term avahi-daemon xvfb xterm python3-xlib bluez"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -167,6 +167,8 @@ if [[ $NO_APT -eq 0 ]]; then
   # The Web app's article finder (it has a simpler one of its own if this is missing).
   chroot "$ROOT" /bin/sh -c "DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-readability \
     || true; apt-get clean"
+  # Doom and Game Boo build their engines the first time they're wanted.
+  chroot "$ROOT" /bin/sh -c "DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gcc g++ libc6-dev || true; apt-get clean"
   rm -f "$ROOT/usr/sbin/policy-rc.d" "$ROOT/etc/resolv.conf"
   if [[ -e "$ROOT/etc/resolv.conf.ghostpios-orig" || -L "$ROOT/etc/resolv.conf.ghostpios-orig" ]]; then
     mv "$ROOT/etc/resolv.conf.ghostpios-orig" "$ROOT/etc/resolv.conf"

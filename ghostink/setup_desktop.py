@@ -15,6 +15,9 @@ instead of a desktop session: it undoes `enable` if it was on, turns on SPI,
 sets the mode in ghostink.txt, and enables ghostink.service (the unit file
 itself is copied by install.sh or the image builder).
 
+Either way there'll be a folder called `roms` next to ghostink.txt, on the part
+of the card that any computer can open, for putting cartridges in.
+
 Everything is done with plain file edits under --root, so the same code
 works on a live Pi and on an image mounted on a build machine.
 """
@@ -51,7 +54,7 @@ def _read(path):
 
 def _write(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
+    with open(path, "w", encoding="utf-8", newline="") as fh:
         fh.write(text)
 
 
@@ -158,6 +161,37 @@ def set_ghostink_txt(boot, updates):
     _write(path, text)
 
 
+ROMS_NOTE = """Cartridges go in this folder.
+
+  .gb  .gbc    Game Boy and Game Boy Color
+  .sfc .smc    Super Nintendo
+  .zip         any of those, zipped
+
+Folders in here are fine too, one inside another.
+
+Then eject the card properly, put it back in the Pi, and they're on the shelf:
+Apps, Games, Game Boo.
+
+If you're bringing a save from another emulator (.sav or .srm), give it the same
+name as its game and put it next to it. Your game starts from there. After that
+the Pi keeps its own copy at home, and never writes anything in here.
+
+No games come with GhostPiOS except ours. Put in what's yours: ones you've
+copied off your own cartridges, or ones whose authors give them away.
+"""
+
+
+def roms_folder(boot):
+    """Somewhere to drop cartridges. Not worth stopping for if it can't be done."""
+    folder = os.path.join(boot, "roms")
+    new = not os.path.isdir(folder)
+    try:
+        _write(os.path.join(folder, "README.txt"), ROMS_NOTE.replace("\n", "\r\n"))              # somebody'll open it in Notepad
+    except OSError as exc:
+        return f"couldn't be made: {exc.strerror}"
+    return "made, for your cartridges" if new else "there already"
+
+
 def enable(root, panel=None):
     report = []
     conf_path = _p(root, LIGHTDM)
@@ -208,6 +242,7 @@ def enable(root, panel=None):
         updates["panel"] = panel
     set_ghostink_txt(boot, updates)
     report.append(f"{os.path.relpath(boot, root)}/ghostink.txt: " + ", ".join(f"{k} = {v}" for k, v in updates.items()))
+    report.append(f"{os.path.relpath(boot, root)}/roms: " + roms_folder(boot))
     return report
 
 
@@ -250,6 +285,7 @@ def console(root, panel=None, mode="shell"):
         updates["panel"] = panel
     set_ghostink_txt(boot, updates)
     report.append(f"{os.path.relpath(boot, root)}/ghostink.txt: " + ", ".join(f"{k} = {v}" for k, v in updates.items()))
+    report.append(f"{os.path.relpath(boot, root)}/roms: " + roms_folder(boot))
     if os.path.exists(_p(root, SERVICE)):
         link = _p(root, SERVICE_LINK)
         os.makedirs(os.path.dirname(link), exist_ok=True)

@@ -4,26 +4,20 @@ The emulator is ours, in C, in ghostink/boo: the Pi builds it the first time
 it's wanted, and it runs as a program of its own (engines.py). Buttons and time
 go in one end, a page of ink comes out of the other.
 
-Cartridges are files: .gb or .gbc, or either in a .zip, in ~/gameboy. The save
-a cartridge would have kept with its battery goes next to it as a .sav, which
-is what every other emulator does, so they can be swapped about. One comes in
-the box: Lights Out, which is ours (extras/lights-out). `FREE` is a shelf of
-games whose authors give them away, fetched one at a time and checked against a
-sum.
+Cartridges are files: .gb or .gbc, or either in a .zip, in ~/gameboy or in
+`roms` on the card (cartridges.py). The save a cartridge would have kept with
+its battery goes next to it as a .sav, which is what every other emulator does,
+so they can be swapped about. One comes in the box: Lights Out, which is ours
+(extras/lights-out). `FREE` is a shelf of games whose authors give them away,
+fetched one at a time and checked against a sum.
 """
 
 import hashlib
-import json
 import logging
 import os
-import re
 import struct
-import time
-import zipfile
 
-import numpy as np
-
-from . import engines
+from . import cartridges, engines
 from .engines import Trouble, compiler, download
 
 log = logging.getLogger("ghostink.boo")
@@ -93,110 +87,28 @@ ROMS = (".gb", ".gbc", ".sgb")
 
 
 def places():
-    """Where yours might be. The first is where they ought to be."""
-    home = os.path.expanduser("~")
-    return [MINE, os.path.join(home, "roms"), os.path.join(home, "roms", "gb"), os.path.join(home, "roms", "gbc"),
-            os.path.join(home, "Downloads")]
+    return cartridges.places(MINE)
 
 
-def tidy(name):
-    """'Some_Game (USA, Europe) (Rev 1) [!]' is called Some Game."""
-    out = re.split(r"\s*[(\[]", name.replace("_", " "), maxsplit=1)[0].strip()
-    if out.endswith(", The"):
-        out = "The " + out[:-5]
-    return out or name
+class Cart(cartridges.Cart):
+    ROMS, HOME, W, H, a_second = ROMS, HOME, W, H, A_SECOND
 
-
-class Cart:
-    """A file that's a cartridge. Trouble if it isn't one."""
-
-    def __init__(self, path, free=None):
-        self.path, self.free, self.inside = path, free, None
-        try:
-            if path.lower().endswith(".zip"):
-                with zipfile.ZipFile(path) as z:
-                    found = [i for i in z.infolist() if i.filename.lower().endswith(ROMS) and i.file_size <= 0x1000000]
-                    if not found:
-                        raise Trouble("There's no cartridge in that zip.")
-                    self.inside, size = found[0].filename, found[0].file_size
-                    with z.open(found[0]) as fh:
-                        top = fh.read(0x150)
-            else:
-                size = os.path.getsize(path)
-                with open(path, "rb") as fh:
-                    top = fh.read(0x150)
-        except (OSError, zipfile.BadZipFile, NotImplementedError, RuntimeError) as exc:
-            if isinstance(exc, Trouble):
-                raise
-            raise Trouble(f"Couldn't read {os.path.basename(path)}.") from exc
+    def label(self, fh):
+        top = fh.read(0x150)
         # A real one checks a sum over its label before it'll start. Some homemade ones never knew, but they do all start with a jump.
-        if len(top) < 0x150 or size < 0x4000 or (-sum(top[0x134:0x14D]) - 25) & 0xFF != top[0x14D] and top[0x101] != 0xC3:
-            raise Trouble(f"{os.path.basename(path)} isn't a Game Boy cartridge.")
-        self.size, self.chip, self.colour = size, top[0x147], top[0x143] == 0xC0
+        if len(top) < 0x150 or self.size < 0x4000 or (-sum(top[0x134:0x14D]) - 25) & 0xFF != top[0x14D] and top[0x101] != 0xC3:
+            raise Trouble(f"{os.path.basename(self.path)} isn't a Game Boy cartridge.")
+        self.chip, self.colour = top[0x147], top[0x143] == 0xC0
         self.battery = self.chip in (0x03, 0x06, 0x09, 0x0F, 0x10, 0x13, 0x1B, 0x1E, 0xFF)
-        self.key = hashlib.sha256(top[0x100:] + struct.pack("<I", size)).hexdigest()[:12]
-        self.name = free[1] if free else tidy(os.path.splitext(os.path.basename(self.inside or path))[0])
-        self.folder = os.path.join(HOME, "carts", self.key)
+        return hashlib.sha256(top[0x100:] + struct.pack("<I", self.size)).hexdigest()[:12]
 
     @property
     def odd(self):
         """The name of the chip in it, if it's one the emulator doesn't know."""
         return CHIPS.get(self.chip, "")
 
-    def rom(self):
-        """A plain file to play it from."""
-        if not self.inside:
-            return self.path
-        out = os.path.join(self.folder, "cart.gb")
-        if not os.path.exists(out) or os.path.getsize(out) != self.size:
-            os.makedirs(self.folder, exist_ok=True)
-            with zipfile.ZipFile(self.path) as z, open(out + ".part", "wb") as fh:
-                fh.write(z.read(self.inside))
-            os.replace(out + ".part", out)
-        return out
-
-    def sav(self):
-        """Next to it, where another emulator would look, unless that's somewhere we can't write."""
-        beside = os.path.splitext(self.path)[0] + ".sav"
-        if self.free or not (os.access(beside, os.W_OK) if os.path.exists(beside) else os.access(os.path.dirname(self.path) or ".", os.W_OK)):
-            return os.path.join(self.folder, "cart.sav")
-        return beside
-
-    # -- where you'd got to -----------------------------------------------------------------------------------------
-    def slot(self, n):
-        return os.path.join(self.folder, f"slot{n}.state")
-
-    def note(self):
-        """{"when", "seconds", ...}, how it was left, or {}."""
-        try:
-            with open(os.path.join(self.folder, "note.json"), encoding="utf-8") as fh:
-                out = json.load(fh)
-            return out if isinstance(out, dict) else {}
-        except (OSError, ValueError):
-            return {}
-
-    def write_note(self, **kw):
-        out = dict(self.note(), **kw)
-        os.makedirs(self.folder, exist_ok=True)
-        path = os.path.join(self.folder, "note.json")
-        with open(path + ".part", "w", encoding="utf-8") as fh:
-            json.dump(out, fh, indent=1)
-        os.replace(path + ".part", path)
-
-    def last_picture(self):
-        """The shades it was showing when you left it, or None."""
-        try:
-            got = np.fromfile(os.path.join(self.folder, "last.shades"), np.uint8)
-            return got.reshape(H, W) & 3
-        except (OSError, ValueError):
-            return None
-
-    def keep_picture(self, shades):
-        os.makedirs(self.folder, exist_ok=True)
-        path = os.path.join(self.folder, "last.shades")
-        with open(path + ".part", "wb") as fh:
-            fh.write(shades.tobytes())
-        os.replace(path + ".part", path)
+    def about(self):
+        return "Game Boy Color" if self.colour else f"{self.size // 1024}K"
 
 
 def free_path(game):
@@ -205,27 +117,9 @@ def free_path(game):
 
 def carts():
     """Every cartridge there is, the ones you played last at the front."""
-    out, seen = [], set()
-    paths = []
-    for place in places():
-        try:
-            names = sorted(os.listdir(place), key=str.lower)
-        except OSError:
-            continue
-        # ~/Downloads is full of zips that are nothing of the sort
-        ends = ROMS if place.endswith("Downloads") else (*ROMS, ".zip")
-        paths += [(os.path.join(place, n), None) for n in names if n.lower().endswith(ends) and not n.startswith(".")]
+    paths = [(p, None) for p in cartridges.files(places(), ROMS)]
     paths += [(free_path(g), g) for g in FREE if os.path.exists(free_path(g))]
-    paths.append((os.path.join(SOURCE, OURS[0]), OURS))
-    for path, game in paths:
-        try:
-            c = Cart(path, game)
-        except Trouble as exc:
-            log.info("%s", exc)
-            continue
-        if c.key not in seen:
-            seen.add(c.key)
-            out.append(c)
+    out = cartridges.shelf(Cart, [*paths, (os.path.join(SOURCE, OURS[0]), OURS)])
     when = {c.key: c.note().get("when", "") for c in out}
     out.sort(key=lambda c: (c.free is not OURS, c.name.lower()))
     out.sort(key=lambda c: when[c.key], reverse=True)
@@ -245,82 +139,36 @@ def fetch(game, say=lambda done, total: None, stop=lambda: False, url=None):
 
 
 # ============================================================================================================
-_REPLY = struct.Struct("<2sBB6I4B17s15x")
-
-
 class Reply:
+    _HOW = struct.Struct("<2sBB6I4B17s15x")
+    SIZE = _HOW.size
+
     def __init__(self, data):
         (magic, flags, self.quiet, self.pictures, self.prints, self.turns, self.scenes, self.holds, self.ran, self.ok, self.behind,
-         self.saves, self.byte, title) = _REPLY.unpack_from(data)
+         self.saves, self.byte, title) = self._HOW.unpack_from(data)
         if magic != b"Bo":
             raise Trouble("the engine said something odd")
         self.wide, self.dark, self.stuck, self.colour, self.battery, self.odd = (bool(flags >> i & 1) for i in range(6))
         self.title = title.split(b"\0")[0].decode("latin1")
 
 
-class Engine(engines.Piped):
-    """A cartridge in the machine, switched on. `state` is how it's getting on, and `page` what it looks like: rows of
-    packed bits, 1 for black, `scale` dots to one of the game's."""
+class Engine(cartridges.Machine):
+    """`width` by `height` of the game's dots, `scale` of ink's to one of those."""
+    W, H, REPLY = W, H, Reply
 
     def __init__(self, cart, width=WIDE, height=TALL, scale=2, exe=None):
-        self.cart, self.width, self.height, self.scale = cart, width, height, scale
-        self.stride = (width * scale + 7) // 8
-        self.state = self.page = None
-        os.makedirs(cart.folder, exist_ok=True)
-        super().__init__([exe or program(), cart.rom(), cart.sav(), cart.folder, str(width), str(height), str(scale)],
-                         _REPLY.size + self.stride * height * scale, cart.folder)
-        self.start()
+        self.scale = scale
+        super().__init__(cart, width * scale, height * scale, [exe or program(), cart.rom(), cart.sav(), cart.folder, str(width), str(height), str(scale)])
 
-    def take(self, data):
-        self.state = Reply(data)
-        self.page = np.frombuffer(data[_REPLY.size:], np.uint8).reshape(self.height * self.scale, self.stride)
-        return self.state
+    @classmethod
+    def live(cls, cart):
+        """For the 4.2", with as much round it as there's room for."""
+        return cls(cart)
 
-    def run(self, pictures, keys=0):
-        return self.send(ord("T"), min(255, pictures), keys)
-
-    def move(self, keys, hold=6, most=9):
-        """Press these, let go, and carry on until the page settles: `most` tens of pictures at the outside."""
-        return self.send(ord("U"), hold, keys, most)
-
-    def camera(self, how):
-        return self.send(ord("O"), 0, how)
-
-    def shades(self, how):
-        return self.send(ord("O"), 1, how)
-
-    def save(self, slot):
-        return bool(self.send(ord("S"), slot).ok)
-
-    def load(self, slot):
-        return bool(self.send(ord("L"), slot).ok)
-
-    def back(self, halves):
-        """Go back this many half seconds. False if that's as far as it remembers."""
-        return bool(self.send(ord("R"), halves).ok)
-
-    def restart(self):
-        return self.send(ord("X"))
-
-    def flush(self):
-        return self.send(ord("B"))
-
-    def peek(self, at):
-        """A byte of its memory. For the tests."""
-        return self.send(ord("M"), at & 255, at >> 8).byte
-
-    def picture(self):
-        """The game's own picture: 144 rows of 160 shades, 0 for white to 3 for black."""
-        self.say(ord("P"))
-        data = self.answer(_REPLY.size + W * H)
-        self.state = Reply(data)
-        return np.frombuffer(data[_REPLY.size:], np.uint8).reshape(H, W)
-
-    def keep(self, slot=0, seconds=0.0):
-        """Your place: the machine, its picture, and when."""
-        if not self.save(slot):
-            return False
-        if slot == 0:
-            self.cart.keep_picture(self.picture())
-            self.cart.write_note(when=time.strftime("%Y-%m-%d %H:%M:%S"), seconds=round(self.cart.note().get("seconds", 0) + seconds))
-        return True
+    @classmethod
+    def still(cls, cart, w, h):
+        """Just the game's own picture, as big as it'll go in w by h dots."""
+        scale = min(w // W, h // H, 8)
+        if scale < 1:
+            raise Trouble(f"It needs {W} by {H} dots, and there are only {w} by {h} here.")
+        return cls(cart, W, H, scale)

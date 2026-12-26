@@ -78,6 +78,24 @@ GLYPHS["doom"] = _etch("X       X", "XX     XX", "XXXXXXXXX", " XXXXXXX ", " X X
                        "  X X X  ")
 GLYPHS["gameboo"] = _etch(" XXXXXXX ", "XX     XX", "X  X X  X", "X  X X  X", "X       X", "XX     XX", "X XXXX XX", "   XX X  ",
                           "X XXXXXXX")
+# Bluetooth, and what turns up on it
+GLYPHS["bluetooth"] = _etch(" XX   XX ", "X  XXX  X", "X       X", "X       X", " X     X ", " X  X  X ", " X X X X ", " X X X X ",
+                            "  X   X  ")
+GLYPHS["keyboard"] = _etch("         ", "XXXXXXXXX", "X       X", "X X X X X", "X       X", "X X X X X", "X  XXX  X", "XXXXXXXXX",
+                           "         ")
+GLYPHS["mouse"] = _etch("  XXXXX  ", " X  X  X ", " X  X  X ", " X  X  X ", " XXXXXXX ", " X     X ", " X     X ", " X     X ",
+                        "  XXXXX  ")
+GLYPHS["controller"] = _etch("         ", "  XX XX  ", " X  X  X ", "X X    XX", "XXXX  X X", "X X    XX", "X  XXX  X", "X X   X X",
+                             " X     X ")
+GLYPHS["sound"] = _etch("  XXXXX  ", " X     X ", "X       X", "X       X", "XX     XX", "XXX   XXX", "XXX   XXX", "XXX   XXX",
+                        " X     X ")
+GLYPHS["phone"] = _etch(" XXXXXXX ", " X XXX X ", " X     X ", " X     X ", " X     X ", " X     X ", " XXXXXXX ", " X  X  X ",
+                        " XXXXXXX ")
+GLYPHS["computer"] = _etch(" XXXXXXX ", " X     X ", " X     X ", " X     X ", " XXXXXXX ", "    X    ", "XXXXXXXXX", "X X X X X",
+                           "XXXXXXXXX")
+GLYPHS["input"] = GLYPHS["keyboard"]
+GLYPHS["other"] = _etch("  XXXXX  ", " X     X ", " X     X ", "       X ", "     XX  ", "    X    ", "    X    ", "         ",
+                        "    X    ")
 GLYPHS["network"] = GLYPHS["airwaves"]
 GLYPHS["update-ghostpios"] = GLYPHS["ghostie"]
 
@@ -205,6 +223,7 @@ HOSTS = {
     "writer": ("rain_check", "NIGHT DESK", "", "Good weather for it. n starts a page."),
     "adventures": ("ghostie", "GHOSTIE", "ゴースト", "You are in a dark place. Stay a while."),
     "clock": ("whale_frequency", "NIGHT WATCH", "", "It's later than it was."),
+    "bluetooth": ("first_contact", "FIRST CONTACT", "", "Click a name. I'll do the introductions."),
 }
 # Where to look in each After Hours picture: the middle of her face, and Ghostie.
 FACES = {"first_contact": ((330, 78), (212, 46)), "midnight_matinee": ((248, 62), (308, 48)),
