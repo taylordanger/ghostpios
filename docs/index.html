@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="GhostPiOS is an opinionated, e-paper-first Raspberry Pi desktop. A whole computer. On paper.">
+  <meta name="theme-color" content="#151729">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="GhostPiOS | A whole computer. On paper.">
+  <meta property="og:description" content="A handcrafted Linux desktop for e-paper computers, digital notebooks, field terminals and wonderfully strange DIY devices.">
+  <meta property="og:image" content="https://taylordanger.github.io/ghostpios/ghostpios-social.png">
+  <title>GhostPiOS | A whole computer. On paper.</title>
+  <link rel="icon" type="image/png" href="ghostpios-icon.png">
+  <link rel="stylesheet" href="site.css">
+  <script defer src="site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="header">
+    <div class="nav wrap">
+      <a class="logo" href="#top" aria-label="GhostPiOS home">
+        <img src="ghostpios-icon.png" width="44" height="44" alt="">
+        <span>GhostPi<span class="accent">OS</span></span>
+      </a>
+      <nav aria-label="Main navigation">
+        <a href="#experience">Experience</a>
+        <a href="#hardware">Hardware</a>
+        <a href="#install">Install</a>
+        <a href="https://github.com/taylordanger/ghostpios" class="repo">GitHub <span aria-hidden="true">↗</span></a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero wrap" id="top" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <div class="eyebrow"><span class="signal-dot"></span> RASPBERRY PI · E-PAPER · LINUX</div>
+        <h1 id="hero-title">A whole<br>computer.<br><em>On paper.</em></h1>
+        <p class="lead">Meet GhostPiOS. A handcrafted, e-paper-first Linux desktop with a little soul. Built on Raspberry Pi OS, designed for digital notebooks, field terminals and wonderfully strange little computers.</p>
+        <div class="actions">
+          <a class="button primary" href="#install">Get started <span aria-hidden="true">→</span></a>
+          <a class="button secondary" href="after-hours-startup.gif">Watch the boot demo <span aria-hidden="true">↗</span></a>
+        </div>
+        <p class="hero-note">Boot demo: the actual GhostPiOS simulator startup animation.</p>
+      </div>
+      <figure class="hero-visual">
+        <div class="terminal-case">
+          <div class="case-top"><span>GHOST<span class="accent">Pi</span> / INK TERMINAL</span><span class="case-led"><i></i> SIGNAL FOUND</span></div>
+          <div class="screen"><img src="shell-simulated.png" alt="GhostPiOS launcher with a black-and-white illustrated portrait and a list of native apps on a 400 × 300 panel" width="400" height="300"></div>
+          <div class="case-bottom"><span class="serial">GHOSTINK / 01</span><div aria-hidden="true" class="vents"><b></b><b></b><b></b><b></b><b></b></div><span>400 × 300</span></div>
+        </div>
+        <figcaption>Actual GhostPiOS simulator capture, shown in a concept enclosure.</figcaption>
+      </figure>
+    </section>
+
+    <section class="principles" aria-label="Design principles">
+      <div class="wrap principle-grid">
+        <div><strong>1-bit by design</strong><span>Native ink rendering, not a desktop squeezed onto a panel.</span></div>
+        <div><strong>Still when it can be</strong><span>Panel-aware partial refreshes and intentional redraws.</span></div>
+        <div><strong>Real Linux underneath</strong><span>A real Bash terminal and packages from Raspberry Pi OS.</span></div>
+      </div>
+    </section>
+    
+    <section class="section wrap" id="experience" aria-labelledby="experience-title">
+      <div class="section-intro">
+        <p class="eyebrow">THE DESKTOP</p>
+        <h2 id="experience-title">Familiar Linux.<br><em>A different feeling.</em></h2>
+        <p>GhostPiOS is a curated desktop experience, not a new operating system built from scratch. Its own monochrome shell, tools and visual language make Raspberry Pi feel at home on e-paper.</p>
+      </div>
+      <div class="featured">
+        <figure class="featured-image"><img src="cockpit-simulated.png" alt="Four simulated screens showing system stats, the apps launcher, Ghostie's room and a card duel" width="808" height="608" loading="lazy"><figcaption>Native interfaces in the GhostPiOS simulator</figcaption></figure>
+        <div class="featured-text">
+          <h3>One desktop.<br>Three ways home.</h3>
+          <p>Switch between an illustrated launcher, an icon grid and the little town of Port Signal. Use a keyboard, mouse, compatible controller or GPIO buttons.</p>
+          <ul class="feature-list">
+            <li><span aria-hidden="true">›</span> Keyboard-first navigation</li>
+            <li><span aria-hidden="true">›</span> Sharp bitmap typography</li>
+            <li><span aria-hidden="true">›</span> Native monochrome apps</li>
+            <li><span aria-hidden="true">›</span> Optional X11 app windows</li>
+          </ul>
+          <a class="text-link" href="https://github.com/taylordanger/ghostpios/blob/main/GUIDE.md#the-shell">Explore the shell <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+      <div class="usecases">
+        <article class="usecase">
+          <div class="usecase-body"><h3>Read &amp; write.</h3><p>Turn web articles into pages, open EPUBs, keep notes, draft your next story and manage your attention with the timer.</p></div>
+          <img src="web-simulated.png" alt="Four simulated views of the GhostPiOS Web app's start page and articles" width="824" height="624" loading="lazy">
+        </article>
+        <article class="usecase">
+          <div class="usecase-body"><h3>Build &amp; explore.</h3><p>Use a real terminal, serial monitor, cached maps, Wi-Fi tools and compatible hardware sensors to make a pocket field computer.</p></div>
+          <img src="field-kit-simulated.png" alt="Four simulated screens of the launcher, GPS map, Wi-Fi skyline and sensor graph" width="808" height="608" loading="lazy">
+        </article>
+      </div>
+      <p class="caption-line">All desktop images are actual simulator captures. Hardware and accessory support varies by panel and configuration.</p>
+    </section>
+
+    <section class="dual-section" aria-labelledby="dual-title">
+      <div class="wrap dual-layout">
+        <div class="dual-copy">
+          <p class="eyebrow">DUAL-PANEL WORKSPACE</p>
+          <h2 id="dual-title">Two screens.<br><em>One computer.</em></h2>
+          <p>One for your app, another for the clock and your tasks. Or open a book across both panels, like a book made of ink and code. Each screen refreshes independently.</p>
+          <a class="text-link" href="https://github.com/taylordanger/ghostpios/blob/main/GUIDE.md#two-panels">Build a dual-panel device <span aria-hidden="true">↗</span></a>
+          <p class="small">Dual-panel functionality has been tested in simulation.</p>
+        </div>
+        <figure><img src="dual-simulated.png" alt="Two simulated e-paper displays showing a status panel and launcher, then a two-page book" width="836" height="624" loading="lazy"><figcaption>Two-panel simulator</figcaption></figure>
+      </div>
+    </section>
+
+    <section class="section wrap play-section" aria-labelledby="play-title">
+      <div class="play-copy">
+        <p class="eyebrow">A LITTLE SOUL IN THE MACHINE</p>
+        <h2 id="play-title">Meet <em>Ghostie.</em></h2>
+        <p>A ghost lives on your desktop. Feed it, play with it and discover the world of Port Signal. Collect cards in Dead Air Trading Club, explore The Sixth Light, or try Game Boo and experimental Doom support.</p>
+        <img class="moods" src="ghostie-moods.png" alt="Eleven little Ghostie expressions and activities" width="1676" height="184" loading="lazy">
+        <a class="text-link" href="https://github.com/taylordanger/ghostpios/blob/main/GUIDE.md#games">Discover the games <span aria-hidden="true">↗</span></a>
+      </div>
+      <figure class="adventure"><img src="sixth-light-simulated.png" alt="The Sixth Light game in simulation: the island, interior rooms, a campsite and a dream realm" width="808" height="608" loading="lazy"><figcaption>The Sixth Light · original story adventure</figcaption></figure>
+    </section>
+
+    <section class="section hardware wrap" id="hardware" aria-labelledby="hardware-title">
+      <div class="section-intro">
+        <p class="eyebrow">BUILD YOUR OWN</p>
+        <h2 id="hardware-title">Choose your glass.</h2>
+        <p>GhostPiOS includes profiles for these monochrome Waveshare SPI e-paper displays. Different hardware revisions behave differently, especially when refreshing.</p>
+      </div>
+      <div class="hardware-grid">
+        <div class="panel-grid" aria-label="Supported display profiles">
+          <div class="panel-card"><div class="panel-shape square"></div><strong>1.54″ V2</strong><span>200 × 200</span></div>
+          <div class="panel-card"><div class="panel-shape ultrawide"></div><strong>2.13″ V3 / V4</strong><span>250 × 122</span></div>
+          <div class="panel-card"><div class="panel-shape wide"></div><strong>2.7″ V2</strong><span>264 × 176</span></div>
+          <div class="panel-card"><div class="panel-shape ultrawide"></div><strong>2.9″ V2 / V3</strong><span>296 × 128</span></div>
+          <div class="panel-card"><div class="panel-shape regular"></div><strong>4.2″ V1 / V2</strong><span>400 × 300</span></div>
+          <div class="panel-card"><div class="panel-shape wide"></div><strong>4.26″ / 7.5″ V2</strong><span>800 × 480</span></div>
+        </div>
+        <aside class="hardware-info">
+          <h3>Hardware status</h3>
+          <p>GhostPiOS is an active experimental project. A Raspberry Pi 5 and Waveshare 4.2″ V2 have been used on real hardware. Several other panels, dual-screen features and accessory integrations have mainly been tested in simulation.</p>
+          <p>Partial refresh is supported by the listed profiles except the 4.2″ V1. New experimental live-game fixes still need real-panel confirmation.</p>
+          <a class="text-link" href="https://github.com/taylordanger/ghostpios/blob/main/GUIDE.md#supported-panels">Panel identifiers &amp; wiring <span aria-hidden="true">↗</span></a>
+        </aside>
+      </div>
+    </section>
+
+    <section class="install-section" id="install" aria-labelledby="install-title">
+      <div class="wrap install-layout">
+        <div>
+          <p class="eyebrow">GET GHOSTPiOS</p>
+          <h2 id="install-title">Bring your Pi<br><em>to ink.</em></h2>
+          <p>Start with an existing Raspberry Pi OS installation, or build a dedicated bootable GhostPiOS image. Choose shell, mirrored desktop or terminal mode.</p>
+          <div class="install-links">
+            <a class="button primary" href="https://github.com/taylordanger/ghostpios/blob/main/GUIDE.md#build-the-image">Build the image <span aria-hidden="true">↗</span></a>
+            <a class="button secondary" href="https://github.com/taylordanger/ghostpios/blob/main/GUIDE.md#flash-and-boot">First boot guide <span aria-hidden="true">↗</span></a>
+          </div>
+          <p class="small">Check <a href="https://github.com/taylordanger/ghostpios/releases">GitHub Releases</a> for published images when available.</p>
+        </div>
+        <div class="install-card">
+          <div class="terminal-label"><span>EXISTING RASPBERRY PI OS</span><button type="button" id="copy-install" aria-label="Copy installation commands">Copy</button></div>
+          <pre><code id="install-code">git clone https://github.com/taylordanger/ghostpios.git
+cd ghostpios
+sudo bash install.sh
+sudo reboot</code></pre>
+          <p id="copy-status" class="copy-status" role="status" aria-live="polite"></p>
+          <p>Shell mode is the default. Read the <a href="https://github.com/taylordanger/ghostpios/blob/main/GUIDE.md#install-ghostink-on-raspberry-pi-os">installation and restoration instructions</a> before making system changes. The installer changes services or desktop settings depending on mode.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-grid">
+      <div><a class="logo" href="#top"><img src="ghostpios-icon.png" width="38" height="38" alt=""><span>GhostPi<span class="accent">OS</span></span></a><p>A whole computer. On paper.<br>Created by TheCatwoman.</p></div>
+      <div class="footer-links"><a href="https://github.com/taylordanger/ghostpios">GitHub ↗</a><a href="https://github.com/taylordanger/ghostpios/blob/main/GUIDE.md">Documentation ↗</a><a href="https://github.com/taylordanger/ghostpios/issues">Contribute / report bugs ↗</a><a href="https://github.com/taylordanger/ghostpios/blob/main/BRAND.md">Brand identity ↗</a></div>
+    </div>
+  </footer>
+</body>
+</html>
