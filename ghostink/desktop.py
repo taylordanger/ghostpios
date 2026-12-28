@@ -22,6 +22,7 @@ import subprocess
 import tempfile
 import time
 
+from . import alive
 from .vnc import VNCSource
 
 log = logging.getLogger("ghostink.desktop")
@@ -108,7 +109,7 @@ class Desktop:
             apply_tweaks()
         rd = self._runtime_dir()
         before = self._sockets(rd)
-        env = dict(os.environ, XDG_RUNTIME_DIR=rd, XDG_SESSION_TYPE="wayland",
+        env = alive.outside(XDG_RUNTIME_DIR=rd, XDG_SESSION_TYPE="wayland",
                    WLR_BACKENDS=cfg.desktop_backends, WLR_HEADLESS_OUTPUTS="1",
                    WLR_LIBINPUT_NO_DEVICES="1")
         env.pop("WAYLAND_DISPLAY", None)

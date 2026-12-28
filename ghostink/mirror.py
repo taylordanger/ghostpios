@@ -37,6 +37,7 @@ STARTUP_GRACE_S = 4  # wait this long for the session to draw before the first r
 LINGER_S = 4.0       # gliding goes on this long after the mouse was last touched
 HAND_S = 0.04        # let the hand get somewhere before drawing where
 STROLL_S = 0.5       # the mouse is on the move if it did anything this recently
+on_stuck = None      # called just before giving up on a panel that's stopped answering
 
 
 def guarded(fn, *args, timeout=PANEL_TIMEOUT_S):
@@ -57,6 +58,11 @@ def guarded(fn, *args, timeout=PANEL_TIMEOUT_S):
     if not done.wait(timeout):
         log.error("panel stopped responding for %ss (BUSY stuck?). Check the wiring and "
                   "the panel setting, then restart.", timeout)
+        try:
+            if on_stuck is not None:
+                on_stuck()
+        except Exception:  # noqa: BLE001
+            log.exception("giving up on the panel")
         logging.shutdown()
         os._exit(3)
     if err:

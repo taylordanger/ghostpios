@@ -225,10 +225,8 @@ class Senses:
         pin = int(getattr(self.cfg, "dht_pin", -1))
         if pin < 0 or i2c.KernelDHT.find() is not None:
             return
-        import subprocess
-        argv = ["dtoverlay", "dht11", f"gpiopin={pin}"]
-        try:
-            subprocess.run(argv if os.geteuid() == 0 else ["sudo", "-n"] + argv, capture_output=True, timeout=20)
+        from .. import rights
+        if rights.ask("dht", str(pin), plain=("dtoverlay", "dht11", f"gpiopin={pin}"), timeout=20) is None:
+            log.info("couldn't set up the DHT")
+        else:
             time.sleep(1)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            log.info("couldn't set up the DHT: %s", exc)

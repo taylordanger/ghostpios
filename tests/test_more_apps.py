@@ -225,17 +225,14 @@ def post(path, data, headers):
 
 page = urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5).read().decode()
 check("the phone page is served", "Send to Ghostie" in page and "/send" in page)
-check("a wrong code is refused", post("/send", json.dumps({"code": "0000" if code != "0000" else "1111",
-                                                           "text": "x"}).encode(),
-                                      {"Content-Type": "application/json"}) == 403)
-check("the right code gets a link in", post("/send", json.dumps({"code": code, "text": B + "/rss"}).encode(),
-                                            {"Content-Type": "application/json"}) == 200)
+say = lambda text, code: post("/send", json.dumps({"text": text}).encode(), {"Content-Type": "application/json", "X-Code": code})  # noqa: E731
+check("a wrong code is refused", say("x", "000000" if code != "000000" else "111111") == 403)
+check("the right code gets a link in", say(B + "/rss", code) == 200)
 buf = io.BytesIO()
 Image.new("RGB", (40, 30), (200, 100, 150)).save(buf, "PNG")
 check("files come in too", post("/file", buf.getvalue(), {"X-Code": code, "X-Name": "phone%20pic.png"}) == 200)
 check("...and land where they belong", os.path.exists(os.path.join(home, "Pictures", "phone pic.png")))
-post("/send", json.dumps({"code": code, "text": "buy candles\nand more candles"}).encode(),
-     {"Content-Type": "application/json"})
+say("buy candles\nand more candles", code)
 settle(lambda: shell.toast)
 check("Ghostie says something arrived", shell.toast and "phone" in shell.toast[0])
 shell.open_app("inbox")
@@ -248,10 +245,8 @@ key("n", "n")
 notes = open(os.path.join(home, ".local/share/ghostink/notes.txt")).read()
 check("n puts text into Notes", "buy candles" in notes)
 for _ in range(11):
-    post("/send", json.dumps({"code": "nope", "text": "x"}).encode(), {"Content-Type": "application/json"})
-check("too many wrong codes and it stops listening", post("/send", json.dumps({"code": code, "text": "x"}).encode(),
-                                                         {"Content-Type": "application/json"}) == 429)
-shell.inbox.strikes.clear()
+    say("x", "000000" if code != "000000" else "111111")
+check("too many wrong codes and it stops listening", say("x", code) == 429)
 key("esc")
 
 # --- Bench --------------------------------------------------------------------------------------------------

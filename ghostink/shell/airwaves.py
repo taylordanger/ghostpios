@@ -25,6 +25,7 @@ import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+from .. import rights
 from . import deck, gfx, qr
 from .appbase import App
 from .gfx import B, F12, F12B, Wt
@@ -39,9 +40,7 @@ SHARE_S = 120                       # a password doesn't stay on the glass longe
 
 # ============================================================================================================
 # Asking the Pi. Everything returns plain data; nothing here needs root except the saved password.
-def _run(argv, timeout=20, sudo=False):
-    if sudo and os.geteuid() != 0:
-        argv = ["sudo", "-n"] + argv
+def _run(argv, timeout=20):
     try:
         r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
                            env={**os.environ, "LC_ALL": "C"})
@@ -87,7 +86,7 @@ SCAN = ["nmcli", "-t", "-f", "IN-USE,BSSID,SSID,CHAN,FREQ,SIGNAL,SECURITY", "dev
 def scan(fresh=True):
     text = None
     if fresh:
-        text = _run(SCAN + ["yes"], 30) or _run(SCAN + ["yes"], 30, sudo=True)
+        text = _run(SCAN + ["yes"], 30) or rights.ask("wifi-scan", plain=SCAN + ["yes"], timeout=30)
     if text is None:
         text = _run(SCAN + ["no"], 10)
     if text is None:
@@ -307,10 +306,10 @@ def share_code():
             break
     if not name:
         raise RuntimeError("the Pi isn't on Wi-Fi")
-    text = _run(["nmcli", "-s", "-t", "-g", "802-11-wireless.ssid,802-11-wireless-security.key-mgmt,"
-                 "802-11-wireless-security.psk", "connection", "show", name], sudo=True)
+    text = rights.ask("wifi-password", plain=["nmcli", "-s", "-t", "-g", "802-11-wireless.ssid,802-11-wireless-security.key-mgmt,"
+                                              "802-11-wireless-security.psk", "connection", "show", name])
     if text is None:
-        raise RuntimeError("couldn't read the saved password (it needs sudo)")
+        raise RuntimeError("couldn't read the saved password")
     f = [split_terse(t.replace("\\:", "\x00"))[0].replace("\x00", ":") if t else "" for t in
          (text.splitlines() + ["", "", ""])[:3]]
     if f[1] and f[1] not in ("wpa-psk", "sae", "none"):

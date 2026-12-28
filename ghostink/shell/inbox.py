@@ -1,28 +1,35 @@
 """Send to Ghostie: a little page the Pi serves on your network, for sending
 links, text and files from your phone to the panel.
 
-Open http://<the pi's name>.local:8475 on your phone, type the four-digit code
-the Inbox app shows (once; the phone remembers it), and send. Links open in
-Web, text can go to Notes, and files land where they belong: EPUB and .txt in
-~/books, pictures in ~/Pictures, story files in ~/games, cartridges in
-~/gameboy or ~/snes, the rest in ~/Downloads. Ghostie tells you when
-something arrives.
+Open http://<the pi's name>.local:8475 on your phone, type the six digits the
+Inbox app shows, and send. Links open in Web, text can go to Notes, and files
+land where they belong: EPUB and .txt in ~/books, pictures in ~/Pictures,
+story files in ~/games, cartridges in ~/gameboy or ~/snes, the rest in
+~/Downloads. Ghostie tells you when something arrives.
 
-Anyone on your network can see the page, but nothing gets in without the code;
-ten wrong codes and it stops listening to that address for a minute. inbox = off
-in ghostink.txt turns it off.
+Anyone on your network can see the page, but nothing gets in without the code.
+It's only typed once: a phone that gets it right is handed a long key of its
+own to use from then on. Ten wrong codes, from anywhere, and nobody new gets to
+try for a minute, then two, then four, up to an hour. Phones it already knows
+aren't kept waiting. A click on the code in the Inbox app makes a new one and
+forgets every phone. inbox = off in ghostink.txt turns it all off.
 """
 
+import hashlib
+import hmac
 import http.server
 import json
 import logging
 import os
-import random
+import secrets
+import shutil
 import socket
 import threading
 import time
 import urllib.parse
 
+from ..textfile import read_json, read_text, write_text
+from . import gfx
 from .appbase import App
 from .gfx import B, CELL_W, F12, F12B, Wt
 from .widgets import ListView
@@ -33,6 +40,13 @@ STATE_PATH = os.path.expanduser("~/.local/share/ghostink/inbox.json")
 PORT = 8475
 MAX_FILE = 50_000_000
 MAX_TEXT = 100_000
+SPARE = 200_000_000                 # the card's never filled closer than this
+DIGITS = 6
+WRONG = 10                          # codes, from everybody together, before it stops listening for a while
+WAIT_S, WAIT_MOST_S = 60, 3600
+PHONES = 20                         # as many as it'll remember
+AT_ONCE = 12
+PART = ".ghostie-part"              # on the end of a file that's still arriving
 BOOK_EXT = (".epub", ".txt")
 PIC_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp")
 GAME_EXT = (".z1", ".z2", ".z3", ".z4", ".z5", ".z6", ".z7", ".z8", ".zblorb", ".zlb")
@@ -49,13 +63,13 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8">
  input,textarea,button{font:inherit;width:100%;box-sizing:border-box;border:2px solid #ff7ac8;background:#221a27;
   color:#fff;padding:10px;border-radius:0}
  textarea{height:110px} button{background:#ff7ac8;color:#141018;font-weight:bold;margin-top:10px;cursor:pointer}
- #code{width:7em;letter-spacing:.3em;text-align:center}
+ #code{width:9em;letter-spacing:.3em;text-align:center}
  #said{margin-top:14px;min-height:1.4em;color:#9effc8}
 </style></head><body>
 <h1>&#x1F47B; Send to Ghostie</h1>
 <p>Links open on the panel in Web. Text can go to Notes. Files land in books, pictures, games or downloads.</p>
-<label for="code">Code (shown in the Inbox app)</label>
-<input id="code" inputmode="numeric" maxlength="4" autocomplete="off">
+<div id="ask"><label for="code">Code (shown in the Inbox app)</label>
+<input id="code" inputmode="numeric" maxlength="7" autocomplete="off"></div>
 <label for="text">A link or some text</label>
 <textarea id="text" placeholder="https://..."></textarea>
 <button id="send">Send</button>
@@ -65,28 +79,39 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8">
 <div id="said"></div>
 <script>
 const $=id=>document.getElementById(id), said=t=>$("said").textContent=t;
-try{$("code").value=localStorage.getItem("ghostie-code")||""}catch(e){}
-function code(){const c=$("code").value.trim();try{localStorage.setItem("ghostie-code",c)}catch(e){};return c}
-async function reply(r){if(r.ok){said("Ghostie got it.")}else{said(r.status==403?"Wrong code.":"Didn't work ("+r.status+").")}}
+let key="";try{key=localStorage.getItem("ghostie-key")||""}catch(e){}
+const know=k=>{key=k;try{k?localStorage.setItem("ghostie-key",k):localStorage.removeItem("ghostie-key")}catch(e){};$("ask").hidden=!!k};
+know(key);
+const code=()=>$("code").value.replace(/\\D/g,"");
+async function post(where,head,body){
+ try{const r=await fetch(where,{method:"POST",headers:{...head,"X-Key":key,"X-Code":code()},body});const t=await r.text();
+  if(r.ok){const k=r.headers.get("X-Key");if(k)know(k);said("Ghostie got it.");return true}
+  if(r.status==403){const old=key;know("");said(old?"It's got a new code. Type it in and send again.":"Wrong code.");return false}
+  said(t||"Didn't work ("+r.status+").")}catch(e){said("Couldn't reach the Pi.")}return false}
 $("send").onclick=async()=>{const t=$("text").value.trim();if(!t)return;said("sending...");
- try{const r=await fetch("/send",{method:"POST",headers:{"Content-Type":"application/json"},
-  body:JSON.stringify({code:code(),text:t})});await reply(r);if(r.ok)$("text").value=""}catch(e){said("Couldn't reach the Pi.")}};
-$("up").onclick=async()=>{const f=$("file").files[0];if(!f)return;said("sending "+f.name+"...");
- try{const r=await fetch("/file",{method:"POST",headers:{"X-Code":code(),"X-Name":encodeURIComponent(f.name)},
-  body:f});await reply(r)}catch(e){said("Couldn't reach the Pi.")}};
+ if(await post("/send",{"Content-Type":"application/json"},JSON.stringify({text:t})))$("text").value=""};
+$("up").onclick=async()=>{const f=$("file").files[0];if(!f)return;
+ if(f.size>5e7){said("Too big. It takes 50 MB at most.");return}said("sending "+f.name+"...");
+ await post("/file",{"X-Name":encodeURIComponent(f.name)},f)};
 </script></body></html>"""
 
 
+def make_code():
+    return f"{secrets.randbelow(10 ** DIGITS):0{DIGITS}d}"
+
+
 def load_state():
-    try:
-        with open(STATE_PATH, encoding="utf-8") as fh:
-            data = json.load(fh)
-        if isinstance(data, dict) and data.get("code"):
-            data.setdefault("items", [])
-            return data
-    except (OSError, ValueError):
-        pass
-    return {"code": f"{random.randint(0, 9999):04d}", "items": []}
+    data = read_json(STATE_PATH, {})
+    code = str(data.get("code", ""))
+    items, phones = data.get("items"), data.get("phones")
+    return {"code": code if len(code) == DIGITS and code.isdigit() else make_code(),          # (they used to be four)
+            "phones": [p for p in phones if isinstance(p, str)][:PHONES] if isinstance(phones, list) else [],
+            "items": [i for i in items if isinstance(i, dict) and isinstance(i.get("text", ""), str)] if isinstance(items, list) else []}
+
+
+def _sum(key):
+    """What's written down about a phone's key: enough to know it again, not enough to use it."""
+    return hashlib.sha256(key.encode()).hexdigest()
 
 
 def place_for(name):
@@ -103,16 +128,27 @@ def safe_name(name):
     return base or "file"
 
 
+class Full(Exception):
+    """There isn't the room on the card."""
+
+
 class Inbox:
     """The server and what's come in. One per shell."""
 
-    def __init__(self, port=PORT, on_new=None):
+    def __init__(self, port=PORT, on_new=None, clock=time.monotonic):
         self.port = port
         self.on_new = on_new
         self.state = load_state()
         self.lock = threading.Lock()
         self.fresh = []                      # arrived since the shell last looked
-        self.strikes = {}                    # address -> (wrong tries, since)
+        self.clock = clock
+        self.wrong = 0                       # codes that weren't it, since the last wait
+        self.waits = 0                       # how many times it's stopped listening, each twice as long as the last
+        self.shut_until = 0.0                # and until when, this time
+        self.last_wrong = 0.0
+        self.alarm = False
+        self.gate = threading.Lock()
+        self.room = threading.BoundedSemaphore(AT_ONCE)
         self.server = None
 
     @property
@@ -123,6 +159,7 @@ class Inbox:
         try:
             os.makedirs(os.path.dirname(STATE_PATH), exist_ok=True)
             with open(STATE_PATH + ".tmp", "w", encoding="utf-8") as fh:
+                os.fchmod(fh.fileno(), 0o600)
                 json.dump(self.state, fh)
             os.replace(STATE_PATH + ".tmp", STATE_PATH)
         except OSError as exc:
@@ -130,18 +167,35 @@ class Inbox:
 
     def start(self):
         inbox = self
+        self._sweep()
+        self._save()                                         # so it's the same code tomorrow
 
         class Handler(http.server.BaseHTTPRequestHandler):
             server_version = "ghostie"
+            sys_version = ""
+            timeout = 30                                     # for anybody who connects and then says nothing
 
             def log_message(self, *a):
                 pass
 
-            def _send(self, code, body=b"", ctype="text/plain; charset=utf-8"):
+            def handle(self):
+                if not inbox.room.acquire(blocking=False):   # too many at once
+                    return
+                try:
+                    super().handle()
+                except OSError:                              # they've gone
+                    pass
+                finally:
+                    inbox.room.release()
+
+            def _send(self, code, body=b"", ctype="text/plain; charset=utf-8", key=""):
                 self.send_response(code)
                 self.send_header("Content-Type", ctype)
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                if key:
+                    self.send_header("X-Key", key)
                 self.end_headers()
                 self.wfile.write(body)
 
@@ -152,63 +206,70 @@ class Inbox:
                     self._send(404, b"not here")
 
             def do_POST(self):
-                who = self.client_address[0]
-                if inbox._locked(who):
-                    self._send(429, b"too many wrong codes; wait a minute")
+                if self.path not in ("/send", "/file"):
+                    self._send(404, b"not here")
                     return
                 try:
                     length = int(self.headers.get("Content-Length") or 0)
                 except ValueError:
-                    length = 0
-                if self.path == "/send":
-                    if length > MAX_TEXT:
-                        self._send(413, b"too long")
-                        return
-                    try:
-                        data = json.loads(self.rfile.read(length) or b"{}")
-                    except ValueError:
-                        self._send(400, b"bad request")
-                        return
-                    if not inbox._check(who, str(data.get("code", ""))):
-                        self._send(403, b"wrong code")
-                        return
-                    text = str(data.get("text", "")).strip()
-                    if not text:
-                        self._send(400, b"nothing to send")
-                        return
-                    inbox.add_text(text)
-                    self._send(200, b"ok")
-                elif self.path == "/file":
-                    if not inbox._check(who, self.headers.get("X-Code", "")):
-                        self._send(403, b"wrong code")
-                        return
-                    if length <= 0 or length > MAX_FILE:
-                        self._send(413, b"too big (50 MB at most)")
-                        return
-                    name = safe_name(urllib.parse.unquote(self.headers.get("X-Name", "file")))
-                    folder = place_for(name)
-                    os.makedirs(folder, exist_ok=True)
-                    path, n = os.path.join(folder, name), 2
-                    stem, ext = os.path.splitext(name)
-                    while os.path.exists(path):
-                        path, n = os.path.join(folder, f"{stem} ({n}){ext}"), n + 1
-                    left = length
-                    with open(path + ".part", "wb") as fh:
-                        while left > 0:
-                            chunk = self.rfile.read(min(256 * 1024, left))
-                            if not chunk:
-                                break
-                            fh.write(chunk)
-                            left -= len(chunk)
-                    if left:
-                        os.remove(path + ".part")
-                        self._send(400, b"the file got cut off")
-                        return
-                    os.replace(path + ".part", path)
-                    inbox.add({"kind": "file", "text": os.path.basename(path), "path": path})
-                    self._send(200, b"ok")
+                    length = -1
+                ok, key = inbox.let_in(self.headers.get("X-Key", ""), self.headers.get("X-Code", ""))
+                if ok is None:
+                    self._no(429, b"Too many wrong codes. Wait a bit, then try again.", length)
+                elif not ok:
+                    self._no(403, b"wrong code", length)
+                elif length <= 0:
+                    self._send(400, b"nothing to send")
+                elif self.path == "/send":
+                    self._text(length, key)
                 else:
-                    self._send(404, b"not here")
+                    self._file(length, key)
+
+            def _no(self, code, why, length):
+                """Turn something down, but hear it out first: a browser that's cut off half way only says the Pi's gone."""
+                left = length if length <= MAX_FILE else 0
+                while left > 0:
+                    chunk = self.rfile.read(min(256 * 1024, left))
+                    if not chunk:
+                        break
+                    left -= len(chunk)
+                self._send(code, why)
+
+            def _text(self, length, key):
+                if length > MAX_TEXT:
+                    self._send(413, b"That's too long.")
+                    return
+                try:
+                    text = str(json.loads(self.rfile.read(length)).get("text", "")).strip()
+                except (ValueError, AttributeError):
+                    self._send(400, b"bad request")
+                    return
+                if not text:
+                    self._send(400, b"nothing to send")
+                    return
+                inbox.add_text(text)
+                self._send(200, b"ok", key=key)
+
+            def _file(self, length, key):
+                if length > MAX_FILE:
+                    self._send(413, b"Too big. It takes 50 MB at most.")
+                    return
+                name = safe_name(urllib.parse.unquote(self.headers.get("X-Name", "file")))
+                folder = place_for(name)
+                try:
+                    path = inbox.take_in(self.rfile, length, folder, name)
+                except Full:
+                    self._no(507, b"The Pi's card is nearly full, so that didn't go in.", length)
+                    return
+                except OSError as exc:
+                    log.warning("%s: %s", name, exc)
+                    self._send(500, b"The Pi couldn't save that.")
+                    return
+                if path is None:
+                    self._send(400, b"The file got cut off.")
+                    return
+                inbox.add({"kind": "file", "text": os.path.basename(path), "path": path})
+                self._send(200, b"ok", key=key)
 
         self.server = http.server.ThreadingHTTPServer(("0.0.0.0", self.port), Handler)
         self.server.daemon_threads = True
@@ -222,21 +283,80 @@ class Inbox:
             self.server.server_close()
             self.server = None
 
-    def _locked(self, who):
-        tries, since = self.strikes.get(who, (0, 0))
-        if tries >= 10 and time.time() - since < 60:
-            return True
-        if tries >= 10:
-            self.strikes.pop(who, None)
-        return False
+    # -- who gets in ---------------------------------------------------------------------------------------------
+    def let_in(self, key, code):
+        """(True, a key to keep if it's a phone we've just met), (False, "") for a wrong code, or (None, "") if nobody
+        new's being listened to. One at a time, so that a thousand guesses at once are still a thousand guesses."""
+        with self.gate:
+            if key and any(hmac.compare_digest(_sum(key), p) for p in self.state["phones"]):
+                return True, ""
+            now = self.clock()
+            if now < self.shut_until:
+                return None, ""
+            if self.last_wrong and now - self.last_wrong > 2 * WAIT_MOST_S:
+                self.wrong = self.waits = 0                                    # that was a long time ago
+            code = "".join(c for c in code if c.isdigit())[:12]
+            if hmac.compare_digest(code, self.code):
+                self.wrong = self.waits = 0
+                key = secrets.token_urlsafe(24)
+                with self.lock:
+                    self.state["phones"] = [_sum(key)] + self.state["phones"][:PHONES - 1]
+                    self._save()
+                return True, key
+            if code:                                                           # (a phone whose key's been forgotten sends none)
+                self.wrong += 1
+                self.last_wrong = now
+                if self.wrong >= WRONG:
+                    wait = min(WAIT_MOST_S, WAIT_S * 2 ** self.waits)
+                    self.wrong, self.waits, self.shut_until = 0, self.waits + 1, now + wait
+                    log.warning("Send to Ghostie: %d wrong codes. Not listening to anybody new for %d s", WRONG, wait)
+                    self.alarm = True
+            return False, ""
 
-    def _check(self, who, code):
-        if code.strip() == self.code:
-            self.strikes.pop(who, None)
-            return True
-        tries, since = self.strikes.get(who, (0, time.time()))
-        self.strikes[who] = (tries + 1, time.time())
-        return False
+    def take_alarm(self):
+        """Has somebody been guessing? True once each time it's stopped listening."""
+        was, self.alarm = self.alarm, False
+        return was
+
+    def take_in(self, stream, length, folder, name):
+        """A file off the network and onto the card. Where it is, or None if it was cut short."""
+        os.makedirs(folder, exist_ok=True)
+        if shutil.disk_usage(folder).free - length < SPARE:
+            raise Full
+        part = os.path.join(folder, f".{secrets.token_hex(6)}{PART}")
+        try:
+            left = length
+            with open(part, "wb") as fh:
+                while left > 0:
+                    try:
+                        chunk = stream.read(min(256 * 1024, left))
+                    except OSError:                                            # they stopped half way
+                        return None
+                    if not chunk:
+                        return None
+                    fh.write(chunk)
+                    left -= len(chunk)
+            with self.lock:                                                    # two at once with one name are still two files
+                stem, ext = os.path.splitext(name)
+                path, n = os.path.join(folder, name), 2
+                while os.path.exists(path):
+                    path, n = os.path.join(folder, f"{stem} ({n}){ext}"), n + 1
+                os.replace(part, path)
+            return path
+        finally:
+            if os.path.exists(part):
+                os.remove(part)
+
+    @staticmethod
+    def _sweep():
+        """Files that were still arriving when the Pi stopped."""
+        for folder in {os.path.expanduser(p) for p in (*PLACES.values(), "~/Downloads")}:
+            try:
+                for n in os.listdir(folder):
+                    if n.startswith(".") and n.endswith(PART):
+                        os.remove(os.path.join(folder, n))
+            except OSError:
+                pass
 
     def add_text(self, text):
         one = text.split()[0] if text.split() else ""
@@ -263,8 +383,12 @@ class Inbox:
                 self._save()
 
     def new_code(self):
-        self.state["code"] = f"{random.randint(0, 9999):04d}"
-        self._save()
+        """Start again: another code, and every phone's forgotten."""
+        with self.lock:
+            self.state["code"], self.state["phones"] = make_code(), []
+            self._save()
+        self.wrong = self.waits = 0
+        self.shut_until = 0.0
 
     def address(self, ip=None):
         host = socket.gethostname()
@@ -308,9 +432,11 @@ def to_notes(shell, text):
             app._save()
             break
     else:
-        os.makedirs(os.path.dirname(NOTES_PATH), exist_ok=True)
-        with open(NOTES_PATH, "a", encoding="utf-8") as fh:
-            fh.write("\n" + "\n".join(lines) + "\n")
+        try:
+            old = read_text(NOTES_PATH)
+        except OSError:
+            old = ""
+        write_text(NOTES_PATH, old + "\n" + "\n".join(lines) + "\n")
     shell.say(["Added to Notes."], 4)
 
 
@@ -323,13 +449,24 @@ class InboxApp(App):
         super().__init__(shell)
         self.list = ListView(self)
         self.armed = None
+        self._code_at = (0, 0, -1, -1)
 
     @property
     def inbox(self):
         return getattr(self.shell, "inbox", None)
 
     def hint(self):
-        return "enter: open  n: to notes  d: delete"
+        return "enter: open  n: notes  d: delete  c: new code"
+
+    def _new_code(self):
+        n = len(self.inbox.state["phones"])
+        who = "The next phone to send" if not n else "The phone it knows" if n == 1 else f"The {n} phones it knows"
+
+        def do():
+            self.inbox.new_code()
+            self.shell.dirty()
+        self.shell.confirm = ("Make a new code?", do, [who, "will have to type it in.", "Click elsewhere: leave it."])
+        self.shell.dirty()
 
     def _items(self):
         return self.inbox.state["items"] if self.inbox else []
@@ -339,6 +476,9 @@ class InboxApp(App):
         if ev.char != "d":
             self.armed = None
         if self.list.key(ev.name, len(items)):
+            return True
+        if ev.char == "c" and self.inbox:
+            self._new_code()
             return True
         if not items:
             return False
@@ -361,6 +501,9 @@ class InboxApp(App):
     def mouse(self, kind, x, y, button=""):
         if kind != "down" or button != "left":
             return False
+        if self.inbox and self._code_at[0] <= x <= self._code_at[2] and y <= self._code_at[3]:
+            self._new_code()
+            return True
         i = self.list.click(y)
         items = self._items()
         if i is not None and 0 <= i < len(items):
@@ -385,14 +528,20 @@ class InboxApp(App):
             return
         local, by_ip = ib.address(self.shell.info.ip)
         d.rectangle([x0 - 2, y0 - 2, x1 + 2, y0 + 41], fill=B)
-        d.text((x0 + 2, y0), "ON YOUR PHONE, OPEN", font=F12B, fill=Wt)
-        d.text((x0 + 2, y0 + 13), local[: (x1 - x0) // CELL_W], font=F12, fill=Wt)
-        if by_ip:
-            d.text((x0 + 2, y0 + 26), ("or " + by_ip)[: (x1 - x0 - 80) // CELL_W], font=F12, fill=Wt)
-        d.text((x1 - 2, y0 + 2), "CODE", font=F12B, fill=Wt, anchor="ra")
-        from .gfx import big_text
-        d.rectangle([x1 - 62, y0 + 15, x1 - 1, y0 + 39], fill=Wt)
-        big_text(img, (x1 - 31, y0 + 17), ib.code, scale=1)
+        code, by_ip = f"{ib.code[:3]} {ib.code[3:]}", "or " + by_ip if by_ip else ""
+        if max(len(local), len(by_ip)) * CELL_W <= x1 - x0 - 80:
+            d.text((x0 + 2, y0), "ON YOUR PHONE, OPEN", font=F12B, fill=Wt)
+            d.text((x1 - 2, y0 + 2), "CODE", font=F12B, fill=Wt, anchor="ra")
+            d.rectangle([x1 - 74, y0 + 15, x1 - 1, y0 + 39], fill=Wt)
+            gfx.big_text(img, (x1 - 37, y0 + 17), code, scale=1)
+            self._code_at = (x1 - 74 - x0, 0, x1 - x0, 39)
+        else:                                         # not side by side, then: an address is no use without its end
+            d.text((x0 + 2, y0), "OPEN THIS, TYPE", font=F12B, fill=Wt)
+            d.rectangle([x1 - 48, y0 - 1, x1, y0 + 12], fill=Wt)
+            d.text((x1 - 45, y0), code, font=F12B, fill=B)
+            self._code_at = (x1 - 74 - x0, 0, x1 - x0, 14)
+        for i, line in enumerate((local, by_ip)):
+            d.text((x0 + 2, y0 + 13 + 13 * i), line[: (x1 - x0) // CELL_W], font=F12, fill=Wt)
         icons = {"link": "→", "text": "¶", "file": "■"}
         rows = [(f"{icons.get(i.get('kind'), '·')} {i['text'].splitlines()[0] if i.get('text') else ''}",
                  time.strftime("%H:%M", time.localtime(i.get("t", 0))), False) for i in self._items()]

@@ -16,6 +16,8 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from urllib.parse import unquote
 
+from ..textfile import decode
+
 BOOK_EXT = (".epub", ".txt", ".md")
 MAX_TEXT = 8_000_000        # characters; more than any novel
 
@@ -293,9 +295,9 @@ CHAPTER_LINE = re.compile(r"^\s*((chapter|part|book|letter|act)\s+([0-9]+|[ivxlc
 def load_text(path):
     with open(path, "rb") as fh:
         raw = fh.read(MAX_TEXT)
-    if b"\0" in raw[:4096]:
+    if b"\0" in raw[:4096] and not raw.startswith((b"\xff\xfe", b"\xfe\xff")):          # (those two are Notepad's "Unicode")
         return Book(path, _pretty(path), error="That looks like a binary file, not text.")
-    text = raw.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n").expandtabs(4)
+    text = decode(raw, cut=len(raw) == MAX_TEXT).expandtabs(4)
     md = path.lower().endswith(".md")
     # How wide this file wraps its prose: lines well short of that, in a
     # paragraph of several, are verse or a table, and keep their breaks.

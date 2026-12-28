@@ -20,7 +20,7 @@ from PIL import Image, ImageDraw
 
 from . import gfx
 from .gfx import B, F12, F12B, Wt
-from .keys import Keyboard
+from .keys import DeviceEvent, Keyboard, KeyEvent
 from .pet import Sprites, draw_ghost
 
 log = logging.getLogger("ghostink.firstboot")
@@ -39,8 +39,9 @@ RESERVED = {"root", "daemon", "bin", "sys", "sync", "games", "man", "lp", "mail"
             "sshd", "avahi", "rpi-first-boot-wizard", "admin", "ghostink"}
 USERCONF = "/usr/lib/userconf-pi/userconf"
 GROUPS = ["sudo", "adm", "dialout", "audio", "video", "plugdev", "input", "render", "netdev",
-          "spi", "gpio", "i2c"]
+          "spi", "gpio", "i2c", "ghostink"]
 FIELDS = [("name", "NAME"), ("pw", "PASSWORD"), ("pw2", "AGAIN")]
+NO_KEYS_S = 3                    # how long a plugged-in keyboard might take to turn up
 
 
 def check_name(name):
@@ -94,18 +95,8 @@ def create_account(name, password, first_uid=1000):
         _run(["useradd", "-m", "-s", "/bin/bash", name])
         _run(["chpasswd", "-e"], input=f"{name}:{hashed}\n")
 
-    # Passwordless sudo, as on stock Pi OS (the shell's restart/shut down use it).
-    sd = "/etc/sudoers.d"
-    has = os.path.isdir(sd) and any(
-        re.search(rf"^{re.escape(name)}\s.*NOPASSWD", open(os.path.join(sd, f)).read(), re.M)
-        for f in os.listdir(sd) if os.path.isfile(os.path.join(sd, f)))
-    if not has:
-        os.makedirs(sd, exist_ok=True)
-        path = os.path.join(sd, "010_ghostink-nopasswd")
-        with open(path, "w") as fh:
-            fh.write(f"{name} ALL=(ALL) NOPASSWD: ALL\n")
-        os.chmod(path, 0o440)
-
+    # sudo asks for the password, as Raspberry Pi OS has it since April 2026. What the shell itself
+    # needs (Shut down, the time zone...) it has leave for: see system/ghostink-helper.
     have = {l.split(":")[0] for l in open("/etc/group")}
     groups = [g for g in GROUPS if g in have]
     if groups:
@@ -114,7 +105,10 @@ def create_account(name, password, first_uid=1000):
     with open("/etc/ghostink/user", "w") as fh:
         fh.write(name + "\n")
     # Raspberry Pi OS's own console version of this question (on HDMI) can stop asking.
-    subprocess.run(["systemctl", "disable", "--now", "userconfig.service"], capture_output=True)
+    try:
+        subprocess.run(["systemctl", "disable", "--now", "userconfig.service"], capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as exc:           # there's an account now. Nothing after that is worth failing for
+        log.info("userconfig.service: %s", exc)
 
 
 class FirstBoot:
@@ -130,6 +124,8 @@ class FirstBoot:
         self.bg = gfx.starfield(size, seed=5)
         self.keyboard = Keyboard()
         self.use_keyboard = keyboard
+        self.keyboards = []          # the names of what's plugged in
+        self.keyless = False         # it's been a while, and there aren't any
         self.values = {k: "" for k, _ in FIELDS}
         self.field = 0
         self.error = None
@@ -148,14 +144,32 @@ class FirstBoot:
         self.keyboard.stop.set()
 
     def _loop(self):
+        began = time.monotonic()
         while not self.stop_event.is_set() and not self.done.is_set():
             try:
                 ev = self.keyboard.events.get(timeout=0.25)
             except queue.Empty:
-                continue
-            if self.state == "form":
-                self.key(ev)
-                self.render()
+                ev = None
+            try:
+                if ev is not None:
+                    self.event(ev)
+                keyless = self.use_keyboard and not self.keyboards and time.monotonic() - began > NO_KEYS_S
+                if keyless != self.keyless and self.state == "form":
+                    self.keyless = keyless
+                    self.render()
+            except Exception:  # noqa: BLE001  whatever it was, there's no getting any further if nobody's listening
+                log.exception("that didn't work")
+
+    def event(self, ev):
+        """Whatever comes from shell/keys.py. Not everything that does is a key."""
+        if isinstance(ev, DeviceEvent):
+            if ev.kind == "added" and "keyboard" in ev.what:
+                self.keyboards.append(ev.name)
+            elif ev.kind == "removed" and ev.name in self.keyboards:
+                self.keyboards.remove(ev.name)
+        elif isinstance(ev, KeyEvent) and self.state == "form":
+            self.key(ev)
+            self.render()
 
     # -- input ------------------------------------------------------------------
     def key(self, ev):
@@ -258,10 +272,12 @@ class FirstBoot:
                 d.text((cx, msg_y), "Making your account...", font=F12B, fill=B)
             elif self.error:
                 gfx.tag(d, (cx + 1, msg_y), " " + self.error + " ", F12B, anchor="la", inverse=True)
+            elif self.keyless:
+                gfx.tag(d, (cx + 1, msg_y), " Plug in a USB keyboard to begin ", F12B, anchor="la", inverse=True)
             else:
                 d.text((cx, msg_y), "Tab: next field   Enter: done", font=F12, fill=B)
             if not small:
-                d.text((cx, msg_y + 14), "sudo works without a password, like Pi OS", font=F12, fill=B)
+                d.text((cx, msg_y + 14), "sudo will ask for this password, too", font=F12, fill=B)
         with self.lock:
             self.img = img
             self.frame_no += 1
@@ -282,17 +298,23 @@ class FirstBoot:
 
 def run(cfg):
     """`ghostink firstboot`: show the form, make the account, exit 0."""
+    from .. import alive
+    from .. import mirror as mirrormod
     from ..mirror import Mirror
-    from ..panels import logical_size, make_panel, rotation_for
+    from ..panels import logical_size, make_panel, rotation_for, settle
     from .ui import ShellSource
 
     if os.geteuid() != 0:
         raise SystemExit("ghostink firstboot makes a user account: run it as root")
+    settle(cfg)
     if not cfg.panel:
         from ..wizard import Wizard
         from .. import config as configmod
-        Wizard(cfg).serve()
-        cfg = configmod.load()
+        alive.up()                                           # nothing on the panel yet, but that's as it should be
+        Wizard(cfg, why=str(cfg.problems[-1]) if cfg.problems else "").serve()
+        cfg = settle(configmod.load())
+    mirrormod.on_stuck = lambda: (alive.why(f"The panel isn't answering ({cfg.panel}). A loose wire, or it's another panel."),
+                                  alive.next_time("setup"))
     panel = make_panel(cfg)
     rotate = rotation_for(cfg, panel)
     size = logical_size(panel.native_size, rotate)
@@ -304,7 +326,9 @@ def run(cfg):
     stop = threading.Event()
 
     def finish():
-        fb.done.wait()
+        while not fb.done.wait(1):
+            if mirror.done[1] is not None:
+                alive.up()   # the form's up. However long you take over it, this start's a good one
         time.sleep(4)        # let the welcome frame reach the glass
         stop.set()
     threading.Thread(target=finish, daemon=True).start()

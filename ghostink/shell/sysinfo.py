@@ -13,6 +13,8 @@ class SysInfo:
         self.mem = (0, 1)
         self.temp = None
         self.disk = (0, 1)
+        self.room = None                # what's free where your files are, in bytes
+        self.read_only = False          # what Linux does to a card that's started making mistakes
         self.ip = None
         self.updated = 0
         self.update()
@@ -23,6 +25,8 @@ class SysInfo:
         self.temp = self._temp()
         du = shutil.disk_usage("/")
         self.disk = (du.used, du.total)
+        home = os.statvfs(os.path.expanduser("~"))
+        self.room, self.read_only = home.f_bavail * home.f_frsize, bool(home.f_flag & os.ST_RDONLY)
         self.ip = self._ip()
         self.updated = time.monotonic()
 

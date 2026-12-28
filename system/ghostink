@@ -1,0 +1,4 @@
+#!/bin/sh
+# -P: without it Python looks for its own modules in the folder you're in first, and one of your
+# programs called random.py would be all it took to stop the shell from starting.
+PYTHONPATH=/opt/ghostink exec python3 -P -m ghostink "$@"

@@ -5,7 +5,7 @@ flashed GhostPiOS asks where you are. So, unless timezone in ghostink.txt
 names one, the shell works the time zone out once it's online: from the place
 Tides & weather knows (the Weather Service says which zone it's in), or else
 from your network's public address (ipapi.co, then ip-api.com). It sets the Pi's
-own zone too (sudo timedatectl), so the terminal agrees. The minutes
+own zone too (timedatectl), so the terminal agrees. The minutes
 themselves come from the internet's clocks (systemd-timesyncd) and the Pi
 5's own real-time clock.
 
@@ -21,6 +21,8 @@ import subprocess
 import threading
 import time
 
+from .. import rights
+from ..config import Problem
 from .appbase import App
 from .gfx import B, CELL_W, F12, F12B, big_text
 from . import deck
@@ -93,13 +95,7 @@ def apply(zone, system=True):
     time.tzset()
     if not system or system_zone() == zone:
         return False
-    cmd = ["timedatectl", "set-timezone", zone]
-    if os.geteuid() != 0:
-        cmd = ["sudo", "-n"] + cmd
-    try:
-        return subprocess.run(cmd, capture_output=True, timeout=15).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
+    return rights.ask("timezone", zone, plain=("timedatectl", "set-timezone", zone), timeout=15) is not None
 
 
 def detect():
@@ -184,6 +180,8 @@ class Clock:
                 self._save()
             except ValueError:
                 log.warning("timezone = %s isn't a time zone", want)
+                if hasattr(self.cfg, "problems"):
+                    self.cfg.problems.append(Problem("ghostink.txt", 0, f"timezone = {want}", "no such time zone. Say it like America/New_York"))
         elif self.state.get("zone") and valid(self.state["zone"]):
             apply(self.state["zone"], system=self.state.get("how") != "off")
         self.poll()

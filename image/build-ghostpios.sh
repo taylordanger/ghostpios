@@ -52,6 +52,8 @@ for t in xz parted partx losetup e2fsck resize2fs python3 curl sha256sum git; do
 done
 
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=system/parts.sh
+. "$SRC/system/parts.sh"
 WORK="$(mktemp -d /var/tmp/ghostpios.XXXXXX)"
 ROOT="$WORK/root"
 IMG="$WORK/ghostpios.img"
@@ -134,17 +136,10 @@ if [[ ! -f "$SRC/vendor/waveshare_epd/epdconfig.py" ]]; then
   bash "$SRC/vendor/fetch-waveshare.sh"
 fi
 step "Copying ghostink"
-rm -rf "$ROOT/opt/ghostink"
-install -d "$ROOT/opt/ghostink"
-cp -r "$SRC/ghostink" "$SRC/vendor" "$SRC/ghostink.txt.example" "$ROOT/opt/ghostink/"
-find "$ROOT/opt/ghostink" -name __pycache__ -prune -exec rm -rf {} +
-cat > "$ROOT/usr/local/bin/ghostink" <<'EOF'
-#!/bin/sh
-PYTHONPATH=/opt/ghostink exec python3 -m ghostink "$@"
-EOF
-chmod 755 "$ROOT/usr/local/bin/ghostink"
-install -m 755 "$SRC/ghostink-launch" "$ROOT/usr/local/bin/ghostink-launch"
-install -m 644 "$SRC/ghostink.service" "$ROOT/etc/systemd/system/ghostink.service"
+make_copy "$SRC" "$ROOT/opt/ghostink"                # the same way install.sh does it (system/parts.sh)
+put_system_parts "$SRC" "$ROOT"
+mark_whole "$ROOT/opt/ghostink"
+echo "   $(cat "$ROOT/opt/ghostink/BUILD")"
 
 # 4. Packages (inside the image) ------------------------------------------
 if [[ $NO_APT -eq 0 ]]; then
@@ -167,6 +162,8 @@ if [[ $NO_APT -eq 0 ]]; then
   # The Web app's article finder (it has a simpler one of its own if this is missing).
   chroot "$ROOT" /bin/sh -c "DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-readability \
     || true; apt-get clean"
+  # Compiled now, since the shell can't write in there: it starts quicker.
+  chroot "$ROOT" /bin/sh -c "python3 -m compileall -q -f /opt/ghostink/ghostink"
   # Doom and Game Boo build their engines the first time they're wanted.
   chroot "$ROOT" /bin/sh -c "DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gcc g++ libc6-dev || true; apt-get clean"
   rm -f "$ROOT/usr/sbin/policy-rc.d" "$ROOT/etc/resolv.conf"

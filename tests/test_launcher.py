@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from PIL import ImageChops
 
 from ghostink import config
-from ghostink.shell import deck, launcher, town
+from ghostink.shell import deck, town
 from ghostink.shell.keys import KeyEvent, MotionEvent, MouseEvent
 from ghostink.shell.ui import LAUNCHER, MENU_ROWS, Shell
 

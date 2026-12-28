@@ -19,4 +19,5 @@ git -C "$TMP" checkout -q FETCH_HEAD
 
 mkdir -p "$DEST"
 cp "$TMP"/RaspberryPi_JetsonNano/python/lib/waveshare_epd/*.py "$DEST/"
+echo "$COMMIT" > "$DEST/COMMIT"          # so an update can tell it already has these
 echo "Waveshare drivers ($COMMIT) -> $DEST"

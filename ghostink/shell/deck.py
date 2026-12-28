@@ -97,7 +97,7 @@ GLYPHS["input"] = GLYPHS["keyboard"]
 GLYPHS["other"] = _etch("  XXXXX  ", " X     X ", " X     X ", "       X ", "     XX  ", "    X    ", "    X    ", "         ",
                         "    X    ")
 GLYPHS["network"] = GLYPHS["airwaves"]
-GLYPHS["update-ghostpios"] = GLYPHS["ghostie"]
+GLYPHS["update-ghostpios"] = GLYPHS["updates"] = GLYPHS["update"]
 
 
 def glyph(d, x, y, kind, ink, scale=1):

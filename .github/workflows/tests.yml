@@ -1,0 +1,117 @@
+name: Tests
+
+# On every push to main and every pull request, and once more before a release's made.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # What install.sh puts on a Pi, near enough
+  PACKAGES: >-
+    python3-pil python3-numpy python3-evdev python3-pyte python3-xlib python3-readability
+    fonts-terminus-otb fonts-dejavu-core ncurses-term xvfb xterm gcc g++ libc6-dev util-linux sudo openssl
+
+jobs:
+  # Everything, on the same kind of processor as a Pi's, in four shares.
+  all:
+    name: all of them, ${{ matrix.share }} of 4
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - name: What they need
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends $PACKAGES cc65
+      - name: Waveshare's drivers
+        run: bash vendor/fetch-waveshare.sh
+      - name: Tests
+        run: /usr/bin/python3 tests/run.py --share ${{ matrix.share }}/4
+      - name: What was on the screen
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frames-${{ matrix.share }}
+          path: /tmp/ghostink-*
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # The two versions of Debian that Raspberry Pi OS is made from, with the packages
+  # install.sh asks for, by the names it asks for them by.
+  debian:
+    name: ${{ matrix.release }}'s own Python
+    runs-on: ubuntu-24.04-arm
+    container: debian:${{ matrix.release }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        release: [trixie, bookworm]
+    steps:
+      - name: Git
+        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
+      - uses: actions/checkout@v4
+      - name: What install.sh would install
+        shell: bash
+        run: |
+          eval "$(sed -n '/^NEED=(/,/)$/p' install.sh)"
+          apt-get install -y --no-install-recommends "${NEED[@]}" python3-readability gcc g++ libc6-dev openssl
+      - name: Waveshare's drivers
+        run: bash vendor/fetch-waveshare.sh
+      - name: Tests
+        run: python3 tests/run.py --quick
+
+  # A whole machine with systemd: put it in, update it, break it, go back.
+  machine:
+    name: installing, updating and going back
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo THROWAWAY=yes bash tests/real_install.sh
+
+  # The Dead Air club: its server, and two Pis playing each other through it.
+  club:
+    name: the club
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: What it needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends $PACKAGES sqlite3
+          npm ci --prefix server
+      - name: Tests
+        run: /usr/bin/python3 tests/run.py club_online club_engine
+
+  tidy:
+    name: nothing silly
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python
+        run: pipx run ruff==0.16.9 check --no-cache --select F,E9 .
+      - name: Shell
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends shellcheck
+          shellcheck -S warning install.sh image/*.sh vendor/*.sh tests/*.sh system/parts.sh system/ghostink system/ghostink-launch system/ghostink-start
+          sudo visudo -c -f system/ghostink.sudoers

@@ -21,7 +21,7 @@ from PIL import Image
 
 from .. import bluez
 from . import deck, gfx
-from .appbase import App
+from .clicks import Clicky
 from .gfx import B, F12, F12B, F14, F14B, F16B, Wt
 
 log = logging.getLogger("ghostink.bluetooth")
@@ -41,7 +41,7 @@ def off_in_config(paths=("/boot/firmware/config.txt", "/boot/config.txt")):
     return False
 
 
-class BluetoothApp(App):
+class BluetoothApp(Clicky):
     title = "bluetooth"
     kind = "bluetooth"
     dark = "native"
@@ -184,7 +184,7 @@ class BluetoothApp(App):
         self._fixing = "One moment. The screen's about to restart."
 
         def fix():
-            if bluez._root("usermod", "-aG", "bluetooth", getpass.getuser()):
+            if bluez._root("bluetooth-group", "usermod", "-aG", "bluetooth", getpass.getuser()):
                 with open(RESTART_FLAG, "w"):
                     pass
             else:
@@ -231,27 +231,10 @@ class BluetoothApp(App):
         if ev.char == "r" and not (r.ask or r.job or r.outcome):
             r.look()
             return True
-        names = [k for _, k, _ in self._things]
-        if not names:
-            return False
-        at = names.index(self.sel) if self.sel in names else -1
-        if ev.name in ("down", "right", "tab"):
-            self.sel = names[(at + 1) % len(names)]
-        elif ev.name in ("up", "left"):
-            self.sel = names[(at - 1) % len(names)] if at >= 0 else names[-1]
-        elif ev.name in ("pagedown", "pageup"):
+        if ev.name in ("pagedown", "pageup") and self._things:
             self.page += 1 if ev.name == "pagedown" else -1
-        elif ev.name == "enter":
-            i = max(0, at)
-            self.sel = names[i]
-            self._things[i][2]()
-        else:
-            return False
-        return True
-
-    def _on(self, x, y):
-        """Everything at this spot that lights up."""
-        return [key for (x0, y0, x1, y1), key, _ in self._things if x0 <= x <= x1 and y0 <= y <= y1]
+            return True
+        return self.pick(ev)
 
     def mouse(self, kind, x, y, button=""):
         if kind == "move":                                            # is it something else that ought to be lit now?
@@ -276,12 +259,7 @@ class BluetoothApp(App):
 
     # -- drawing -------------------------------------------------------------------------------------------------
     def draw(self, img, d, box, focused):
-        self._box, self._focused = box, focused
-        old, self._things = self._things, []
-        sh = self.shell
-        here = 1 if sh.second and sh.s2_app is self else 0
-        self._at = (sh.px - box[0], sh.py - box[1]) if sh.pointer_on and sh.pscreen == here and not sh.menu else None
-        self.stage_box = None
+        old = self._begin(box, focused)
         r = self.radio
         ask, job, out = r.ask, r.job, r.outcome                       # they can go while we're drawing
         small = box[3] - box[1] < 170 or box[2] - box[0] < 260
@@ -312,39 +290,6 @@ class BluetoothApp(App):
             if time.monotonic() - self._changed_at >= CALM_S or self._was is not None:
                 self._was, self._changed_at = old, time.monotonic()
 
-    def _lit(self, box, key):
-        """Is this what you're pointing at, or what you've picked with the arrows?"""
-        x0, y0 = self._box[:2]
-        b = (box[0] - x0, box[1] - y0, box[2] - x0, box[3] - y0)
-        if self._at is not None:
-            return b[0] <= self._at[0] <= b[2] and b[1] <= self._at[1] <= b[3]
-        return self._focused and key == self.sel
-
-    def _thing(self, box, key, action):
-        x0, y0 = self._box[:2]
-        self._things.append(((box[0] - x0, box[1] - y0, box[2] - x0, box[3] - y0), key, action))
-
-    def _button(self, d, box, label, key, action, font=None):
-        """A plate with two corners off. It fills in when you're on it."""
-        x0, y0, x1, y1 = box
-        lit = self._lit(box, key)
-        c = 5
-        d.polygon([(x0, y0), (x1 - c, y0), (x1, y0 + c), (x1, y1), (x0 + c, y1), (x0, y1 - c)], fill=Wt if lit else B, outline=Wt)
-        d.line((x1 - c - 3, y0 + 2, x1 - 2, y0 + c + 3), fill=B if lit else Wt)
-        font = font or F12B
-        d.text(((x0 + x1) // 2, (y0 + y1) // 2 + 1), gfx.fit_text(d, label, font, x1 - x0 - 10), font=font, fill=B if lit else Wt, anchor="mm")
-        self._thing(box, key, action)
-
-    def _buttons(self, d, x0, x1, y, h, items, gap=6):
-        """A row of them, sharing the width by how much each has to say."""
-        says = [d.textlength(label, font=F12B) for label, _, _ in items]
-        room = x1 - x0 - gap * (len(items) - 1) - sum(says)
-        pad = max(6, min(82, room / max(1, len(items))))
-        x = x0
-        for (label, key, action), w in zip(items, says):
-            self._button(d, (int(x), y, min(x1, int(x + w + pad) - 1), y + h), label, key, action)
-            x += w + pad + gap
-
     # the pieces the bigger screens share
     def _scene(self, img, d, box):
         """She reaches for Ghostie, across the right of the screen. Returns where the words can go."""
@@ -364,10 +309,7 @@ class BluetoothApp(App):
 
     def _head(self, img, d, x, y, width, title, name, kind):
         """A tag, and the device's name as big as it'll go. Returns the next free line."""
-        w = int(d.textlength(title, font=F12B))
-        d.polygon([(x, y), (x + w + 14, y), (x + w + 7, y + 14), (x, y + 14)], fill=Wt)
-        d.text((x + 5, y + 1), title, font=F12B, fill=B)
-        y += 22
+        y = self._tag(d, x, y, title)
         if name:
             deck.chip(d, x, y, kind, Wt)
             lines = gfx.wrap(name, width - 26, F14B)[:2]

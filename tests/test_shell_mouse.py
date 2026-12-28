@@ -8,7 +8,6 @@ Frames land in /tmp/ghostink-mouse-test/.
 
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import threading
@@ -24,9 +23,10 @@ bindir = os.path.join(home, "bin")
 os.makedirs(bindir)
 os.environ["PATH"] = bindir + os.pathsep + os.environ["PATH"]
 
-with open(os.path.join(bindir, "raspi-config"), "w") as fh:
-    fh.write("#!/bin/sh\necho 'RASPI-CONFIG STUB'\nread x\nexit 0\n")
-os.chmod(os.path.join(bindir, "raspi-config"), 0o755)
+for name, does in (("raspi-config", "echo 'RASPI-CONFIG STUB'\nread x\nexit 0"), ("sudo", 'exec "$@"')):      # (sudo wouldn't look in here)
+    with open(os.path.join(bindir, name), "w") as fh:
+        fh.write(f"#!/bin/sh\n{does}\n")
+    os.chmod(os.path.join(bindir, name), 0o755)
 
 XLOG = os.path.join(home, "xclient.log")
 XCLIENT = os.path.join(home, "ghostpad.py")

@@ -18,6 +18,8 @@ import time
 
 import numpy as np
 
+from . import alive
+
 log = logging.getLogger("ghostink.x")
 
 
@@ -159,7 +161,7 @@ class Session(threading.Thread):
         self.proc = None
 
     def run(self):
-        env = dict(os.environ, DISPLAY=f":{self.cfg.display}")
+        env = alive.outside(DISPLAY=f":{self.cfg.display}")
         env.setdefault("LANG", "C.UTF-8")
         cmd = session_command(self.cfg)
         while not self.stop.is_set():

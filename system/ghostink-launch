@@ -1,0 +1,106 @@
+#!/bin/sh
+# What ghostink.service runs, as root, every time the shell starts. This part
+# stays put while versions come and go, and it's here for the bad days:
+#
+#   * an update that was cut off half way (somebody pulled the plug): the copy
+#     that was there before goes back, so there's always a whole one to start
+#   * a new version that hasn't got a picture up in three goes: back to the old one
+#   * three starts in a row that went wrong, whatever the version: safe mode,
+#     which can at least say why
+#
+# Then the version's own ghostink-start takes over.
+#
+#   /opt/ghostink      the version in use        .new  one being put together
+#   /opt/ghostink.old  the one before            .whole in each says it's all there
+#   /var/lib/ghostink  trial, tries, drew, went-back
+#   /run/ghostink      goes, ok, why, next       (see ghostink/alive.py)
+
+BASE=${GHOSTINK_BASE:-/opt/ghostink}
+KEEP=${GHOSTINK_STATE:-/var/lib/ghostink}
+RUN=${GHOSTINK_RUN:-/run/ghostink}
+GOES=3
+
+say() { echo "ghostink-launch: $*" >&2; }
+whole() { [ -f "$1/.whole" ] && [ -f "$1/ghostink/__init__.py" ]; }
+# The files the shell can write to are only ever read as a word or a short line of plain characters.
+word() { head -c 120 "$1" 2>/dev/null | head -n 1 | tr -cd 'A-Za-z0-9.+_-'; }
+line() { head -c 400 "$1" 2>/dev/null | head -n 1 | tr -cd '[:print:]'; }
+count() { n=$(word "$1" | tr -cd '0-9'); echo "${n:-0}"; }
+put() { printf '%s\n' "$2" 2>/dev/null > "$1.tmp" && mv -f "$1.tmp" "$1"; } 2>/dev/null
+empty() { true > "$1"; } 2>/dev/null                # (`:` would take the whole script down with it if it couldn't)
+
+# Swap the version in use for the one before. "$1" is what to do with this one: keep it (to come back to) or drop it.
+go_back() {
+  whole "$BASE.old" || return 1
+  rm -rf "$BASE.aside"
+  mv "$BASE" "$BASE.aside" && mv "$BASE.old" "$BASE" || return 1
+  if [ "$1" = keep ]; then mv "$BASE.aside" "$BASE.old"; else rm -rf "$BASE.aside"; fi
+  rm -f "$KEEP/trial" "$KEEP/tries"
+  sync
+}
+
+mkdir -p "$KEEP" "$RUN" 2>/dev/null
+
+# 1. Is the copy in use all there? (Unless an installer's busy with it this very moment, or the card's gone read-only.)
+if (true > "$KEEP/lock") 2>/dev/null && exec 9>"$KEEP/lock" && flock -n 9; then
+  if ! whole "$BASE"; then
+    for spare in "$BASE.old" "$BASE.aside" "$BASE.new"; do
+      if whole "$spare"; then
+        say "an update was cut off; putting back $(word "$spare/BUILD")"
+        rm -rf "$BASE.cut"; [ -e "$BASE" ] && mv "$BASE" "$BASE.cut"
+        mv "$spare" "$BASE" && rm -rf "$BASE.cut" && break
+      fi
+    done
+  fi
+  if whole "$BASE"; then rm -rf "$BASE.new" "$BASE.aside" "$BASE.cut"; fi
+  exec 9>&-
+fi
+
+# 2. A version on trial: has it drawn anything yet?
+if [ -s "$KEEP/trial" ]; then
+  this=$(word "$BASE/BUILD")
+  if [ "$(word "$KEEP/trial")" != "$this" ]; then
+    rm -f "$KEEP/trial" "$KEEP/tries"              # it never got as far as being the one in use
+  elif [ "$(word "$KEEP/drew")" = "$this" ]; then
+    rm -f "$KEEP/trial" "$KEEP/tries"              # it has. It stays
+  else
+    tries=$(($(count "$KEEP/tries") + 1))
+    put "$KEEP/tries" "$tries"; sync
+    if [ "$tries" -gt $GOES ]; then
+      reason=$(line "$RUN/why")
+      if go_back drop; then
+        say "$this didn't get a picture up in $GOES goes; back to $(word "$BASE/BUILD")"
+        put "$KEEP/went-back" "$this ${reason:-It never got a picture up.}"
+        empty "$RUN/why"; empty "$RUN/ok"; put "$RUN/goes" 0
+      else
+        rm -f "$KEEP/trial" "$KEEP/tries"          # nothing to go back to
+      fi
+    fi
+  fi
+fi
+
+# 3. How did the last few starts go, and did anybody ask for something else this time?
+if [ -s "$RUN/ok" ]; then goes=0; empty "$RUN/ok"; else goes=$(count "$RUN/goes"); fi
+goes=$((goes + 1))
+how=
+case "$(word "$RUN/next")" in
+  plain) how=plain ;;
+  terminal) how=terminal ;;
+  setup) how=setup ;;
+  back) go_back keep && say "back to $(word "$BASE/BUILD"), as asked"; goes=1 ;;
+esac
+[ -e "$RUN/next" ] && empty "$RUN/next"
+if [ -z "$how" ] && [ "$goes" -gt $GOES ]; then
+  how=safe
+  say "that's $GOES starts in a row that went wrong; trying safe mode"
+  if [ "$goes" -gt $((GOES * 2)) ]; then           # safe mode doesn't work either. Slow down, and go round again
+    goes=0; how=; sleep 20
+  fi
+fi
+put "$RUN/goes" "$goes"
+
+export GHOSTINK_BASE="$BASE" GHOSTINK_STATE="$KEEP" GHOSTINK_RUN="$RUN"
+if [ ! -x "$BASE/ghostink-start" ]; then
+  say "there's no $BASE/ghostink-start"; exit 1
+fi
+exec "$BASE/ghostink-start" $how

@@ -21,10 +21,11 @@ import re
 import shutil
 import socket
 import struct
-import subprocess
 import threading
 import time
 from dataclasses import dataclass, field, replace
+
+from . import rights
 
 log = logging.getLogger("ghostink.bluez")
 
@@ -483,16 +484,9 @@ def no_use(exc):
     return "profileunavailable" in say or "profile-unavailable" in say or "notavailable" in say or "not-supported" in say
 
 
-def _root(*argv, timeout=20):
-    """Run something as root, without asking. True if it worked."""
-    try:
-        r = subprocess.run((["sudo", "-n"] if os.geteuid() else []) + list(argv), capture_output=True, text=True, timeout=timeout)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        log.info("%s: %s", argv[0], exc)
-        return False
-    if r.returncode:
-        log.info("%s: %s", " ".join(argv), r.stderr.strip()[:200])
-    return r.returncode == 0
+def _root(what, *plain, timeout=20):
+    """Something from ghostink-helper's list (or the plain command for it, where there's no helper). True if it worked."""
+    return rights.ask(what, plain=plain, timeout=timeout) is not None
 
 
 UNBLOCK = 'for f in /sys/class/rfkill/*; do [ "$(cat $f/type)" = bluetooth ] && echo 0 > $f/soft; done; true'
@@ -714,7 +708,7 @@ class Radio:
     def _mend(self):
         """What a [fix it] button can do without a keyboard."""
         if self.state == "asleep":
-            _root("systemctl", "enable", "--now", "bluetooth")
+            _root("bluetooth-on", "systemctl", "enable", "--now", "bluetooth")
 
     def _look(self):
         if self.state != "ready":
@@ -934,7 +928,7 @@ class Radio:
         try:
             self._set(self.adapter, ADAPTER, "Powered", on)
         except BusError:
-            if not on or not _root("sh", "-c", UNBLOCK):            # Linux itself is holding it off
+            if not on or not _root("bluetooth-unblock", "sh", "-c", UNBLOCK):            # Linux itself is holding it off
                 raise
             time.sleep(0.5)
             self._set(self.adapter, ADAPTER, "Powered", on)

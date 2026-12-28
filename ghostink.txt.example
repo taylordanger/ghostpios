@@ -32,6 +32,7 @@
 #sleep_after_s = 120     # panel sleeps after this much quiet (0 = never)
 #settle_ms = 120         # wait for the screen to stop changing before drawing
 #max_latency_ms = 500    # but never wait longer than this
+#poll_ms = 100           # how often to look for something new
 #dither = auto           # off = crisp text, bayer = patterned grays, fs = photos
                          # auto = bayer in desktop mode, off otherwise
 #cleanup_min_partials = 8  # skip the idle cleanup if fewer fast refreshes happened
@@ -137,6 +138,11 @@
 #desktop_session =       # blank = the Pi's own labwc desktop
 #desktop_tweaks = yes    # switch off blinking cursors and animations
 #vnc_port = 5910         # private, localhost-only
+
+# Updates (Apps > Update ghostpios). releases: the ones that have been looked
+# over. main: whatever's on GitHub, as it lands. Until there's been a release
+# it's main either way.
+#updates = releases
 
 #exit_card = yes         # leave a "stopped" card on the panel at shutdown
 #wizard_port = 8080

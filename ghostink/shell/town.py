@@ -12,6 +12,7 @@ it changes. Panels under 340x240 walk down one long street instead, a few
 doors at a time. `home = icons` puts the plain icon grid back.
 """
 
+import logging
 import math
 import random
 import time
@@ -20,6 +21,8 @@ from PIL import Image, ImageDraw
 
 from . import clock, gfx, kana
 from .gfx import B, F12, F12B, F14B, Wt
+
+log = logging.getLogger("ghostink.town")
 
 UPPER = [("reader", "Reader"), ("sensors", "Sensors"), ("settings", "Settings"), ("airwaves", "Airwaves"),
          ("navigator", "GPS map")]
@@ -597,6 +600,15 @@ def sky_of(forecast):
     return "clear"
 
 
+def _fact(find, otherwise):
+    """One of the things below, or what to say if it can't be had. Home stands, whatever's wrong with the rest."""
+    try:
+        return find()
+    except Exception:  # noqa: BLE001
+        log.debug("a fact", exc_info=True)
+        return otherwise
+
+
 def facts(shell):
     from . import airwaves
     from .apps import NotesApp
@@ -604,13 +616,13 @@ def facts(shell):
     from ..club.collection import collection
     out, says = {}, {}
     info = shell.info
-    todos = NotesApp.open_todos()
-    link = airwaves.quick()
+    todos = _fact(NotesApp.open_todos, 0)
+    link = _fact(airwaves.quick, None)
     out["wifi"] = link["bars"] if link else (4 if info.ip else 0)
     svc = Service.shared(shell.cfg)
-    out["tide"] = _tide(svc) if _tide(svc) is not None else 0.5
-    periods = svc.cache.get("periods") or [{}]
-    out["sky"] = sky_of(periods[0].get("shortForecast"))
+    tide = _fact(lambda: _tide(svc), None)
+    out["tide"] = tide if tide is not None else 0.5
+    out["sky"] = _fact(lambda: sky_of((svc.cache.get("periods") or [{}])[0].get("shortForecast")), "clear")
     out["cpu"], out["todos"] = info.cpu, todos
     out["dbm"] = link["dbm"] if link else None
     senses = shell.senses
@@ -632,8 +644,8 @@ def facts(shell):
     says["files"] = ("The warehouse", "Everything on the card, in folders.")
     says["web"] = ("The net cafe", f"Online as {info.ip}." if info.ip else "Offline. The barista shrugs.")
     says["apps"] = ("The market", "Everything else: feeds, timer, bench, programs.")
-    says["tides"] = ("The pier", svc.summary() or "Tides and weather. Tell it where you are.")
-    book, out["book"] = _open_book()
+    says["tides"] = ("The pier", _fact(svc.summary, "") or "Tides and weather. Tell it where you are.")
+    book, out["book"] = _fact(_open_book, ("", ""))
     says["reader"] = ("The library", f"{book}, {out['book']} in." if book else "Books, turned by key, wheel or tilt." if senses.motion_label
                       else "Your books.")
     says["settings"] = ("The power station", f"Settings. {info.temp:.0f}C inside." if info.temp is not None

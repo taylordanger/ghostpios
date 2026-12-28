@@ -18,6 +18,7 @@ import time
 import uuid
 import zipfile
 
+from ..textfile import read_text
 from .appbase import App
 from .gfx import B, CELL_W, F12, F12B, F16, bold_text
 from .widgets import LineInput, ListView
@@ -56,8 +57,7 @@ def slug(title):
 
 def export_epub(path, author=""):
     """A Writer file as an EPUB in ~/books. Returns the EPUB's path."""
-    with open(path, encoding="utf-8") as fh:
-        lines = fh.read().split("\n")
+    lines = read_text(path).split("\n")
     title = next((ln[2:].strip() for ln in lines if ln.startswith("# ")), "") or \
         os.path.splitext(os.path.basename(path))[0].replace("-", " ").title()
     chapters, cur = [], None
@@ -153,8 +153,7 @@ class WriterApp(App):
 
     def open(self, path):
         try:
-            with open(path, encoding="utf-8") as fh:
-                text = fh.read()
+            text = read_text(path)
         except OSError:
             text = ""
         self.path = path
@@ -386,8 +385,7 @@ class WriterApp(App):
             rows = []
             for p in self.files:
                 try:
-                    with open(p, encoding="utf-8") as fh:
-                        words = count_words(fh.read())
+                    words = count_words(read_text(p))
                 except OSError:
                     words = 0
                 rows.append((os.path.basename(p), f"{words:,} words", False))

@@ -26,6 +26,8 @@ import time
 
 from PIL import ImageFilter
 
+from .. import alive
+from ..textfile import read_text
 from . import deck, gfx
 from .gfx import B, CELL_H, CELL_W, F12, F12B, F14B, Wt, segments, sprite
 from .sysinfo import human
@@ -59,6 +61,8 @@ from .speedtest import SpeedTestApp  # noqa: E402
 from .doom import DoomApp  # noqa: E402
 from .gameboo import GameBooApp  # noqa: E402
 from .bluetooth import BluetoothApp  # noqa: E402
+from .checkup import CheckupApp  # noqa: E402
+from .updates import UpdatesApp  # noqa: E402
 
 
 # --- terminal -----------------------------------------------------------------
@@ -103,10 +107,11 @@ class TerminalApp(App):
         self.closed = False
         self.exit_status = None
         self.pid = self.fd = None
+        self.gone = threading.Event()               # whatever was running in here has stopped, and been cleared away
         self._spawn()
 
     def _spawn(self):
-        env = dict(os.environ, TERM=_term_name(), COLUMNS=str(self.cols), LINES=str(self.rows))
+        env = alive.outside(TERM=_term_name(), COLUMNS=str(self.cols), LINES=str(self.rows))
         env.pop("DISPLAY", None)
         shell = os.environ.get("SHELL") or "/bin/bash"
         argv = list(self.command) if self.command else [shell, "-l"]
@@ -146,6 +151,7 @@ class TerminalApp(App):
             status = os.waitstatus_to_exitcode(os.waitpid(self.pid, 0)[1])
         except ChildProcessError:
             pass
+        self.gone.set()
         try:
             os.close(fd)
         except OSError:
@@ -230,6 +236,15 @@ class TerminalApp(App):
                     os.kill(self.pid, sig)
                 except ProcessLookupError:
                     break
+            threading.Thread(target=self._make_sure, name="pty", daemon=True).start()
+
+    def _make_sure(self):
+        """Bash won't be told while it's in the middle of asking you something ("Display all 2294 possibilities?")."""
+        if not self.gone.wait(1.5):                 # until it's been cleared away, nothing else can have its number
+            try:
+                os.kill(self.pid, signal.SIGKILL)
+            except OSError:
+                pass
 
 
 # --- notes ----------------------------------------------------------------
@@ -242,8 +257,7 @@ class NotesApp(App):
     def __init__(self, shell):
         super().__init__(shell)
         try:
-            with open(NOTES_PATH, encoding="utf-8") as fh:
-                self.lines = fh.read().split("\n")
+            self.lines = read_text(NOTES_PATH).split("\n")
         except OSError:
             self.lines = ["SHELL TO-DO", "[ ] write my first note", ""]
         self.row, self.col = len(self.lines) - 1, len(self.lines[-1])
@@ -257,17 +271,20 @@ class NotesApp(App):
     def todo_list():
         """Open to-dos, in order, without their checkboxes."""
         try:
-            with open(NOTES_PATH, encoding="utf-8") as fh:
-                return [ln[4:].rstrip("\n") for ln in fh if ln.startswith("[ ] ")]
+            return [ln[4:] for ln in read_text(NOTES_PATH).split("\n") if ln.startswith("[ ] ")]
         except OSError:
             return []
 
     def _save(self):
-        os.makedirs(os.path.dirname(NOTES_PATH), exist_ok=True)
-        tmp = NOTES_PATH + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            fh.write("\n".join(self.lines))
-        os.replace(tmp, NOTES_PATH)
+        try:
+            os.makedirs(os.path.dirname(NOTES_PATH), exist_ok=True)
+            tmp = NOTES_PATH + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.write("\n".join(self.lines))
+            os.replace(tmp, NOTES_PATH)
+        except OSError as exc:
+            log.warning("couldn't save notes: %s", exc)
+            self.shell.say(["Notes aren't saving!", (exc.strerror or str(exc))[:24], "Is the card full?"], 15)
 
     def key(self, ev):
         ln = self.lines[self.row]
@@ -862,24 +879,13 @@ def pi_tools():
         tools.append(("Settings (raspi-config)", "term", settings_command(), "settings"))
     if shutil.which("nmtui"):
         tools.append(("Wi-Fi & network", "term", _sudo(["nmtui"]), "network"))
-    url = getattr(getattr(_shell_cfg, "cfg", None), "update_url", "") or UPDATE_URL
-    if shutil.which("curl") and os.path.exists("/opt/ghostink"):
-        tools.append(("Update ghostpios", "term", _pause(
-            "set -e; cd /tmp; rm -rf ghostpios-update; mkdir ghostpios-update; cd ghostpios-update; "
-            f"echo 'Fetching {url}'; curl -fsSL '{url}' | tar xz --strip-components=1; "
-            "mode=$(sed -n 's/^mode *= *//p' /boot/firmware/ghostink.txt 2>/dev/null | tail -n1); "
-            + " ".join(_sudo(["bash", "install.sh"])) + " --${mode:-shell}; "
-            "echo; echo 'Updated. The shell restarts when this window closes.'; "
-            "touch /tmp/ghostink-restart"), "update-ghostpios"))
+    tools.append(("Update ghostpios", "app", "updates", None))
     if shutil.which("apt-get"):
         tools.append(("Update everything", "term",
                       _pause(" ".join(_sudo(["apt-get", "update"])) + " && " +
                              " ".join(_sudo(["apt-get", "-y", "full-upgrade"]))), "update"))
     return tools
 
-
-UPDATE_URL = "https://github.com/taylordanger/ghostpios/archive/refs/heads/main.tar.gz"
-_shell_cfg = None   # set by AppsApp so pi_tools() can see the config
 
 # Programs worth having on a Pi, installable from the Apps list. (package, label)
 STARTER = [("thonny", "Thonny (Python IDE)"), ("chromium", "Chromium (web)"),
@@ -961,8 +967,6 @@ class AppsApp(App):
     def __init__(self, shell):
         super().__init__(shell)
         self._cards = []
-        global _shell_cfg
-        _shell_cfg = shell
         self.sel = 0
         self.top = 0
         self._load()
@@ -1094,7 +1098,7 @@ class AppsApp(App):
              "doom": "Yes, that one. On e-paper.", "gameboo": "Game Boy and Super Nintendo, on paper.",
              "adventures": "Text adventures, played with frotz.", "settings": "Raspberry Pi OS's own settings.",
              "bluetooth": "Pair a keyboard, mouse or controller. No typing.",
-             "network": "Join and manage Wi-Fi networks.", "update-ghostpios": "Fetch the newest GhostPiOS and restart.",
+             "network": "Join and manage Wi-Fi networks.", "updates": "What's new, getting it, and the way back.",
              "update": "Every package on the Pi, brought up to date."}
 
     def _about(self, row):
@@ -1191,4 +1195,5 @@ APP_TYPES = {"deadair": DeadAirApp, "sixthlight": SixthLightApp, "clock": ClockA
              "navigator": NavigatorApp, "sensors": SensorsApp, "speedtest": SpeedTestApp, "doom": DoomApp, "gameboo": GameBooApp,
              "bench": BenchApp, "adventures": AdventuresApp, "gallery": GalleryApp, "timer": TimerApp,
              "shelf": ShelfApp, "terminal": TerminalApp, "notes": NotesApp, "stats": StatsApp, "files": FilesApp,
-             "reader": ReaderApp, "ghostie": GhostieApp, "apps": AppsApp, "settings": _settings}
+             "reader": ReaderApp, "ghostie": GhostieApp, "apps": AppsApp, "settings": _settings, "checkup": CheckupApp,
+             "updates": UpdatesApp}

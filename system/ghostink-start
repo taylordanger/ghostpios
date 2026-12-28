@@ -1,12 +1,19 @@
 #!/bin/sh
-# Started by ghostink.service as root. Finds the Pi's user and runs ghostink as
+# This version's half of starting up (ghostink-launch comes first, and hands
+# over to this one). Runs as root: finds the Pi's user and runs ghostink as
 # them, with the groups the panel and keyboard need.
+#
+#   ghostink-start [safe | plain | terminal | setup]
 #
 # Which user: the one recorded in /etc/ghostink/user (install.sh and the
 # first-boot form write it); otherwise the newest sudo-group account that can
 # actually log in (one Raspberry Pi Imager or cloud-init made). If there's
 # none, which is normal on a freshly flashed ghostpios (Imager 2 can't
 # customise custom images), the panel asks for a name and password first.
+
+HOW=$1
+KEEP=${GHOSTINK_STATE:-/var/lib/ghostink}
+RUN=${GHOSTINK_RUN:-/run/ghostink}
 
 valid() { [ -n "$1" ] && [ "$1" != rpi-first-boot-wizard ] && getent passwd "$1" >/dev/null; }
 
@@ -30,19 +37,40 @@ pick_user() {
   valid "$U"
 }
 
+# The files ghostink leaves word in (ghostink/alive.py). It can write in them, and nothing else in there.
+theirs() {
+  mkdir -p "$RUN" "$KEEP" 2>/dev/null
+  for f in "$RUN/ok" "$RUN/why" "$RUN/next" "$KEEP/drew"; do
+    [ -e "$f" ] || true > "$f"
+    chown "$1" "$f"; chmod 644 "$f"
+  done 2>/dev/null
+}
+
 if ! pick_user; then
+  theirs root
+  case "$HOW" in safe) exec /usr/local/bin/ghostink safe ;; setup) exec /usr/local/bin/ghostink wizard ;; esac
   echo "ghostink: no account yet; asking on the panel" >&2
-  /usr/local/bin/ghostink firstboot || { sleep 5; exit 1; }
+  /usr/local/bin/ghostink firstboot || exit 1
   pick_user || { echo "ghostink: still no account" >&2; exit 1; }
 fi
+theirs "$U"
 
-# SPI + GPIO for the panel, input for keyboards, bluetooth to pair them.
-for g in spi gpio i2c input video render dialout bluetooth; do
+# SPI + GPIO for the panel, input for keyboards, bluetooth to pair them, ghostink for the few
+# things the shell needs root for (ghostink-helper).
+getent group ghostink >/dev/null || groupadd -r ghostink
+for g in spi gpio i2c input video render dialout bluetooth ghostink; do
   if getent group "$g" >/dev/null && ! id -nG "$U" | tr ' ' '\n' | grep -qx "$g"; then
     usermod -aG "$g" "$U"
   fi
 done
 
+case "$HOW" in
+  safe) set -- safe ;;
+  plain) set -- run --plain ;;
+  terminal) set -- terminal ;;
+  setup) set -- wizard ;;
+  *) set -- run ;;
+esac
 HOMEDIR=$(getent passwd "$U" | cut -d: -f6)
 cd "$HOMEDIR" 2>/dev/null || cd /
-exec setpriv --reuid="$U" --regid="$(id -g "$U")" --init-groups --reset-env /usr/local/bin/ghostink run
+exec setpriv --reuid="$U" --regid="$(id -g "$U")" --init-groups --reset-env /usr/local/bin/ghostink "$@"

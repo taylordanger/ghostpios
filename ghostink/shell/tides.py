@@ -80,6 +80,39 @@ def _load(path, default):
         return default
 
 
+def _sound(c):
+    """What came back from the weather people, or off the card, with anything that isn't what it should be left out.
+    The home screen reads this too, and it would rather say nothing than fall over."""
+    def number(v):
+        try:
+            return abs(float(v)) < 1000
+        except (TypeError, ValueError):
+            return False
+
+    def rows(name, good):
+        got = c.get(name)
+        c[name] = [r for r in got if isinstance(r, dict) and good(r)] if isinstance(got, list) else []
+    c = dict(c) if isinstance(c, dict) else {}
+    rows("hilo", lambda r: isinstance(r.get("t"), str) and number(r.get("v")))
+    rows("curve", lambda r: isinstance(r.get("t"), str) and number(r.get("v")))
+    rows("periods", lambda r: True)
+    for p in c["periods"]:
+        for k in ("name", "shortForecast", "windSpeed", "windDirection", "temperatureUnit"):
+            p[k] = p[k] if isinstance(p.get(k), str) else ""
+    c["alerts"] = [a for a in c["alerts"] if isinstance(a, str) and a][:3] if isinstance(c.get("alerts"), list) else []
+    for k in ("tides_at", "weather_at", "failed_at"):
+        if not isinstance(c.get(k, 0), (int, float)):
+            del c[k]
+    return c
+
+
+def _somewhere(p):
+    """A place with a name and a position, or None."""
+    if isinstance(p, dict) and isinstance(p.get("name"), str) and all(isinstance(p.get(k), (int, float)) and abs(p[k]) <= 180 for k in ("lat", "lon")):
+        return p
+    return None
+
+
 def _save(path, data):
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -133,8 +166,8 @@ class Service:
     def __init__(self, cfg=None, clock=time.time):
         self.cfg = cfg
         self.clock = clock
-        self.place = _load(PLACE_PATH, None)
-        self.cache = _load(CACHE_PATH, {})
+        self.place = _somewhere(_load(PLACE_PATH, None))
+        self.cache = _sound(_load(CACHE_PATH, {}))
         self.lock = threading.Lock()
         self.busy = False
         self.error = None
@@ -260,6 +293,7 @@ class Service:
             log.info("tides/weather fetch failed: %s", exc)
             self.error = str(exc)[:60]
             c["failed_at"] = now
+        c = _sound(c)
         with self.lock:
             self.cache = c
         _save(CACHE_PATH, c)

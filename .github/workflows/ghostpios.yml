@@ -16,7 +16,14 @@ on:
     tags: ["v*"]
 
 jobs:
+  # A release (a tag like v0.18.0) has to pass everything first.
+  tests:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/tests.yml
+
   build:
+    needs: tests
+    if: ${{ !cancelled() && (needs.tests.result == 'success' || needs.tests.result == 'skipped') }}
     # Free arm64 runner for public repos, so the image is built natively with no emulation.
     runs-on: ubuntu-24.04-arm
     strategy:
@@ -25,7 +32,7 @@ jobs:
         mode: ${{ github.event_name == 'push' && fromJSON('["shell","desktop"]') || fromJSON(format('["{0}"]', inputs.mode)) }}
     timeout-minutes: 90
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
 
@@ -42,8 +49,39 @@ jobs:
           path: out/*
           compression-level: 0
 
-      - name: Attach to release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+  # One job, once everything's there. Pis look at the newest release to see if there's
+  # an update, so there shouldn't ever be half a one. A tag with a dash in it
+  # (v1.0.0-beta1) makes a pre-release, which they aren't offered.
+  release:
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' && startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Does the tag say what the code says?
+        run: |
+          . system/parts.sh
+          test "v$(version_in .)" = "$GITHUB_REF_NAME" || { echo "::error::The tag is $GITHUB_REF_NAME and ghostink/__init__.py says $(version_in .)"; exit 1; }
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ghostpios-*
+          path: out
+          merge-multiple: true
+
+      - name: The update, and what's in it
+        run: |
+          bash image/bundle.sh out
+          (cd out && sha256sum -c ./*.sha256)
+          git log -1 --format=%b | grep -v '^Co-Authored-By:' > notes.md || true
+
+      - uses: softprops/action-gh-release@v2
         with:
           files: out/*
+          body_path: notes.md
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          fail_on_unmatched_files: true

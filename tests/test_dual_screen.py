@@ -161,7 +161,9 @@ ctrl_alt(31)                                 # ctrl+alt+S
 wait(1.5)
 check("sleep: both panels asleep", not p1.awake and not p2.awake)
 kb.press(K.ESC)
-wait(1.2)
+end = time.time() + 15                       # (a full refresh, however long this machine takes over it)
+while time.time() < end and not p1.awake:
+    time.sleep(0.05)
 check("a key wakes the main panel", p1.awake)
 check("screen 2 sleeps on until its picture changes (e-paper keeps it)", not p2.awake)
 n2 = m2.stats["full"]

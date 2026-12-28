@@ -25,8 +25,9 @@ works on a live Pi and on an image mounted on a build machine.
 import argparse
 import os
 import re
-import shutil
 import sys
+
+from .textfile import read_text, write_text
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIGHTDM = "etc/lightdm/lightdm.conf"
@@ -48,14 +49,12 @@ def _p(root, rel):
 
 
 def _read(path):
-    with open(path, encoding="utf-8") as fh:
-        return fh.read()
+    return read_text(path)
 
 
 def _write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="") as fh:
-        fh.write(text)
+    """In one go, and only if it's any different: these are the files the Pi starts from."""
+    write_text(path, text)
 
 
 def lightdm_get(text, key):
@@ -153,9 +152,13 @@ def set_ghostink_txt(boot, updates):
     else:
         text = _read(os.path.join(os.path.dirname(HERE), "ghostink.txt.example"))
     for key, value in updates.items():
-        pattern = rf"^#?[ \t]*{re.escape(key)}[ \t]*=.*$"
-        if re.search(pattern, text, re.M):
-            text = re.sub(pattern, f"{key} = {value}", text, count=1, flags=re.M)
+        # The last line that sets it is the one that counts, so that's the one to change. If there isn't one, the
+        # example that's commented out will do.
+        name = rf"[ \t]*{re.escape(key)}[ \t]*[=:].*$"
+        found = list(re.finditer(rf"^{name}", text, re.M | re.I)) or list(re.finditer(rf"^#{name}", text, re.M | re.I))[:1]
+        if found:
+            a, b = found[-1].span()
+            text = text[:a] + f"{key} = {value}" + text[b:]
         else:
             text = text.rstrip("\n") + f"\n{key} = {value}\n"
     _write(path, text)

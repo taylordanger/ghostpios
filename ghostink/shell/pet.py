@@ -22,6 +22,7 @@ back the 16x20 pixel ghost.
 import glob
 import json
 import logging
+import math
 import os
 import random
 import re
@@ -30,6 +31,7 @@ from dataclasses import asdict, dataclass, field
 
 from PIL import Image, ImageChops, ImageFilter
 
+from ..textfile import read_json
 from . import gfx
 
 log = logging.getLogger("ghostink.pet")
@@ -93,16 +95,22 @@ class Pet:
     # -- keeping ---------------------------------------------------------------------
     def _load(self):
         now = self.clock()
-        try:
-            with open(self.path, encoding="utf-8") as fh:
-                data = json.load(fh)
-            known = {k: v for k, v in data.items() if k in PetState.__dataclass_fields__}
-            st = PetState(**known)
-        except (OSError, ValueError, TypeError):
-            st = PetState(born=now, updated=now)
-        if not st.born:
+        data = read_json(self.path, {})
+        self.known = bool(data)         # we've met
+        st = PetState()
+        for k, f in PetState.__dataclass_fields__.items():     # whatever's still the right sort of thing
+            v, usual = data.get(k), getattr(st, k)
+            if isinstance(usual, (int, float)) and isinstance(v, (int, float)) and math.isfinite(v):
+                setattr(st, k, type(usual)(v))
+            elif not isinstance(usual, (int, float)) and isinstance(v, type(usual)):
+                setattr(st, k, v)
+        if not isinstance(st.extra.get("fed", {}), dict):
+            st.extra.pop("fed")
+        st.name = st.name.strip()[:24] or "Ghostie"
+        st.hunger, st.joy = min(100.0, max(0.0, st.hunger)), min(100.0, max(0.0, st.joy))
+        if not 0 < st.born <= now:
             st.born = now
-        if not st.updated:
+        if not 0 < st.updated:
             st.updated = now
         return st
 

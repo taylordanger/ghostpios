@@ -18,7 +18,7 @@ home = tempfile.mkdtemp(prefix="clockhome-")
 os.environ["HOME"] = home
 os.environ.pop("TZ", None)
 
-from ghostink import config as configmod  # noqa: E402
+from ghostink import config as configmod, rights  # noqa: E402
 from ghostink.shell import clock as clockmod  # noqa: E402
 from ghostink.shell.keys import KeyEvent  # noqa: E402
 from ghostink.shell.ui import Shell  # noqa: E402
@@ -48,8 +48,10 @@ def fake_run(cmd, **kw):
     return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
 
-clockmod.subprocess = types.SimpleNamespace(run=fake_run, CompletedProcess=subprocess.CompletedProcess,
-                                            SubprocessError=subprocess.SubprocessError)
+clockmod.subprocess = rights.subprocess = types.SimpleNamespace(
+    run=fake_run, CompletedProcess=subprocess.CompletedProcess, SubprocessError=subprocess.SubprocessError,
+    TimeoutExpired=subprocess.TimeoutExpired, DEVNULL=subprocess.DEVNULL)
+rights.HELPER = "/nowhere"
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -88,8 +90,7 @@ check("online, the zone is worked out from the network", c.state.get("zone") == 
       and c.state.get("how") == "auto")
 check("the shell's clock uses it straight away", os.environ.get("TZ") == "America/Los_Angeles"
       and time.strftime("%Z") in ("PST", "PDT"))
-check("...and so does the Pi (sudo timedatectl)", ["sudo", "-n", "timedatectl", "set-timezone",
-                                                  "America/Los_Angeles"] in ran or os.geteuid() == 0)
+check("...and so does the Pi (timedatectl)", any(list(r)[-3:] == ["timedatectl", "set-timezone", "America/Los_Angeles"] for r in ran))
 check("Ghostie says what it did", said and "Los Angeles" in said[0][0])
 ran.clear()
 c2 = clockmod.Clock(configmod.Config(), say=None)

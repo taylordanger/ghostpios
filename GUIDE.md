@@ -31,7 +31,7 @@ A 1-bit e-paper desktop for Raspberry Pi. Wire up a panel, plug in a keyboard, a
 1. Get a `ghostpios-*.img.xz` (see [Build the image](#build-the-image)).
 2. Flash it with **Raspberry Pi Imager**: *Choose OS → Use custom*. Imager 2 skips its customisation step for custom images. That's expected: ghostpios asks on the panel instead.
 3. Wire the panel using the [Waveshare pinout](#wiring), plug in a USB keyboard, put the card in, power on.
-4. The first boot takes a few minutes, because Pi OS resizes the card and reboots before ghostink starts. Then the panel asks for a **name and password**. That becomes the Pi's account (with passwordless `sudo`, like stock Pi OS), and the shell comes up.
+4. The first boot takes a few minutes, because Pi OS resizes the card and reboots before ghostink starts. Then the panel asks for a **name and password**. That becomes the Pi's account, and the shell comes up. `sudo` asks for that password, as it does on any new Raspberry Pi OS. The shell can shut the Pi down and do [a few other things](#what-the-shell-may-do-as-root) without it.
 
 If the image wasn't built with `--panel`, the panel can't draw anything until it knows what it is: open `http://raspberrypi.local:8080` on your phone (same network, so plug in Ethernet the first time), click **Try** until the panel says **IT WORKS**, then click **Use this panel**.
 
@@ -63,7 +63,7 @@ Open F1 to change the home style. Choose *Switch to town* for Port Signal, where
 
 | Key | Does |
 |---|---|
-| **F1** (or Super / Menu) | the ghost menu: apps, exorcise, sleep, restart, shut down |
+| **F1** (or Super / Menu, or right-click) | the ghost menu: apps, exorcise, sleep, restart, shut down |
 | arrows + **Enter** | choose an app on the home screen and open it |
 | **Ctrl+Alt+T / N / F** | open Terminal / Notes / Files |
 | **Ctrl+Alt+A** | open Apps |
@@ -91,7 +91,7 @@ Open F1 to change the home style. Choose *Switch to town* for Port Signal, where
 - **Navigator**, **Airwaves** and **Sensors**: the field kit. [More below](#the-field-kit).
 - **Apps**: everything else, as a parts bay of cards. Arrows walk between them, **Tab** goes to the next bay.
   - *GhostPiOS*: the shell's other apps: Web, Feeds, Tides & weather, Send to Ghostie, Writer, Bench, Gallery, Timer, Shelf, Time & date and Stats. [More below](#more-apps).
-  - *Raspberry Pi*: [Bluetooth](#bluetooth), Settings, Wi-Fi & network (`nmtui`), **Update ghostpios** (pulls the latest from GitHub and restarts the shell), Update everything (`apt full-upgrade`).
+  - *Raspberry Pi*: [Bluetooth](#bluetooth), Settings, Wi-Fi & network (`nmtui`), **Update ghostpios** ([what's new, and the way back](#updates)), Update everything (`apt full-upgrade`).
   - *Games*: Dead Air Trading Club, The Sixth Light (its story), [Game Boo](#game-boo) (Game Boy and Super Nintendo cartridges), [Doom](#doom) and Adventures. [More below](#games).
   - *Programs*: every installed program with a menu entry. Text ones (htop, w3m, Lynx...) open in a terminal window. **GUI ones open in a window too**: each gets its own invisible X screen the size of the window, turned 1-bit, with your keys and mouse passed in. Browsers and editors start **sharp** (a plain black-or-white cut: crisp letters); everything else is dithered (smoother pictures). **Ctrl+Alt+D** flips a window between the two.
   - *Add programs*: one-click `apt install` for Thonny, Chromium, NetSurf, w3m, Lynx, Mousepad, a calculator, PCManFM, htop and frotz. Anything else: `sudo apt install` in the terminal, then it shows up here.
@@ -158,7 +158,7 @@ All in **Apps**, under GhostPiOS (Adventures is under Games). Everything they ke
 
 - **Tides & weather** (US places): today's tide as a curve with the highs and lows, from NOAA's nearest prediction station; the National Weather Service's forecast and any alerts. The first time, type a town, a ZIP code or `lat,lon` (looked up on OpenStreetMap); it's kept in `~/.local/share/ghostink/place.json`. Tides are fetched once a day, the forecast every half hour, and the next tide shows on screen 2's status screen too. **p** changes the place, **r** refreshes. `place` and `tide_station` in `ghostink.txt` set them ahead of time.
 - **Feeds**: RSS and Atom (Hackaday to start with). **a** adds one; a site's own address is fine, its feed is found. Posts open in Web, straight from the feed when it carries the whole post (so they read offline). **m** marks a feed read, **d d** removes it.
-- **Send to Ghostie**: on your phone, open `http://<the Pi's name>.local:8475` (the app shows the address and a four-digit code). Send a link and it opens in Web; send text and **n** puts it in Notes; send a file and it lands in `~/books` (EPUB, .txt), `~/Pictures`, `~/games` (story files), `~/gameboy` or `~/snes` ([cartridges](#game-boo)) or `~/Downloads`. Ghostie tells you when something arrives. Without the code nothing gets in, and ten wrong tries lock that address out for a minute. `inbox = off` turns it off.
+- **Send to Ghostie**: on your phone, open `http://<the Pi's name>.local:8475` (the app shows the address and a six-digit code). A phone only has to type the code once. Send a link and it opens in Web; send text and **n** puts it in Notes; send a file and it lands in `~/books` (EPUB, .txt), `~/Pictures`, `~/games` (story files), `~/gameboy` or `~/snes` ([cartridges](#game-boo)) or `~/Downloads`. Ghostie tells you when something arrives. Nothing gets in without the code. Ten wrong ones, from anywhere, and no new phone gets to try for a minute, then two, then four, up to an hour; phones it already knows aren't kept waiting. Click the code (or press **c**) for a new one, which forgets every phone. It stops taking files before the card's full. `inbox = off` turns it off.
 - **Writer**: a quiet place to type, files in `~/writing`. 16px text (Ctrl+- for 12px), words counted, saved as you go. The page jumps half a screen at the bottom instead of scrolling line by line. **Ctrl+E** turns it into an EPUB in `~/books` (lines starting `#` become chapters); `writer_author` names you in it.
 - **Bench**: a serial monitor for ESP32s, Arduinos and Picos on USB. Redraws at most once a second, so a chatty board doesn't keep the panel flashing; everything is logged to `~/bench`. **b** baud rate, **space** pause, **Enter** send a line, **r** reset the board (the ESP32 DTR/RTS dance).
 - **Adventures**: interactive fiction (.z3/.z5/.z8 story files) in `~/games`, played with frotz in a terminal window. **f** opens the IF Archive in Web; download a story there and it lands in `~/games`.
@@ -477,9 +477,60 @@ Shell and terminal mode run as the `ghostink` system service, as your user. You 
 
 Desktop mode relies on desktop auto-login, which is on by default in Pi OS. If you've turned it off: `sudo raspi-config` → System Options → Boot / Auto Login → Desktop Autologin.
 
+### Where it all goes
+
+| | |
+|---|---|
+| `/opt/ghostink` | the version in use: the code, the panel drivers, how it's started |
+| `/opt/ghostink.old` | the one before, to go back to |
+| `/usr/local/bin/ghostink` | the [command](#commands) |
+| `/usr/local/bin/ghostink-launch` | what the `ghostink` service runs. It looks after the versions |
+| `/usr/local/sbin/ghostink-helper`, `/etc/sudoers.d/020_ghostink` | [what the shell may do as root](#what-the-shell-may-do-as-root) |
+| `/var/lib/ghostink` | how the last few starts went |
+| `ghostink.txt` and `roms`, on the boot partition | your [settings](#config) and [cartridges](#putting-your-own-cartridges-in) |
+| `~/.config/ghostink`, `~/.local/share/ghostink` | what you've picked in the shell; saves, bookmarks, to-dos |
+
+An update leaves the last two alone.
+
+### What the shell may do as root
+
+Raspberry Pi OS asks for your password before anything's done as root, and ghostpios leaves that alone. There's nobody to type one when a battery's running out, though, so the shell has one small program it may run without: `system/ghostink-helper`. It can shut down, restart, set the time zone, look for Wi-Fi networks, read the password of the network you're on (for the QR code that shares it), start Bluetooth, and set up a DHT sensor's pin. It checks what it's given, and that's the whole list. Installing and updating aren't on it.
+
+A card flashed with ghostpios 0.17 or earlier let your account do anything without a password, and updating doesn't change that. To have `sudo` ask from now on: `sudo rm /etc/sudoers.d/010_ghostink-nopasswd`
+
+## Updates
+
+**Apps → Update ghostpios**, in the Raspberry Pi bay. Or right-click, **About ghostpios**, **UPDATES**. It shows the version you have, the one there is and what's new in it, with a button to fetch it. That opens a terminal window, which asks for your password if your Pi does. The shell starts again as the new version when it's done. Your files, saves and settings stay as they are.
+
+**RELEASES** are versions that have been looked over. **EVERYTHING, AS IT LANDS** is whatever's on GitHub's `main` right now, which may be half an idea. It's `updates = releases` or `updates = main` in `ghostink.txt`. (Until there's been a release, it's `main` either way.)
+
+It's careful about it:
+
+1. A release's download is compared with its checksum. One that's been cut short, or isn't what was asked for, goes no further.
+2. The new version's put together next to the one in use, and has to pass its own self-test on your Pi, on a pretend panel. If it doesn't, nothing's been changed.
+3. They swap in one step, and the old one's kept. Pull the plug at any point and you come up with one or the other, whole.
+4. If the new one can't get a picture up in three goes, the old one's put back by itself, and it tells you why.
+
+**GO BACK TO...** in the same window swaps them round whenever you like. So does `ghostink update --back`, over SSH. Doing it again brings you forward. An update wants 150 MB free on the card while it works, and gives most of it back.
+
+## When something's wrong
+
+The idea is that there's always a picture, and that it says what to do.
+
+<div align="center">
+<img src="docs/safe-mode-simulated.png" alt="Safe mode on a simulated 400 by 300 panel: a bandaged Ghostie, what went wrong, and five buttons" width="400">
+</div>
+
+- **Safe mode.** Three bad starts in a row, and this comes up instead. It says what went wrong. **TRY AGAIN** is for when you've put it right. **WITHOUT MY SETTINGS AND SAVES** starts the shell as if it were new, just this once (they're left alone). **GO BACK** is there if there's an older version. **JUST A TERMINAL** gives you a shell to mend things in. Click them, use the arrows, or press the number. Left to itself, it tries again every five minutes.
+- **A setting that makes no sense** in `ghostink.txt` is skipped, and the rest still count. An alert says which line it was. It's in **About ghostpios** until it's put right.
+- **An app that can't draw itself** gets a page saying so, and nothing else is bothered. If what it saved is the trouble, **START IT AFRESH** puts that save aside (it's renamed, not deleted) and opens it as new. Your notes, writing, books and shelves are never on offer.
+- **A card that's full, or on its way out**, doesn't stop anything starting, and it tells you. (Linux makes a card read-only when it starts making mistakes. That's the time to copy it.)
+- **A panel that stops answering** gives up after a while and starts again. If that panel's never worked, the setup page comes up instead: `http://<the Pi's name>.local:8080`, from your phone.
+- **Nothing at all on the panel?** The setup page may be waiting for you to say which one it is. If it isn't, the log says why: `journalctl -u ghostink -b`, over SSH or on an HDMI screen.
+
 ## Build the image
 
-`image/build-ghostpios.sh` downloads the latest official Raspberry Pi OS (64-bit: Lite for the shell image, with desktop for the desktop image), checks its checksum, and grows the root partition. It then installs the few extra packages inside the image, copies ghostink in, turns on SPI, sets it to start at boot (the service for shell mode, the auto-login session for desktop mode), and writes `ghostpios-YYYY-MM-DD-MODE.img.xz` with a `.sha256`.
+`image/build-ghostpios.sh` downloads the latest official Raspberry Pi OS (64-bit: Lite for the shell image, with desktop for the desktop image), checks its checksum, and grows the root partition. It then installs the few extra packages inside the image, puts ghostink where [`install.sh` would](#where-it-all-goes), turns on SPI, sets it to start at boot (the service for shell mode, the auto-login session for desktop mode), and writes `ghostpios-YYYY-MM-DD-MODE.img.xz` with a `.sha256`.
 
 It has to run as root on arm64 Linux. Two easy places to do that:
 
@@ -490,7 +541,9 @@ sudo bash image/build-ghostpios.sh --panel waveshare-4in2-v2               # she
 sudo bash image/build-ghostpios.sh --mode desktop --panel waveshare-4in2-v2
 ```
 
-**On GitHub, with no Pi needed.** Push this folder to a public GitHub repo, open *Actions → Build ghostpios image → Run workflow*, pick the mode, and download the image from the run. The workflow uses GitHub's free arm64 runners, so nothing is emulated. Push a `v*` tag and it builds both images and attaches them to a release, which gives Hackaday readers a download link.
+**On GitHub, with no Pi needed.** Push this folder to a public GitHub repo, open *Actions → Build ghostpios image → Run workflow*, pick the mode, and download the image from the run. The workflow uses GitHub's free arm64 runners, so nothing is emulated.
+
+**To make a release**, push a tag with the version in it, like `v0.18.0`. It has to match `ghostink/__init__.py`. That runs [every test](#tests), builds both images, and only then makes the release, with the images, the update that Pis fetch (`image/bundle.sh` makes it) and their checksums. From then on every Pi set to RELEASES is offered it. The notes come from the tagged commit's message, and you can change them on GitHub. A tag with a dash in it, like `v1.0.0-beta1`, makes a pre-release, which Pis aren't offered.
 
 Options: `--mode shell|desktop` (default shell). `--panel NAME` preselects the panel (leave it out and the setup page appears on first boot). `--base FILE` starts from a Pi OS image you already have. `--out DIR` sets the output folder.
 
@@ -618,7 +671,10 @@ home_art = auto           # or first_contact, midnight_matinee, rain_check, whal
 terminal = dark           # or paper
 gps = auto                # or off, demo, wifi, gpsd, /dev/ttyACM0
 gestures = all            # any of: shake facedown lift flip tilt; or off
+updates = releases        # or main: everything, as it lands
 ```
+
+`rotate: 90` does as well as `rotate = 90`, and so do capitals, quotes and a file saved by Notepad. What it can't make sense of, it [tells you about](#when-somethings-wrong).
 
 ## Commands
 
@@ -629,6 +685,10 @@ ghostink testcard --second --panel NAME   the same, on the second panel's wiring
 ghostink show photo.jpg            put an image up
 ghostink refresh                   full refresh of a running ghostink (bind it to a key)
 ghostink shell | desktop | terminal   run a mode by hand
+ghostink run --plain               the shell, with none of your settings or saves
+ghostink update                    fetch the newest version and install it (--check only looks)
+ghostink update --back             go back to the version before
+ghostink selftest                  try this copy out on a pretend panel
 ```
 
 Logs: `~/.cache/ghostink/ghostink.log` in every mode, and `journalctl -u ghostink -f` for shell and terminal mode.
@@ -649,13 +709,25 @@ printf 'panel = mock\ndesktop_session = labwc\ndesktop_backends = headless\ndesk
 python3 -m ghostink -v desktop
 ```
 
-Tests:
+### Tests
+
+```sh
+python3 tests/run.py               # all of them, one after another
+python3 tests/run.py shell tough   # some of them
+```
+
+GitHub runs them all on every push and pull request (`.github/workflows/tests.yml`), on arm64: with Ubuntu's Python, and with the packages `install.sh` asks for on the two versions of Debian that Raspberry Pi OS is made from. It also installs, updates, breaks and rescues a whole machine. Pictures of what was on the screen come with a run that fails.
+
+- `tests/real_install.sh`: the installer, the launcher and the service for real, on a machine with systemd that you don't mind losing: put in, updated, a version that fails its self-test, one that passes it and then falls over, going back, safe mode
+- `tests/test_updates.py`: updates against a pretend GitHub: what counts as newer, releases and `main`, downloads that are cut short, damaged, swapped or trying to climb out of their folder, the update that goes on a release, the window, and what the shell may and mayn't do as root
+- `tests/test_tough.py`: always coming up with something: settings that make no sense, in every kind of text file; saves that have been trodden on; home screens and apps that fall over; safe mode; and the launcher with the power going at every awkward moment
+- `tests/test_inbox.py`: Send to Ghostie's lock: guessing, a day of it non-stop, a hundred at once, phones it knows, a full card, files that stop half way
 - `tests/test_panels.py`: profiles vs Waveshare's drivers
 - `tests/test_input_bridge.py`: keyboard → glass
 - `tests/test_wizard.py`: setup page, including a hung panel
 - `tests/test_setup_desktop.py`: the lightdm/service/config switches on fake Pi OS trees
 - `tests/test_shell.py`: a scripted session through every shell app, checking which refreshes it causes
-- `tests/test_firstboot.py`: the first-boot account form, and (as root) the account rename itself
+- `tests/test_firstboot.py`: the first-boot account form, with keyboards and mice turning up while it's open, and (as root) the account rename itself
 - `tests/test_two_panels.py`: two panels through Waveshare's real `epdconfig` with fake GPIO/SPI: separate driver copies, pins and chip selects
 - `tests/test_dual_screen.py`: the shell on two simulated panels: status screen, moving apps, focus, the book, the pointer crossing over, exorcise and sleep on both
 - `tests/test_shell_mouse.py`: the mouse, Apps, Settings, and a real X11 program in a shell window getting keys and clicks

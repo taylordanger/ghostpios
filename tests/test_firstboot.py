@@ -5,7 +5,6 @@ import os
 import pwd
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 
@@ -52,6 +51,12 @@ def snap(name):
 
 settle(0.6)
 snap("1-form")
+# The first thing to come from a keyboard is word that it's there. (That used to be the last thing the form ever heard.)
+kb.events.put(K.DeviceEvent("added", "keyboard + mouse", "A Keyboard"))
+kb.events.put(K.DeviceEvent("added", "mouse", "A Mouse"))
+kb.events.put(K.MouseEvent("move", dx=3, dy=4))
+kb.events.put(K.MouseEvent("down", button="left"))
+kb.events.put(K.MotionEvent("shake"))
 kb.type("Root")
 kb.press(K.ENTER)
 settle()
@@ -80,6 +85,22 @@ stop.set()
 check("frames reached the panel", mirror.stats["partial"] + mirror.stats["full"] >= 4)
 print("   refreshes:", mirror.stats)
 
+fbmod.NO_KEYS_S = 0.3
+lonely = fbmod.FirstBoot((400, 300), create=lambda n, p: None)
+lonely.keyboard.start = lambda: None
+lonely.start()
+settle(1)
+lonely.img.save(os.path.join(OUT, "7-no-keyboard.png"))
+check("no keyboard: it asks for one", lonely.keyless)
+lonely.keyboard.events.put(K.DeviceEvent("added", "keyboard", "At Last"))
+settle(0.5)
+check("and carries on when there is one", not lonely.keyless and lonely.keyboards == ["At Last"])
+lonely.keyboard.events.put(object())
+lonely.keyboard.type("x")
+settle(0.5)
+check("nothing that turns up stops it listening", lonely.values["name"] == "x")
+lonely.stop()
+
 # Small panel layout doesn't crash.
 small = fbmod.FirstBoot((296, 128), create=lambda n, p: None, keyboard=False)
 small.render()
@@ -105,7 +126,7 @@ if os.geteuid() == 0:
         groups = subprocess.run(["id", "-nG", "ghosttest"], capture_output=True, text=True).stdout.split()
         check("in sudo group", "sudo" in groups)
         check("recorded for the launcher", open("/etc/ghostink/user").read().strip() == "ghosttest")
-        check("passwordless sudo", "NOPASSWD" in open("/etc/sudoers.d/010_ghostink-nopasswd").read())
+        check("sudo isn't thrown open to do it", not os.path.exists("/etc/sudoers.d/010_ghostink-nopasswd"))
     finally:
         subprocess.run(["rm", "-f", "/etc/sudoers.d/010_ghostink-nopasswd"])
         subprocess.run(["userdel", "-r", "ghosttest"], capture_output=True)

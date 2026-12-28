@@ -44,10 +44,11 @@ PAGE = """<!doctype html>
   .use {{ display: none; margin-left: .5rem; }}
   .lit .use {{ display: inline-block; }}
   small {{ color: #444; }}
+  p.why {{ background: #000; color: #fff; padding: .6rem .8rem; }}
 </style></head>
 <body>
 <h1>ghostink setup</h1>
-<p class="lede">Which panel did you wire up? Hit <b>Try</b> and watch the screen.
+{why}<p class="lede">Which panel did you wire up? Hit <b>Try</b> and watch the screen.
 When it says <b>IT WORKS</b>, keep that one.</p>
 
 <label for="rot">Rotation</label>
@@ -56,8 +57,8 @@ When it says <b>IT WORKS</b>, keep that one.</p>
 
 <div id="status">Nothing tried yet.</div>
 {panels}
-<p><small>Panel not listed? Close this page and set <code>panel = ...</code> in
-<code>/boot/firmware/ghostink.txt</code>. Run <code>ghostink panels</code> on the Pi for the list.</small></p>
+<p><small>Nothing at all, whichever you try? It's usually a wire: check them against the
+<a href="https://github.com/taylordanger/ghostpios/blob/main/GUIDE.md#wiring">wiring table</a>, with the Pi unplugged.</small></p>
 
 <script>
 const statusBox = document.getElementById('status');
@@ -101,8 +102,9 @@ def _panel_rows():
 
 
 class Wizard:
-    def __init__(self, cfg):
+    def __init__(self, cfg, why=""):
         self.cfg = cfg
+        self.why = why                 # what went wrong, if that's why we're asking
         self.known = {name for name, _ in catalog()}
         self.state = {"state": "idle", "message": "Nothing tried yet."}
         self.lock = threading.Lock()
@@ -110,7 +112,7 @@ class Wizard:
         self.choice = None
 
     def _run_try(self, panel, rotate):
-        cmd = [sys.executable, "-m", "ghostink", "testcard", "--panel", panel, "--rotate", rotate]
+        cmd = [sys.executable, "-P", "-m", "ghostink", "testcard", "--panel", panel, "--rotate", rotate]
         try:
             res = subprocess.run(cmd, capture_output=True, text=True, timeout=TRY_TIMEOUT_S)
             if res.returncode == 0:
@@ -158,7 +160,8 @@ class Wizard:
             def do_GET(self):
                 if self.path == "/":
                     rot = "".join(f'<option value="{k}">{v}</option>' for k, v in ROTATIONS.items())
-                    self._send(200, PAGE.format(panels=_panel_rows(), rotations=rot), "text/html")
+                    why = f'<p class="why">{html.escape(wiz.why)}</p>\n' if wiz.why else ""
+                    self._send(200, PAGE.format(panels=_panel_rows(), rotations=rot, why=why), "text/html")
                 elif self.path == "/status":
                     with wiz.lock:
                         self._send(200, json.dumps(wiz.state))
@@ -182,10 +185,7 @@ class Wizard:
                     picked = self._validated(form)
                     if not picked:
                         return
-                    updates = {"panel": picked[0]}
-                    if picked[1] != "-1":
-                        updates["rotate"] = picked[1]
-                    path = configmod.save_state(updates)
+                    path = configmod.save_panel(*picked)
                     wiz.choice = picked[0]
                     self._send(200, json.dumps({"message": f"Saved to {path}. Starting up, give it a few seconds."}))
                     wiz.chosen.set()

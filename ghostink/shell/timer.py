@@ -12,6 +12,7 @@ import logging
 import os
 import time
 
+from ..textfile import read_json
 from .appbase import App
 from .gfx import B, F12, F12B, big_text
 from . import deck
@@ -35,11 +36,8 @@ class Timers:
 
     def __init__(self, clock=time.time):
         self.clock = clock
-        try:
-            with open(STATE_PATH, encoding="utf-8") as fh:
-                self.items = [t for t in json.load(fh) if isinstance(t, dict) and "end" in t]
-        except (OSError, ValueError):
-            self.items = []
+        self.items = [t for t in read_json(STATE_PATH, []) if isinstance(t, dict) and isinstance(t.get("end"), (int, float))
+                      and isinstance(t.get("name"), str) and isinstance(t.get("kind", ""), str)]
 
     def _save(self):
         try:

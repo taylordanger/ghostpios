@@ -1,0 +1,3 @@
+# What the GhostPiOS shell may do as root without asking for a password: run this one
+# program, which only does what's listed at the top of it. Everything else still asks.
+%ghostink ALL=(root) NOPASSWD: /usr/local/sbin/ghostink-helper

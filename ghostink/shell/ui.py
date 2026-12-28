@@ -17,12 +17,12 @@ Mouse
   (GUI programs included) gets the mouse as is.
 """
 
+import json
 import logging
 import os
 import queue
 import signal
 import socket
-import subprocess
 import threading
 import time
 
@@ -33,10 +33,12 @@ from . import gfx
 from .apps import APP_TYPES, NotesApp, ReaderApp, TerminalApp
 from .gfx import (B, CURSOR, F12, F12B, F14B, HEART_S, HEART_S_EMPTY, ICONS, MENU_S, MINI_GHOST,
                   WIFI_S, Wt, ghost_pose, sprite)
-from . import afterhours, clock, deck, kana, launcher, pocket, town
+from . import afterhours, clock, deck, kana, launcher, mend, pocket, town
 from .pet import Pet, Sprites, draw_ghost
 from .keys import DeviceEvent, Keyboard, MotionEvent, MouseEvent
-from .. import bluez
+from .. import alive, bluez, rights
+from ..update import RESTART_FLAG
+from ..textfile import read_json, write_text
 from ..senses import Senses
 from .sysinfo import SysInfo
 
@@ -59,13 +61,23 @@ MENU = [("About ghostpios", "", "about"), None,
         ("Change home", "", "home-style"), ("Restart", "", "restart"), ("Shut down", "", "poweroff")]
 MENU_ROWS = [i for i, m in enumerate(MENU) if m]
 SLEEPY_AFTER_S = 40
-RESTART_FLAG = "/tmp/ghostink-restart"
 EXORCISE_S = 1.6
+CARD_FULL = 50_000_000                 # bytes left, when it's time to say so
 
 
 class Shell:
-    def __init__(self, cfg, size, version="", panel_label="", size2=None):
+    def __init__(self, cfg, size, version="", panel_label="", size2=None, plain=False):
         self.cfg = cfg
+        self.plain = plain             # started without your settings and saves (safe mode offers that)
+        self.beat = time.monotonic()   # when the loop last went round
+        self.began = time.time()
+        self.leaving = False           # on the way out, to be started again
+        self._moans = {}               # what's gone wrong lately, so that it's only logged now and then
+        self._bad_homes = {}           # home screens that wouldn't draw, and when to give them another chance
+        self._home_wanted = None       # the one you'd have, if it weren't one of those
+        self._broken = {}              # apps that couldn't draw themselves just now, and why
+        self.waiting = []              # alerts for once the boot reel's done with, one after another
+        self._card = None              # what's the matter with the card, if anything: full | read-only
         self.W, self.H = size
         self.TOP, self.BOTTOM = BAR + 2, self.H - STRIP
         self.version, self.panel_label = version, panel_label
@@ -82,7 +94,7 @@ class Shell:
         self.home_sel = 0
         self.confirm = None
         self.toast, self.toast_until = None, 0
-        self.notice = None             # a Ghostie OS alert panel: (kind, title, lines, button, until)
+        self.notice = None             # a Ghostie OS alert panel: (kind, title, lines, button, until, what the button does)
         self.exorcise_until = 0
         self.last_input = time.monotonic()
         self.sleepy = False
@@ -164,30 +176,84 @@ class Shell:
         return pins
 
     def start(self, keyboard=True, pocket_mode=None, boot_reel=False):
+        real = keyboard if pocket_mode is None else pocket_mode
         if boot_reel:
             self.reel = afterhours.BootReel((self.W, self.H), panel_done=self._panel_done)
-        self.clock.start()
+        # None of these is worth staying dark for: whichever won't start, the rest carry on without it.
+        self._get_going("the clock", self.clock.start)
         if str(getattr(self.cfg, "inbox", "on")).lower() not in ("off", "no", "0", "false"):
-            from .inbox import Inbox
-            try:
-                self.inbox = Inbox(int(getattr(self.cfg, "inbox_port", 8475) or 8475))
-                self.inbox.start()
-            except OSError as exc:                   # the port's taken: carry on without it
-                log.warning("Send to Ghostie couldn't start: %s", exc)
-                self.inbox = None
-        missed = self.pet.wake()
+            self._get_going("Send to Ghostie", self._open_inbox)
+        missed = self._get_going("Ghostie", self.pet.wake)
         if missed:
             self.say(missed, 120)
+        self._get_going("the news", self._what_happened)
         self.render()
         if keyboard:
-            self.keyboard.start()
-        if (keyboard if pocket_mode is None else pocket_mode) or self.senses.demo:
-            self.senses.start()
-        if keyboard if pocket_mode is None else pocket_mode:
-            self.battery.start()
-            self.buttons.start()
+            self._get_going("the keyboard", self.keyboard.start)
+        if real or self.senses.demo:
+            self._get_going("the sensors", self.senses.start)
+        if real:
+            self._get_going("the battery watch", self.battery.start)
+            self._get_going("the buttons", self.buttons.start)
+        self.beat = time.monotonic()
         self.thread = threading.Thread(target=self._run, name="shell", daemon=True)
         self.thread.start()
+
+    def _get_going(self, what, start):
+        try:
+            return start()
+        except Exception as exc:  # noqa: BLE001
+            self._moan(f"{what} couldn't start", exc)
+            return None
+
+    def _open_inbox(self):
+        from .inbox import Inbox
+        inbox = Inbox(int(getattr(self.cfg, "inbox_port", 8475) or 8475))
+        inbox.start()                                # OSError if the port's taken
+        self.inbox = inbox
+
+    def _moan(self, what, exc):
+        """Something went wrong that we can live with. In the log, but not over and over. True the first time."""
+        key = what, type(exc).__name__, str(exc)[:80]
+        now = time.monotonic()
+        if now - self._moans.get(key, -1e9) < 600:
+            return False
+        if len(self._moans) > 200:
+            self._moans.clear()
+        self._moans[key] = now
+        log.error("%s", what, exc_info=exc)
+        return True
+
+    def _what_happened(self):
+        """What you ought to know about before you start: an update that was undone, a fall, settings that made no sense."""
+        undone, fell = alive.went_back(), alive.last_why()
+        kept = os.path.expanduser("~/.local/share/ghostink/running.json")
+        was = read_json(kept, {})
+        if undone and undone[2] != was.get("undone"):
+            self.waiting.append(("failure", f"{undone[0]} didn't start",
+                                 [f"So it's back to {self.version}.", *gfx.wrap(undone[1], 210)[:2]], 86400, "OK", None))
+        elif fell:
+            self.waiting.append(("failure", "I fell over", [*gfx.wrap(fell, 210)[:2], "Up again now."], 86400, "OK", None))
+        if self.plain:
+            self.waiting.append(("info", "A plain start", ["None of your settings or", "saves are in use. They're safe.", "Restart to have them back."], 86400, "OK", None))
+        wrong = list(getattr(self.cfg, "problems", []))
+        said = [f"{p.text}: {p.why}" for p in wrong]
+        if said == was.get("problems"):                               # you've heard. They're still in About
+            wrong = []
+        if len(wrong) == 1:
+            p = wrong[0]
+            self.waiting.append(("warning", p.where + (f", line {p.line}" if p.line else ""), [p.text[:36], *gfx.wrap(p.why, 210)[:2]], 86400, "OK", None))
+        elif wrong:
+            self.waiting.append(("warning", "ghostink.txt", [f"{len(wrong)} things in it don't", "make sense, so I've left", "them as they were."], 86400, "SHOW ME",
+                                 lambda: self.open_app("checkup")))
+        if was.get("version") not in (None, self.version) or (not was and self.pet.known):
+            self.say([f"This is {self.version} now."] + (["What's new is in Apps,", "Update ghostpios."] if self.version else []), 25)
+        now = {"version": self.version, "undone": undone[2] if undone else was.get("undone"), "problems": said}
+        if now != was and not self.plain:
+            try:
+                write_text(kept, json.dumps(now) + "\n")
+            except OSError as exc:
+                log.info("couldn't keep %s: %s", kept, exc)
 
     def stop(self):
         self.stop_event.set()
@@ -208,6 +274,7 @@ class Shell:
 
     def _run(self):
         while not self.stop_event.is_set():
+            self.beat = time.monotonic()
             try:
                 ev = self.keyboard.events.get(timeout=0.05 if self.reel is not None else 0.25)
             except queue.Empty:
@@ -216,8 +283,8 @@ class Shell:
                 if isinstance(ev, (DeviceEvent, MotionEvent)):
                     try:
                         (self.on_device if isinstance(ev, DeviceEvent) else self.on_motion)(ev)
-                    except Exception:  # noqa: BLE001
-                        log.exception("device event")
+                    except Exception as exc:  # noqa: BLE001
+                        self._moan("device event", exc)
                     try:
                         ev = self.keyboard.events.get_nowait()
                     except queue.Empty:
@@ -238,8 +305,9 @@ class Shell:
                         self.handle_mouse(ev)
                     else:
                         self.handle(ev)
-                except Exception:  # noqa: BLE001  an app bug must not take the shell down
-                    log.exception("input handling failed")
+                except Exception as exc:  # noqa: BLE001  an app bug must not take the shell down
+                    if self._moan("input handling failed", exc) and getattr(ev, "kind", "key") in ("key", "down"):
+                        self.say(["That didn't work:", type(exc).__name__, "(it's in the log)"], 6)
                 try:
                     ev = self.keyboard.events.get_nowait()
                 except queue.Empty:
@@ -248,14 +316,14 @@ class Shell:
                 continue
             try:
                 self._tick()
-            except Exception:  # noqa: BLE001
-                log.exception("tick failed")
+            except Exception as exc:  # noqa: BLE001
+                self._moan("tick failed", exc)
             if self._dirty.is_set():
                 self._dirty.clear()
                 try:
                     self.render()
-                except Exception:  # noqa: BLE001
-                    log.exception("render failed")
+                except Exception as exc:  # noqa: BLE001
+                    self._moan("render failed", exc)
                 if self._freeze_after_render:
                     self._freeze_after_render = False
                     self.frozen = True
@@ -274,7 +342,7 @@ class Shell:
             if self.scenes.tick(now):
                 self.dirty()
         elif (self.reel is None and not self.frozen and not self.notice and not self.confirm
-              and not self.exorcise_until and not any(getattr(a, "keeps_awake", False) for a in self._visible())
+              and not self.exorcise_until and not any(self._ask(a, "keeps_awake", False) for a in self._visible())
               and self.scenes.due(now, self.last_input)):
             self.scenes.begin(now)
             self.pointer_on = False
@@ -282,38 +350,33 @@ class Shell:
         minute = time.strftime("%Y%m%d%H%M")
         if minute != self.minute:
             self.minute = minute
-            self.info.update()
             self.ghost_frame += 1
-            from .tides import Service
-            svc = Service.shared(self.cfg)
-            svc.maybe_refresh()
-            self.clock.poll()
+            self._get_going("the Pi's readings", self.info.update)
+            self._get_going("the card", self._mind_the_card)
+            self._get_going("the weather", self._look_outside)
+            self._get_going("the clock", self.clock.poll)
             if self.timers.items:
                 self.dirty()                    # the bottom bar's countdown
-            self.pet.advance(active_minutes=1 if now - self.last_input < 60 else 0)
+            self._get_going("Ghostie", lambda: self.pet.advance(active_minutes=1 if now - self.last_input < 60 else 0))
             if self.view == "home" or self.second:
                 self.dirty()
         if now - self._tooth_at >= 5:
-            self.check_tooth()
+            self._get_going("Bluetooth", self.check_tooth)
         if now - self._tracked >= 1:
             self._tracked = now
-            from .navigator import Track
-            if Track.shared().poll(self.senses.gps):
-                self.dirty()
+            self._get_going("the track", self._follow)
         if self.toast and now > self.toast_until:
             self.toast = None
             self.dirty()
         if self.notice and now > self.notice[4]:
             self.notice = None
             self.dirty()
-        for t in self.timers.due():
-            from .timer import fire
-            fire(self, t)
+        if self.waiting and self.notice is None and self.reel is None and not self.scenes.showing:
+            kind, title, lines, seconds, button, then = self.waiting.pop(0)
+            self.alert(kind, title, lines, seconds, button, then)
+        self._get_going("the timers", self._ring)
         if self.inbox is not None:
-            for item in self.inbox.take_fresh():
-                what = {"link": "A link", "file": "A file", "text": "A note"}.get(item.get("kind"), "Something")
-                first = (item.get("text", "").splitlines() or [""])[0]
-                self.say([f"{what} from your phone:", first[:26], "Apps > Send to Ghostie"], 30)
+            self._get_going("Send to Ghostie", self._post)
         if self.exorcise_until and now > self.exorcise_until:
             self.exorcise_until = 0
             self.say(self.pet.exorcised(), 30)
@@ -333,18 +396,66 @@ class Shell:
             try:
                 if app.tick(now):
                     self.dirty()
-            except Exception:  # noqa: BLE001  one app's trouble must not stop the shell
-                log.exception("%s tick failed", app.title)
+            except Exception as exc:  # noqa: BLE001  one app's trouble must not stop the shell
+                self._moan(f"{app.title} tick failed", exc)
         for app in [a for a in self.apps if a.finished]:
             self._remove(app)
-        if os.path.exists(RESTART_FLAG) and not any(a.kind == "update-ghostpios" for a in self.apps):
-            try:
-                os.remove(RESTART_FLAG)
-            except OSError:
-                pass
+        if not self.leaving and not any(a.kind == "update-ghostpios" for a in self.apps) and self._asked_to_restart():
             log.info("ghostpios was updated; restarting to load it")
-            self.cfg.exit_card = False          # straight back, no resting card
-            os.kill(os.getpid(), signal.SIGTERM)  # systemd starts the new version
+            self.start_again()
+
+    def _asked_to_restart(self):
+        """Has an update (or anything else) left word that we should start again? It counts once, even if it can't be
+        cleared away: whoever's here next came after it."""
+        try:
+            when = os.stat(RESTART_FLAG).st_mtime
+            if when < self.began:
+                return False
+            os.remove(RESTART_FLAG)
+        except FileNotFoundError:
+            return False
+        except OSError:                                             # root left it. We've seen it, and that'll do
+            pass
+        return True
+
+    def _mind_the_card(self):
+        """Say something while there's still something to be done about it. Once, until it's better."""
+        if self.info.read_only:
+            now = "read-only"
+        elif self.info.room is not None and self.info.room < (CARD_FULL * 2 if self._card == "full" else CARD_FULL):
+            now = "full"
+        else:
+            now = None
+        was, self._card = self._card, now
+        if now == was:
+            return
+        if now == "read-only":
+            self.waiting.append(("failure", "Nothing's being saved", ["The card's gone read-only.", "They do that when they're worn", "out. Copy it while you can."], 86400, "OK", None))
+        elif now == "full":
+            self.waiting.append(("warning", "The card's full", [f"{self.info.room // 1_000_000} MB left. What you make", "from here on might not be", "saved. Delete something big."], 86400, "OK", None))
+
+    def _look_outside(self):
+        from .tides import Service
+        Service.shared(self.cfg).maybe_refresh()
+
+    def _follow(self):
+        from .navigator import Track
+        if Track.shared().poll(self.senses.gps):
+            self.dirty()
+
+    def _ring(self):
+        for t in self.timers.due():
+            from .timer import fire
+            fire(self, t)
+
+    def _post(self):
+        """Whatever's come in from your phone."""
+        for item in self.inbox.take_fresh():
+            what = {"link": "A link", "file": "A file", "text": "A note"}.get(item.get("kind"), "Something")
+            first = (item.get("text", "").splitlines() or [""])[0]
+            self.say([f"{what} from your phone:", first[:26], "Apps > Send to Ghostie"], 30)
+        if self.inbox.take_alarm():
+            self.say(["Somebody's guessing at", "Send to Ghostie's code.", "I've stopped listening."], 60)
 
     def check_tooth(self):
         """Look at Bluetooth again, for the top bar."""
@@ -535,13 +646,20 @@ class Shell:
         self.toast, self.toast_until = lines[:3], time.monotonic() + seconds
         self.dirty()
 
-    def alert(self, kind, title, lines, seconds=30, button="OK"):
+    def alert(self, kind, title, lines, seconds=30, button="OK", then=None):
         """A system alert (warning, failure, error, info) over whatever is on screen.
-        Any key or click puts it away."""
-        self.notice = (kind, title, list(lines)[:3], button, time.monotonic() + seconds)
+        Any key or click puts it away. Enter, or a click on the button, does `then` as well."""
+        self.notice = (kind, title, list(lines)[:3], button, time.monotonic() + seconds, then)
         if self.scenes.showing:
             self._end_scenes()                  # an alarm has to be seen
         self.dirty()
+
+    def _answer(self, yes):
+        """Put the alert away, and do what its button says if that's what was wanted."""
+        then, self.notice = self.notice[5], None
+        self.dirty()
+        if yes and then is not None:
+            then()
 
     def open_app(self, kind, **kw):
         for i, app in enumerate(self.apps):
@@ -558,7 +676,11 @@ class Shell:
             app = make()
         except Exception as exc:  # noqa: BLE001
             log.exception("could not open %s", label)
-            self.say([f"{label[:16]} won't open:", str(exc)[:24], "(see the log)"])
+            if mend.saves(label):
+                self.alert("error", f"{label[:18]} won't open", [*gfx.wrap(alive.explain(exc), 210)[:2], "It may be something it saved."], 600,
+                           "START AFRESH", lambda: self._afresh(label))
+            else:
+                self.say([f"{label[:16]} won't open:", str(exc)[:24], "(see the log)"])
             return None
         self.apps.append(app)
         if self.second and self.screen_focus == 1 and not self.status_only:
@@ -567,6 +689,25 @@ class Shell:
         else:
             self._switch(len(self.apps) - 1)
         return app
+
+    def _afresh(self, kind):
+        """Offer to put an app's saves to one side. The shell starts again after, since it may be holding on to them itself."""
+        def do():
+            try:
+                kept = mend.set_aside(kind)
+            except OSError as exc:
+                self.alert("error", "That didn't work", [exc.strerror or str(exc)])
+                return
+            log.info("set aside: %s", ", ".join(kept))
+            self.start_again()
+        self.confirm = (f"Start {kind} afresh?", do, ["YES: its old save stays,", "with .old on the end.", "Anywhere else: leave it."])
+        self.dirty()
+
+    def start_again(self):
+        """Stop, and have systemd start the shell again. (Not the Pi: that's the menu's Restart.)"""
+        self.leaving = True
+        self.cfg.exit_card = False              # straight back, no resting card
+        os.kill(os.getpid(), signal.SIGTERM)
 
     @staticmethod
     def _short(label):
@@ -651,6 +792,7 @@ class Shell:
         idx = self.apps.index(app)
         cur = self.apps[self.active] if self.active < len(self.apps) else None
         self.apps.pop(idx)
+        self._broken.pop(app, None)
         try:
             app.close()
         except Exception:  # noqa: BLE001
@@ -689,6 +831,14 @@ class Shell:
         self.menu = False
         self.dirty()
 
+    @staticmethod
+    def _ask(app, name, otherwise):
+        """Something an app says about itself. It might get that wrong, and that shouldn't be our problem."""
+        try:
+            return getattr(app, name, otherwise)
+        except Exception:  # noqa: BLE001
+            return otherwise
+
     def _next_home(self):
         return HOME_STYLES[(HOME_STYLES.index(self.home_style) + 1) % len(HOME_STYLES)]
 
@@ -718,14 +868,18 @@ class Shell:
             self.open_app(action[5:])
         elif action == "about":
             mice = [n for n, w in self.inputs.items() if "mouse" in w or "touch" in w]
+            wrong = len(getattr(self.cfg, "problems", []))
             self.alert("info", f"ghostpios {self.version}".strip(),
                        [f"ip {self.info.ip or 'offline'}",
                         ("mouse: " + mice[0])[:28] if mice else "mouse: none found",
-                        f"keyboards: {sum('keyboard' in w for w in self.inputs.values())}"], 30)
+                        f"ghostink.txt: {wrong} to put right" if wrong else
+                        f"keyboards: {sum('keyboard' in w for w in self.inputs.values())}"], 30,
+                       button="SHOW ME" if wrong else "UPDATES", then=lambda: self.open_app("checkup" if wrong else "updates"))
         elif action == "exorcise":
             self.exorcise()
         elif action == "home-style":
-            self.home_style = self._next_home()
+            self.home_style, self._home_wanted = self._next_home(), None
+            self._bad_homes.clear()
             self._keep(home=self.home_style)
             self.go_home()
         elif action == "sleep":
@@ -766,13 +920,8 @@ class Shell:
 
     def _power(self, what):
         def go():
-            for cmd in (["sudo", "-n", "systemctl", what], ["systemctl", what]):
-                try:
-                    if subprocess.run(cmd, capture_output=True, timeout=20).returncode == 0:
-                        return
-                except (OSError, subprocess.TimeoutExpired):
-                    continue
-            self.alert("error", "Not allowed", ["I can't do that", "without sudo."])
+            if not rights.power(what):
+                self.alert("error", "It won't let me", ["Open the terminal and", f"type: sudo {what}", "It'll ask for your password."])
         threading.Thread(target=go, daemon=True).start()
 
     def _visible(self):
@@ -795,14 +944,13 @@ class Shell:
             self.pointer_on = False
             self.dirty()
         app = self._focused_app()
-        if app is not None and app.grabs:
+        if app is not None and app not in self._broken and self._ask(app, "grabs", False):
             if app.key(ev):
                 self.dirty()
             return
         c = ev.combo()
         if self.notice and not self.confirm:
-            self.notice = None
-            self.dirty()
+            self._answer(ev.name == "enter")
             return
         if self.confirm:
             if ev.name == "enter":
@@ -864,12 +1012,15 @@ class Shell:
             self._home_key(ev)
             return
         target = self._focused_app()
+        if target in self._broken and ev.name == "enter" and mend.saves(target.kind):
+            self._afresh(target.kind)
+            return
         if target is not None:
             if ev.name == "esc" and not ev.ctrl and not ev.alt and target is self.spread_app:
                 self.spread_app, target.spread = None, False      # close the book, keep reading
                 self.dirty()
                 return
-            if ev.name == "esc" and not ev.ctrl and not ev.alt and target.esc_closes:
+            if ev.name == "esc" and not ev.ctrl and not ev.alt and (target in self._broken or self._ask(target, "esc_closes", True)):
                 self.toast = None
                 self._remove(target)               # back: close it, like a phone
                 return
@@ -1033,7 +1184,7 @@ class Shell:
             return
         self.screen_focus = 0                   # clicking the main panel puts you there
         if self.notice and not self.confirm:
-            self.notice = None
+            self._answer(button == "left" and self._inside(self.hits.get("notice", (0, 0, -1, -1)), x, y))
             return
         if self.confirm:
             box = self.hits.get("confirm")
@@ -1115,7 +1266,9 @@ class Shell:
             self.go_home()
             return
         cb = pane["content"]
-        if self._inside(cb, x, y):
+        if pane["app"] in self._broken:
+            self._broken_click(pane["app"], x, y, button)
+        elif self._inside(cb, x, y):
             self.drag = (pane["app"], cb)
             pane["app"].mouse("down", x - cb[0], y - cb[1], button)
         elif button == "right":
@@ -1226,21 +1379,21 @@ class Shell:
         else:
             img.paste(self.bg, (0, 0))
             if self._at_home():
-                self._draw_home(img, d)
+                self._home(img, d)
             else:
                 self._draw_apps(img, d)
-            self._draw_menubar(img, d)
+            if not self._part("the top bar", lambda: self._draw_menubar(img, d)):
+                self._bare_bar(img, d)
             if self._at_home():
-                self._draw_hud(img, d)
+                self._part("the footer", lambda: self._draw_hud(img, d))
             if self.menu:
                 self._draw_menu(img, d)
             if self.notice and not self.confirm:
-                kind, title, lines, button, _ = self.notice
+                kind, title, lines, button, *_ = self.notice
                 self.hits["notice"] = self._draw_alert(img, d, kind, title, lines, button)
             if self.confirm:
-                self.hits["confirm"] = self._draw_alert(img, d, "warning", self.confirm[0],
-                                                        ["Enter or YES: do it.", "Esc or a click", "elsewhere: don't."],
-                                                        "YES")
+                lines = self.confirm[2] if len(self.confirm) > 2 else ["Enter or YES: do it.", "Esc or a click", "elsewhere: don't."]
+                self.hits["confirm"] = self._draw_alert(img, d, "warning", self.confirm[0], lines, "YES")
         with self.lock:
             self.img = img
             self.frame_no += 1
@@ -1251,6 +1404,86 @@ class Shell:
         if self.second:
             self._render2()
         self._show()
+
+    # One part of the screen that can't be drawn isn't worth losing the rest of it for. Whatever it was, there's
+    # still something there to click on.
+    def _part(self, what, draw):
+        try:
+            draw()
+            return True
+        except Exception as exc:  # noqa: BLE001
+            self._moan(f"couldn't draw {what}", exc)
+            return False
+
+    def _home(self, img, d):
+        """Your home screen. If that won't draw, one of the others, and if none of them will, a plain list."""
+        want = self._home_wanted or self.home_style
+        for style in [want] + [s for s in HOME_STYLES if s != want]:
+            if time.monotonic() < self._bad_homes.get(style, 0):
+                continue
+            self.home_style, self._home_wanted = style, None if style == want else want
+            if self._part(f"the home screen ({style})", lambda: self._draw_home(img, d)):
+                return
+            self._bad_homes[style] = time.monotonic() + 120
+            self.hits = {}
+            d.rectangle((0, self.TOP - 1, self.W, self.H), fill=Wt)
+        self.home_style, self._home_wanted = "launcher", want
+        cols = 2 if self.W < 360 else 3
+        rows = (len(LAUNCHER) + cols - 1) // cols
+        wide, tall = (self.W - 8) // cols, min(22, (self.BOTTOM - self.TOP - 18) // rows)
+        d.text((6, self.TOP + 1), gfx.fit_text(d, "The home screen's broken. These still work:", F12, self.W - 12), font=F12, fill=B)
+        self.hits["icons"] = []
+        for i, (_, name) in enumerate(LAUNCHER):
+            x, y = 4 + (i % cols) * wide, self.TOP + 17 + (i // cols) * tall
+            box = (x, y, x + wide - 4, y + tall - 3)
+            on = i == self.launch_sel
+            d.rectangle(box, fill=B if on else Wt, outline=B)
+            d.text((x + 5, (box[1] + box[3]) // 2), gfx.fit_text(d, name, F12, wide - 12), font=F12, fill=Wt if on else B, anchor="lm")
+            self.hits["icons"].append((box, i))
+
+    def _bare_bar(self, img, d):
+        """A top bar that can hardly go wrong: the menu, and an app's [x]."""
+        d.rectangle([0, 0, self.W - 1, BAR - 2], fill=B)
+        d.text((24, 1), "GHOSTPIOS", font=F12B, fill=Wt)
+        shut = not self._at_home() and not self.menu
+        d.text((self.W - 4, 1), "[x]" if shut else "MENU", font=F12B, fill=Wt, anchor="ra")
+        self.hits["close" if shut else "menu_btn"] = (self.W - 34, 0, self.W, BAR)
+
+    def _show_app(self, img, d, app, box, focused, framed=True):
+        """An app in its box. If it can't draw itself there's a page that says so, and it can still be closed."""
+        try:
+            content = deck.show(img, d, app, box, focused, framed=framed)
+            self._broken.pop(app, None)
+            return content
+        except Exception as exc:  # noqa: BLE001
+            self._moan(f"{app.kind} couldn't draw itself", exc)
+            self._broken[app] = exc
+        x0, y0, x1, y1 = box
+        d.rectangle(box, fill=Wt)
+        d.rectangle((x0 + 4, y0 + 5, x1 - 4, y0 + 21), fill=B)
+        d.text((x0 + 10, y0 + 7), gfx.fit_text(d, f"{app.kind.upper()} CAN'T SHOW ITSELF", F12B, x1 - x0 - 20), font=F12B, fill=Wt)
+        y = y0 + 27
+        old = bool(mend.saves(app.kind))
+        for para in (alive.explain(self._broken[app]), "Everything else is fine. Close it (Esc, or the [x] at the top) and open it again.",
+                     "If it does this every time, it may be something it saved." if old else ""):
+            for t in gfx.wrap(para, x1 - x0 - 20):
+                if y > y1 - (36 if old else 14):
+                    break
+                d.text((x0 + 10, y), t, font=F12, fill=B)
+                y += 14
+            y += 6
+        if old:
+            label = "START IT AFRESH"
+            at = (x0 + 10, y1 - 24, x0 + 26 + int(d.textlength(label, font=F12B)), y1 - 6)
+            d.rectangle(at, fill=B)
+            d.text((at[0] + 8, at[1] + 3), label, font=F12B, fill=Wt)
+            self.hits.setdefault("afresh", []).append((at, app))
+        return x0 + 8, y0 + 24, x1 - 8, y1 - 4
+
+    def _broken_click(self, app, x, y, button):
+        """A click on an app that can't draw itself. There's only the one thing in there to click on."""
+        if button == "left" and any(a is app and self._inside(at, x, y) for at, a in self.hits.get("afresh", [])):
+            self._afresh(app.kind)
 
     def _show(self):
         """There's a new frame up."""
@@ -1271,8 +1504,9 @@ class Shell:
         elif self._s2_live() and not self.status_only:
             img.paste(self.bg2, (0, 0))
             self._draw_s2_window(img, d)
-        else:
-            self._draw_status(img, d, (W, H))
+        elif not self._part("the status screen", lambda: self._draw_status(img, d, (W, H))):
+            d.rectangle((0, 0, W, H), fill=Wt)
+            gfx.big_text(img, (W // 2, H // 2 - 20), time.strftime("%H:%M"), scale=2)
         with self.lock:
             self.img2 = img
             self.frame_no2 += 1
@@ -1288,7 +1522,7 @@ class Shell:
         box = (2, BAR + 3, W - 6, H - 6)
         title = app.name() if getattr(app, "named", False) else app.title
         content = gfx.window(img, d, box, title, active=focused)
-        deck.show(img, d, app, content, focused and not self.menu, framed=False)
+        self._show_app(img, d, app, content, focused and not self.menu, framed=False)
         self.hits2["panes"] = [{"box": box, "content": content, "app": app, "slot": 0, **gfx.window_buttons(box)}]
 
     def _draw_status(self, img, d, size):
@@ -1599,23 +1833,25 @@ class Shell:
                 d.rectangle(box, fill=Wt)
                 content = gfx.window(img, d, box, app.name() if getattr(app, "named", False) else app.title,
                                      active=focused)
-                deck.show(img, d, app, content, focused and not self.menu, framed=False)
+                self._show_app(img, d, app, content, focused and not self.menu, framed=False)
                 panes.append({"box": box, "content": content, "app": app, "slot": n, **gfx.window_buttons(box)})
         else:                                   # on its own: the whole screen
             app, box = apps[0], (x0, y0, x1, y1)
-            content = deck.show(img, d, app, box, self.screen_focus == 0 and not self.menu)
+            content = self._show_app(img, d, app, box, self.screen_focus == 0 and not self.menu)
             panes.append({"box": box, "content": content, "app": app, "slot": 0,
                           "close": (self.W - 16, 0, self.W, BAR), "min": (self.W - 31, 0, self.W - 17, BAR)})
         self.hits["panes"] = panes
-        self._draw_dock(d)
+        self._part("the dock", lambda: self._draw_dock(d))
         if self.toast:                      # Ghostie talks over apps too, not just at home
             bx1, by1 = self.W - 8, self.H - DOCK - 8
             box = (bx1 - 206, by1 - 56, bx1, by1)
-            d.rectangle((box[0] - 2, box[1] - 9, box[2] + 5, box[3] + 5), fill=B if apps[0].dark else Wt)
+            d.rectangle((box[0] - 2, box[1] - 9, box[2] + 5, box[3] + 5), fill=B if self._ask(apps[0], "dark", False) else Wt)
             gfx.dialogue(img, d, box, "GHOSTIE", self.toast)
 
     def _hint(self, app):
-        if hasattr(app, "hint"):
+        if app in self._broken:
+            hint = "esc: close it"
+        elif hasattr(app, "hint"):
             hint = app.hint()
         else:
             hint = "esc: back" if app is None or app.esc_closes else "alt+W close  alt+0 home"

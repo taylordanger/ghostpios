@@ -16,6 +16,7 @@ import logging
 import os
 import time
 
+from ..textfile import read_json
 from . import books as bookmod
 from . import gfx
 from .appbase import App
@@ -115,15 +116,12 @@ def _hard_lines(text, cols):
 
 
 def load_state():
-    try:
-        with open(STATE_PATH, encoding="utf-8") as fh:
-            data = json.load(fh)
-        if isinstance(data, dict):
-            data.setdefault("books", {})
-            return data
-    except (OSError, ValueError):
-        pass
-    return {"books": {}}
+    data = read_json(STATE_PATH, {})
+    books = data.get("books")
+    data["books"] = {p: b for p, b in books.items() if isinstance(b, dict)} if isinstance(books, dict) else {}
+    if not isinstance(data.get("last", ""), str):
+        del data["last"]
+    return data
 
 
 def save_state(state):
@@ -142,7 +140,7 @@ def last_book():
     st = load_state()
     path = st.get("last")
     pct = st["books"].get(path, {}).get("progress")
-    if not path or pct is None or pct >= 0.995:
+    if not path or not isinstance(pct, (int, float)) or not 0 <= pct < 0.995:
         return "", ""
     return _info(path)[0], f"{int(pct * 100)}%"
 

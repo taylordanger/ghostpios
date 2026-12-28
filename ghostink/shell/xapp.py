@@ -21,10 +21,11 @@ import time
 import numpy as np
 from PIL import Image
 
+from .. import alive
 from ..panels.base import gray_to_mono
 from ..xserver import FrameSource, FullscreenWM, start_xvfb
 from .apps import App
-from .gfx import B, F12, F12B, Wt
+from .gfx import B, F12, F12B
 from .keys import LEFTALT, LEFTCTRL, LEFTSHIFT
 
 log = logging.getLogger("ghostink.xapp")
@@ -76,7 +77,7 @@ class XApp(App):
             apply_tweaks()               # GTK: no blinking cursors, no animations
         except Exception:  # noqa: BLE001
             pass
-        env = dict(os.environ, DISPLAY=f":{self.display}", GDK_BACKEND="x11", QT_QPA_PLATFORM="xcb",
+        env = alive.outside(DISPLAY=f":{self.display}", GDK_BACKEND="x11", QT_QPA_PLATFORM="xcb",
                    NO_AT_BRIDGE="1", XCURSOR_SIZE="16")
         env.pop("WAYLAND_DISPLAY", None)
         log.info("starting %s on :%d (%dx%d)", " ".join(command), self.display, *self.size)

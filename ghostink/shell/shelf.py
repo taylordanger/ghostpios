@@ -6,8 +6,10 @@ Enter details, Esc back. On the list of shelves: n new shelf.
 """
 
 import csv
+import io
 import os
 
+from ..textfile import read_text
 from .appbase import App
 from .gfx import B, CELL_W, F12, F12B
 from .widgets import Form, LineInput, ListView
@@ -18,9 +20,8 @@ DEFAULT_COLUMNS = ["Title", "Year", "Format", "Notes"]
 
 def read_shelf(path):
     try:
-        with open(path, newline="", encoding="utf-8") as fh:
-            rows = list(csv.reader(fh))
-    except OSError:
+        rows = list(csv.reader(io.StringIO(read_text(path))))       # Excel has its own ideas about how to save these
+    except (OSError, csv.Error):
         return list(DEFAULT_COLUMNS), []
     if not rows:
         return list(DEFAULT_COLUMNS), []

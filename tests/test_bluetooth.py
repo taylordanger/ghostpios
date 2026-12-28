@@ -495,7 +495,7 @@ openly()
 check("BlueZ isn't running", until(lambda: bt().radio.state == "asleep") and words() == ["start"])
 world.running = True
 press("start")
-check("one click starts it", until(lambda: bt().radio.state == "ready") and ("systemctl", "enable", "--now", "bluetooth") in ROOTED, ROOTED)
+check("one click starts it", until(lambda: bt().radio.state == "ready") and ("bluetooth-on", "systemctl", "enable", "--now", "bluetooth") in ROOTED, ROOTED)
 Z.installed = lambda: False
 fresh([], running=False)
 openly()
@@ -513,7 +513,7 @@ flag, ui.RESTART_FLAG = ui.RESTART_FLAG, os.path.join(os.environ["HOME"], "resta
 killed = []
 os.kill, kill = lambda *a: killed.append(a), os.kill
 press("fix")
-check("one click joins the group and starts the shell again", until(lambda: killed) and ROOTED and ROOTED[0][:3] == ("usermod", "-aG", "bluetooth"), (ROOTED, killed))
+check("one click joins the group and starts the shell again", until(lambda: killed) and ROOTED and ROOTED[0][:4] == ("bluetooth-group", "usermod", "-aG", "bluetooth"), (ROOTED, killed))
 os.kill, ui.RESTART_FLAG = kill, flag
 fresh([])
 world.close()
@@ -679,7 +679,7 @@ a = sh.open_app("apps")
 check("and in Apps, with the Pi's tools", ("Bluetooth", "app", "bluetooth", None) in a.rows)
 
 # --- permission ---------------------------------------------------------------------------------------------------------------------------------------
-for name in ("ghostink-launch", "install.sh"):
+for name in ("system/ghostink-start", "install.sh"):
     with open(os.path.join(ROOT, name)) as fh:
         line = next(ln for ln in fh if ln.startswith("for g in "))
     check(f"{name} puts you in the bluetooth group", "bluetooth" in line.split(";")[0].split())

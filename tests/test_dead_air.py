@@ -472,7 +472,8 @@ n_cards = str(len(C.registry()))
 check(f"an installed copy (run from /) finds all {n_cards} cards and draws every print",
       r.stdout.split() == [n_cards, n_cards, "0", "0"])
 inst = open(os.path.join(ROOT, "install.sh")).read() + open(os.path.join(ROOT, "image/build-ghostpios.sh")).read()
-check("install.sh and the image builder copy all of ghostink/ (packs included)", inst.count('cp -r "$SRC/ghostink"') == 2)
+check("install.sh and the image builder copy all of ghostink/ (packs included)", inst.count('make_copy "$SRC"') == 2
+      and 'cp -r "$src/ghostink"' in open(os.path.join(ROOT, "system/parts.sh")).read())
 
 # --- the classic terminal game still runs on its own ---------------------------------------------------------------------
 pid, fd = pty.fork()

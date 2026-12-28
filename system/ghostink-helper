@@ -1,0 +1,129 @@
+#!/usr/bin/python3 -I
+"""The few things the shell needs root for, and nothing else.
+
+Raspberry Pi OS asks for your password before anything's done as root, and it
+should. But the shell has to be able to shut the Pi down, and there's nobody
+to type a password when a battery's running out. So this is the one program it
+may run without one (see /etc/sudoers.d/020_ghostink), and this is all it does:
+
+  poweroff | reboot
+  timezone Area/City        the Pi's own clock, to match the shell's
+  wifi-scan                 look for networks again
+  wifi-password             of the network the Pi's on, for the code that shares it
+  bluetooth-on              start Bluetooth, now and from now on
+  bluetooth-unblock         and take its brake off
+  bluetooth-group           let the shell's user talk to it
+  dht GPIO                  a DHT11 or DHT22 on that pin
+
+Nothing's passed on that hasn't been checked, and there's no shell involved.
+Installing and updating aren't on the list. Those ask you, like anything else.
+"""
+
+import glob
+import os
+import re
+import subprocess
+import sys
+
+os.environ.clear()
+os.environ.update(PATH="/usr/sbin:/usr/bin:/sbin:/bin", LC_ALL="C")
+ZONES = "/usr/share/zoneinfo"
+
+
+def run(*argv, timeout=40):
+    try:
+        return subprocess.run(argv, timeout=timeout, stdin=subprocess.DEVNULL).returncode
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"{argv[0]}: {exc}", file=sys.stderr)
+        return 1
+
+
+def told(*argv, timeout=20):
+    try:
+        return subprocess.run(argv, timeout=timeout, stdin=subprocess.DEVNULL, capture_output=True, text=True).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def poweroff():
+    return run("systemctl", "poweroff")
+
+
+def reboot():
+    return run("systemctl", "reboot")
+
+
+def timezone(zone):
+    if not re.fullmatch(r"[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+){0,2}", zone) or not os.path.isfile(os.path.join(ZONES, zone)):
+        print("no such time zone", file=sys.stderr)
+        return 2
+    return run("timedatectl", "set-timezone", zone)
+
+
+def wifi_scan():
+    return run("nmcli", "-t", "-f", "IN-USE,BSSID,SSID,CHAN,FREQ,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", "yes")
+
+
+def wifi_password():
+    for line in told("nmcli", "-t", "-f", "UUID,TYPE", "connection", "show", "--active").splitlines():
+        uuid, _, kind = line.partition(":")
+        if "wireless" in kind and re.fullmatch(r"[0-9a-fA-F-]{36}", uuid):
+            return run("nmcli", "-s", "-t", "-g", "802-11-wireless.ssid,802-11-wireless-security.key-mgmt,"
+                       "802-11-wireless-security.psk", "connection", "show", "uuid", uuid)
+    print("the Pi isn't on Wi-Fi", file=sys.stderr)
+    return 2
+
+
+def bluetooth_on():
+    return run("systemctl", "enable", "--now", "bluetooth")
+
+
+def bluetooth_unblock():
+    for folder in glob.glob("/sys/class/rfkill/*"):
+        try:
+            with open(folder + "/type") as fh:
+                if fh.read().strip() != "bluetooth":
+                    continue
+            with open(folder + "/soft", "w") as fh:
+                fh.write("0")
+        except OSError as exc:
+            print(exc, file=sys.stderr)
+    return 0
+
+
+def bluetooth_group():
+    try:
+        with open("/etc/ghostink/user") as fh:
+            user = fh.read().strip()
+    except OSError:
+        user = ""
+    if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", user):
+        return 2
+    return run("usermod", "-aG", "bluetooth", user)
+
+
+def dht(pin):
+    if not re.fullmatch(r"[0-9]{1,2}", pin) or int(pin) > 27:
+        print("that isn't a GPIO", file=sys.stderr)
+        return 2
+    return run("dtoverlay", "dht11", f"gpiopin={int(pin)}")
+
+
+DOES = {"poweroff": poweroff, "reboot": reboot, "timezone": timezone, "wifi-scan": wifi_scan, "wifi-password": wifi_password,
+        "bluetooth-on": bluetooth_on, "bluetooth-unblock": bluetooth_unblock, "bluetooth-group": bluetooth_group, "dht": dht}
+WANTS = {"timezone": 1, "dht": 1}
+
+
+def main(argv):
+    what = argv[0] if argv else ""
+    if what not in DOES or len(argv) - 1 != WANTS.get(what, 0):
+        print(__doc__, file=sys.stderr)
+        return 64
+    if os.geteuid() != 0:
+        print("this has to be run as root", file=sys.stderr)
+        return 1
+    return DOES[what](*argv[1:])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
