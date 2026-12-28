@@ -45,6 +45,7 @@ class Config:
 
     keyboard: bool = True        # forward USB/Bluetooth keyboards into the session
     mouse_speed: float = 0.6     # shell mode: pointer pixels per mouse count
+    pointer: str = "quick"       # quick: on the 4.2" V2 it keeps up with your hand. plain: ordinary refreshes only
     display: int = 7             # X display number used for the hidden screen
     exit_card: bool = True       # leave a "stopped" card on the panel when ghostink exits
 

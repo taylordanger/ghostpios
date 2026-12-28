@@ -463,6 +463,7 @@ class SpeedTestApp(App):
         self.test = None
         self.keys = queue.Queue()
         self.done = False
+        self._plate = None                                    # where the pointer's switch is, inside our box
 
     @property
     def grabs(self):
@@ -482,7 +483,7 @@ class SpeedTestApp(App):
         return ""
 
     def hint(self):
-        return "enter: start  esc: back" if not self.ready() else "esc: back"
+        return ("enter: start  " if not self.ready() else "") + ("p: pointer  " if self.shell.quick_pointer() is not None else "") + "esc: back"
 
     def key(self, ev):
         if self.grabs:
@@ -500,6 +501,18 @@ class SpeedTestApp(App):
                     self.done = True
                     self.shell.dirty()
             self.shell.mirror.lend(sit)
+            return True
+        if ev.name == "p" and self.shell.quick_pointer() is not None:
+            self.shell.switch_pointer()
+            return True
+        return False
+
+    def mouse(self, kind, x, y, button=""):
+        if kind != "down" or button != "left" or self.grabs or self._plate is None:
+            return False
+        x0, y0, x1, y1 = self._plate
+        if x0 <= x <= x1 and y0 <= y <= y1:
+            self.shell.switch_pointer()
             return True
         return False
 
@@ -524,9 +537,10 @@ class SpeedTestApp(App):
         if self.test is not None and self.test.why:
             lines = [f"It stopped: {self.test.why}.", "The panel's back on its own settings.", ""] + lines[2:4]
         lines.append(no or "Enter starts it. Esc stops it at any point.")
+        foot = self._switch(d, box, wide)
         y = y0 + 20
         for t in [w for ln in lines for w in (gfx.wrap(ln, tx - x0) or [""])]:
-            if y + 13 > y1:
+            if y + 13 > (y1 if wide else foot):
                 break
             d.text((x0, y), t, font=F12B if t.startswith(("Enter starts", "It stopped")) else F12, fill=B)
             y += 13
@@ -538,6 +552,22 @@ class SpeedTestApp(App):
             deck.keep((x1 - 160, y0 + 20, x1 - 1, y0 + 139))
             return
         d.text((x1 - 160, y0), f"LAST TIME, {out['when'][5:10]}", font=F12B, fill=B)
-        for i, r in enumerate(out["runs"][:12]):
+        for i, r in enumerate(out["runs"][:min(12, (foot - y0 - 24) // 15)]):
             d.text((x1 - 160, y0 + 20 + i * 15), f"{r['method']} {r['push_ms']}ms", font=F12, fill=B)
             d.text((x1, y0 + 20 + i * 15), f"{r['fps']:.1f}/s {r['verdict']}", font=F12, fill=B, anchor="ra")
+
+    def _switch(self, d, box, wide):
+        """The other thing a quick panel's good for. Returns how far down everything else can go."""
+        x0, y0, x1, y1 = box
+        on = self.shell.quick_pointer()
+        self._plate = None
+        if on is None:
+            return y1
+        left, top = (x1 - 160 if wide else x0), y1 - 38
+        d.text((left, top + 3), "QUICK POINTER", font=F12B, fill=B)
+        d.text((left, top + 23), "Keeps up with your hand." if on else "Hops along behind you.", font=F12, fill=B)
+        px0, py0, px1, py1 = plate = (left + 108, top, left + 160, top + 18)
+        d.polygon([(px0, py0), (px1 - 5, py0), (px1, py0 + 5), (px1, py1), (px0 + 5, py1), (px0, py1 - 5)], fill=B if on else Wt, outline=B)
+        d.text(((px0 + px1) // 2, (py0 + py1) // 2 + 1), "ON" if on else "OFF", font=F12B, fill=Wt if on else B, anchor="mm")
+        self._plate = plate[0] - x0, plate[1] - y0, plate[2] - x0, plate[3] - y0
+        return top - 6

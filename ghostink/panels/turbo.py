@@ -151,6 +151,38 @@ class Turbo:
         self.on, self.powered, self.pushing = True, False, False
         self._last = self._sent = None
 
+    def slip_in(self, hz=None):
+        """`enter`, for a chip that's awake and has just finished a refresh of its own. No reset, which costs Waveshare's
+        driver a fifth of a second: this only sends what's different, and the voltages are the driver's again."""
+        volts = getattr(self.epd, "LUT_ALL", ())[227:]
+        if len(volts) != 6:                       # not the driver this was written against
+            return self.enter(hz)
+        self.hz = hz or self.hz
+        self.pushing = False
+        self.wait()
+        self.speed(self.hz)
+        self.cmd(0x21, 0x00, 0x00)                # both memories count
+        self.cmd(0x3C, 0x80)
+        self.cmd(0x0C, 0x8B, 0x9C, 0xA4, 0x0F)    # how gently the drive starts up, as Init_4Gray has it
+        for c, volt in ((0x3F, volts[:1]), (0x03, volts[1:2]), (0x04, volts[2:5]), (0x2C, volts[5:])):
+            self.cmd(c, *volt)
+        self.on, self.powered = True, False
+        self._last = self._sent = None
+
+    def prime(self):
+        """Get what's slow over with ahead of the first push: both memories full of nothing to do, and the drive on."""
+        rest = np.zeros((H, W // 8), np.uint8)
+        self._write(rest, ~rest)
+        if not self.powered:
+            self._power()
+
+    def blank(self):
+        """A push of nothing at all. Returns how long it took."""
+        rest = np.zeros((H, W // 8), np.uint8)
+        self._write(rest, ~rest)
+        self.fire()
+        return self.done()
+
     def leave(self):
         """Drive off. The next ordinary refresh resets the chip and its table with it."""
         if self.on:

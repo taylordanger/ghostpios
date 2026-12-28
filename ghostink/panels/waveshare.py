@@ -112,7 +112,8 @@ class _SpiOn:
         object.__setattr__(self, "_where", (bus, device))
 
     def open(self, bus, device):
-        self._dev.open(*self._where)
+        self._dev.close()                     # opening it again doesn't, and the driver does for every full refresh:
+        self._dev.open(*self._where)          # a thousand of them and we'd be out of file handles
 
     def __getattr__(self, name):
         return getattr(self._dev, name)
@@ -245,6 +246,20 @@ class WavesharePanel(Panel):
             method(buf, 0, 0, self._epd.width, self._epd.height)
         else:
             method(buf)
+        self._mode = "partial"
+
+    def woken(self):
+        """Somebody else has (turbo.py)."""
+        self._mode = "partial"
+
+    def take_back(self, buf):
+        """Somebody's been driving the chip by hand, and the glass shows `buf` now. Its own settings again, and both of
+        its memories right, without a refresh: the next partial one starts from here as if nothing had happened."""
+        if self._call(self.profile.init) == -1:
+            raise RuntimeError("panel init failed (SPI not enabled?)")
+        for ram in (0x24, 0x26):
+            self._epd.send_command(ram)
+            self._epd.send_data2(buf)
         self._mode = "partial"
 
     def sleep(self):

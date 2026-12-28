@@ -8,6 +8,7 @@ whatever is underneath.
 import os
 import random
 
+import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 B, Wt = 0, 1
@@ -215,23 +216,23 @@ ICONS = {
 }
 
 CURSOR = ["X    ", "XX   ", "XoX  ", "XooX ", "XoX  ", "XX   ", "X    "]
-# The mouse pointer: black with a white rim, so it shows on black and on white.
+# The mouse pointer. Solid: on the move each place it passes gets one short push of ink, and a thin outline would hardly show.
 POINTER = [
     "X          ",
     "XX         ",
-    "XoX        ",
-    "XooX       ",
-    "XoooX      ",
-    "XooooX     ",
-    "XoooooX    ",
-    "XooooooX   ",
-    "XoooooooX  ",
-    "XooooXXXXX ",
-    "XooXooX    ",
-    "XoX XooX   ",
-    "XX  XooX   ",
-    "X    XooX  ",
-    "     XooX  ",
+    "XXX        ",
+    "XXXX       ",
+    "XXXXX      ",
+    "XXXXXX     ",
+    "XXXXXXX    ",
+    "XXXXXXXX   ",
+    "XXXXXXXXX  ",
+    "XXXXXXXXXX ",
+    "XXXXXXX    ",
+    "XXX XXXX   ",
+    "XX  XXXX   ",
+    "X    XXXX  ",
+    "     XXXX  ",
     "      XX   ",
 ]
 CLOSE_BOX = ["XXXXXXXXX", "XoooooooX", "XoXoooXoX", "XooXoXooX", "XoooXoooX", "XooXoXooX",
@@ -256,6 +257,32 @@ def sprite(img, rows, x, y, scale=2, invert=False):
                     xx, yy = x + rx * scale + dx, y + ry * scale + dy
                     if 0 <= xx < w and 0 <= yy < h:
                         px[xx, yy] = v
+
+
+class Pointer:
+    """The mouse pointer, put on top of a finished picture (rows of bools, True for white): black with a white rim, or
+    the other way round where it's dark."""
+
+    def __init__(self):
+        arrow = np.array([[c == "X" for c in row] for row in POINTER])
+        self.arrow = np.pad(arrow, 1)                         # the rim starts a dot outside the tip
+        fat = np.zeros_like(self.arrow)
+        for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+            fat |= np.roll(self.arrow, (dy, dx), (0, 1))
+        self.rim = fat & ~self.arrow
+        self.white = False
+
+    def stamp(self, mono, x, y):
+        """With the tip at x, y."""
+        h, w = self.arrow.shape
+        x, y = x - 1, y - 1
+        x0, y0, x1, y1 = max(0, x), max(0, y), min(mono.shape[1], x + w), min(mono.shape[0], y + h)
+        if x0 >= x1 or y0 >= y1:
+            return
+        under, part = mono[y0:y1, x0:x1], (slice(y0 - y, y1 - y), slice(x0 - x, x1 - x))
+        self.white = bool(under.mean() < (0.6 if self.white else 0.4))       # it takes more than a dot or two to change its mind
+        under[self.rim[part]] = not self.white
+        under[self.arrow[part]] = self.white
 
 
 def static(img, box, seed=7, ink=B, density=0.42):

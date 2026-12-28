@@ -43,7 +43,7 @@ There are two images: **shell** (Pi OS Lite plus the ghostpios shell, the small 
 
 ghostink draws every frame of the shell itself, in pure black and white, sized to the panel. Nothing animates, nothing blinks, so the panel only refreshes when something you did changed the picture. Most actions are a single fast partial refresh.
 
-A keyboard is all you need. A game controller works too, USB or Bluetooth: the pad is the arrows, the bottom button is Enter and the right one Esc. So does a mouse: click icons, tabs and menu items, a window's **[x]** to close it or **[_]** to tuck it away and go home; right-click outside a window for the ghost menu; the wheel scrolls lists and turns reader pages. In lists, click once to pick and again to open (e-paper is too slow for double-clicks). The pointer hides while you type. Each move costs a quick partial refresh, so it hops rather than glides; `mouse_speed` in `ghostink.txt` sets how far.
+A keyboard is all you need. A game controller works too, USB or Bluetooth: the pad is the arrows, the bottom button is Enter and the right one Esc. So does a mouse: click icons, tabs and menu items, a window's **[x]** to close it or **[_]** to tuck it away and go home; right-click outside a window for the ghost menu; the wheel scrolls lists and turns reader pages. In lists, click once to pick and again to open (e-paper is too slow for double-clicks). The pointer hides while you type. On the 4.2" V2 it [keeps up with your hand](#the-pointer); on other panels each move costs a quick partial refresh, so it hops. `mouse_speed` in `ghostink.txt` sets how far.
 
 **No keyboard yet?** Click **BT** at the top of any screen and pair one without typing a thing. [More below](#bluetooth).
 
@@ -574,13 +574,26 @@ Each panel gets its own private copy of Waveshare's driver with its own pins, so
 
 If the panel stops answering (a loose BUSY wire, say), ghostink exits with a clear message instead of hanging.
 
+### The pointer
+
+A partial refresh takes most e-paper around half a second, so a pointer drawn that way hops from one place it's been to the next. On the Waveshare 4.2" V2 the shell borrows a trick from Doom for as long as the mouse is in use. The drive voltages stay on, the ink gets a short push about 20 times a second, and where the pointer is gets looked up just before each one. Whatever else changes in the meantime (a menu, a window, a line lighting up) goes up the same way, so a click shows at once. When most of the page changes it gets one quick blink, about a third of a second, instead of a full refresh. Four seconds after you let go of the mouse the panel gets its own settings back, and both of the controller's memories are set to what's on the glass, so the next ordinary refresh carries on from there. There's no flash on the way in or on the way out.
+
+- **How it looks**: a solid arrow, black on paper and white on black. On the move it's grey, since each place it passes gets one push of the five it takes to go all the way. It firms up as you slow down.
+- **How it knows your panel**: from the speed test, Doom or Game Boo, if you've run one of them. If not, it goes by the panel it was written on. Either way it times its first push. A panel that isn't doing what it was told gets a full refresh and one more careful try, and after that ordinary refreshes until the next restart.
+- **Wear**: only the dots the pointer's leaving or reaching are pushed, and every push is paid back by an equal one the other way. Each second of pushing counts as one partial refresh towards the next clean-up, and so does each new screen. Ten minutes of pushing earns a full refresh, if nothing else has asked for one by then.
+- **Switching it off**: Apps → *Panel speed test*, and click the switch next to **QUICK POINTER** (or press P). Or `pointer = plain` in `ghostink.txt`.
+
+On a simulated controller with a real panel's timings, a moving pointer went from one new place a second, nearly a second behind the hand, to 21 a second and less than a tenth of a second behind. New in v0.17.1, and not seen on a real panel yet. It's in `ghostink/glide.py`.
+
+Other panels do better than they did, too: whatever the mouse does is drawn right away, without waiting for you to stop, and the full refresh that's due every `full_every` partials holds off while it's only the pointer that's moving.
+
 ### Panel speed test (4.2" V2 only)
 
 Apps → *Panel speed test* finds out how fast your panel can go before the picture turns to soup. It takes about five minutes: it prints an arrow and asks which way it points, walks you down the same corridor at eight settings, asks how each one looked, and keeps the answers in `~/.local/share/ghostink/speedtest.json`.
 
 It loads its own timing table into the controller, the way Waveshare's 4-gray mode does, and pushes the ink in shorter bursts than a normal refresh. Waveshare's driver switches the drive voltages on again for every refresh, which on the first real panel it met cost 95 ms a time, twice as long as the push. Now they're switched on once and left on, if timing the chip shows that it allows that; if not, it goes the long way round. The voltages are left exactly as Waveshare's driver sets them, every push is paid back by an equal one the other way, the data line stays within the controller's 20 MHz rating, and there's a limit on the total. Esc stops it at any point, and however it ends the panel is reset to its own settings and scrubbed. It's still harder on the ink than reading a book. How it works is written up in `ghostink/panels/turbo.py`.
 
-Live Doom and Game Boo use the same driver. From v0.17.0 it doesn't stand about while a push is going: the next page is worked out in the meantime, and the buttons aren't read until the last moment there's time for that, so what you've just pressed counts.
+Live Doom, Game Boo and [the pointer](#the-pointer) use the same driver. From v0.17.0 it doesn't stand about while a push is going: the next page is worked out in the meantime, and the buttons aren't read until the last moment there's time for that, so what you've just pressed counts.
 
 Two things about it were wrong until v0.16.1, and it took a video of a real panel to show them:
 
@@ -599,6 +612,7 @@ full_every = 40
 idle_cleanup_s = 45
 sleep_after_s = 120
 dither = auto             # off / bayer / fs
+pointer = quick           # keeps up with your hand, on the 4.2" V2; or plain
 home = launcher           # or town, icons
 home_art = auto           # or first_contact, midnight_matinee, rain_check, whale_frequency
 terminal = dark           # or paper
@@ -654,6 +668,7 @@ Tests:
 - `tests/test_deck.py`: the shared look: how much of the panel an app gets, black and paper screens, what stays as drawn (faces, card art, QR codes), the parts bay by arrows and by two buttons, and that home to a black screen stays a quick refresh
 - `tests/test_launcher.py`, `tests/test_sleep_frame.py`: the launcher and menu at nine sizes, and the last frame before the panel sleeps
 - `tests/test_turbo.py`: the panel speed test on a simulated controller, through Waveshare's real driver: every way round the chip might be, whether or not it lets the drive stay on and swaps its memories, every finished picture right to the dot, no voltage touched, every push paid back, and the panel put right however it ends
+- `tests/test_glide.py`: the quick pointer, on the same simulated controller with the whole shell in front of it: how soon and how often it moves, the ink right to the dot whenever it's had time to finish, whichever way up the panel is, clicks and windows on the way, going back to ordinary refreshes without a flash, games and sleep cutting in, controllers that won't do it, and sixty things at random
 - `tests/test_boo.py`: Game Boo, with Lights Out doing most of the work: a bot wins it, prints the certificate, and checks the page against the map as it goes. Cartridges, saves (old ones, damaged ones), photographs byte for byte against Waveshare's driver, controllers, live on the simulated controller, and a move at a time on seven sizes of panel. With `BOO_ROMS=/folder/with/game-boy-test-roms` it also runs the hardware tests and compares pictures dot for dot
 - `tests/test_super.py`: Game Boo's Super Nintendo, with Lights On doing most of the work: a bot lights every lamp, and the page is checked as it goes (the layers sorted out, the score dot for dot, nothing drawn during a fade, nobody blinking). Looking ahead leaves the game exactly as it was, all twelve buttons get there, cartridges wired every which way, the folder on the card (never written to), damaged saves turned down, live on the simulated controller, and a move at a time at four sizes. Building the console takes most of the time
 - `tests/test_doom.py`: Doom from fetching the levels to the end of the game, against a pretend engine: built and rebuilt, saves, dying, the pause page, played live on the simulated controller (the ink has to end up exactly right), and a move at a time on seven sizes of panel. With `FREEDOOM=/folder/with/the/wads` it also builds the real engine and plays that

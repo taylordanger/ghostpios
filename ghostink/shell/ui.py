@@ -31,7 +31,7 @@ from PIL import Image, ImageDraw
 
 from . import gfx
 from .apps import APP_TYPES, NotesApp, ReaderApp, TerminalApp
-from .gfx import (B, CURSOR, F12, F12B, F14B, HEART_S, HEART_S_EMPTY, ICONS, MENU_S, MINI_GHOST, POINTER,
+from .gfx import (B, CURSOR, F12, F12B, F14B, HEART_S, HEART_S_EMPTY, ICONS, MENU_S, MINI_GHOST,
                   WIFI_S, Wt, ghost_pose, sprite)
 from . import afterhours, clock, deck, kana, launcher, pocket, town
 from .pet import Pet, Sprites, draw_ghost
@@ -95,6 +95,9 @@ class Shell:
         # mouse
         self.px, self.py = self.W / 2, self.H / 2
         self.pointer_on = False
+        self.pointed = [True, True]    # does each screen's latest frame want the pointer on top? (see ShellSource)
+        self.moused = [0.0, 0.0]       # when the mouse last did anything on each
+        self._over = None              # the app under the pointer
         self.mouse_speed = float(getattr(cfg, "mouse_speed", 0.6) or 0.6)
         self.drag = None               # (app, content box) that got the button press
         self.hits = {}                 # clickable areas from the last render
@@ -689,6 +692,26 @@ class Shell:
     def _next_home(self):
         return HOME_STYLES[(HOME_STYLES.index(self.home_style) + 1) % len(HOME_STYLES)]
 
+    def quick_pointer(self):
+        """Does the pointer keep up with your hand (glide.py)? None if this panel can't."""
+        if getattr(self.mirror, "glide", None) is None:
+            return None
+        return str(getattr(self.cfg, "pointer", "quick")).lower() != "plain"
+
+    def switch_pointer(self):
+        self.cfg.pointer = "plain" if self.quick_pointer() else "quick"
+        self._keep(pointer=self.cfg.pointer)
+        self.dirty()
+
+    @staticmethod
+    def _keep(**settings):
+        """Remember a setting."""
+        from .. import config as configmod
+        try:
+            configmod.save_state(settings)
+        except OSError as exc:
+            log.info("couldn't keep %s: %s", settings, exc)
+
     def run_action(self, action):
         self.menu = False
         if action.startswith("open:"):
@@ -703,11 +726,7 @@ class Shell:
             self.exorcise()
         elif action == "home-style":
             self.home_style = self._next_home()
-            from .. import config as configmod
-            try:
-                configmod.save_state({"home": self.home_style})
-            except OSError as exc:
-                log.info("couldn't keep the home style: %s", exc)
+            self._keep(home=self.home_style)
             self.go_home()
         elif action == "sleep":
             self.say(["Panel's asleep.", "The picture stays.", "Press any key."], seconds=3600)
@@ -877,6 +896,7 @@ class Shell:
             self.sleepy = False
             self.dirty()
         if ev.kind in ("move", "abs"):
+            was, screen, sel = self.pointer(self.pscreen), self.pscreen, self.menu_sel
             if ev.kind == "move":
                 self._move_pointer(ev.dx * self.mouse_speed, ev.dy * self.mouse_speed)
             else:
@@ -891,20 +911,27 @@ class Shell:
                     if self._inside(box, self.px, self.py):
                         self.menu_sel = i
                         break
-            self.dirty()
+            # The pointer itself goes on top of the frame when the panel wants it, so moving it isn't a reason to draw
+            # another. Something lighting up underneath is.
             x, y = int(self.px), int(self.py)
+            app, over = None, self._over
             if self.drag:
                 app, cb = self.drag
-                if app.mouse("move", x - cb[0], y - cb[1]):
-                    self.dirty()
             else:
                 pane = self._pane_at(x, y, self.pscreen)
                 if pane and self._inside(pane["content"], x, y):
-                    cb = pane["content"]
-                    pane["app"].mouse("move", x - cb[0], y - cb[1])
+                    app, cb = pane["app"], pane["content"]
+                self._over = app
+            if (app is not None and app.mouse("move", x - cb[0], y - cb[1])) or self._over is not over or self.menu_sel != sel:
+                self.dirty()
+            if screen != self.pscreen:
+                self._mousing(screen)
+            if self.pointer(self.pscreen) != was:             # a mouse that can't sit still isn't always going anywhere
+                self._mousing(self.pscreen)
             return
         x, y = int(self.px), int(self.py)
         self.pointer_on = True
+        self._mousing(self.pscreen)
         if ev.kind == "wheel":
             if self.menu:
                 pos = MENU_ROWS.index(self.menu_sel)
@@ -937,6 +964,19 @@ class Shell:
         else:
             self._click(x, y, ev.button)
         self.dirty()
+
+    def pointer(self, screen=0):
+        """Where the pointer's tip is, if it's on this screen and there's anything to point at."""
+        if not self.pointer_on or self.pscreen != screen or not self.pointed[screen]:
+            return None
+        return int(self.px), int(self.py)
+
+    def _mousing(self, screen):
+        """The mouse did something: the panel shouldn't dawdle."""
+        self.moused[screen] = time.monotonic()
+        mirror = self.mirror2 if screen else self.mirror
+        if mirror is not None:
+            mirror.poke()
 
     def _move_pointer(self, dx, dy):
         sizes = {0: (self.W, self.H), 1: (self.W2, self.H2)}
@@ -1166,10 +1206,12 @@ class Shell:
                 self.img = art
                 self.frame_no += 1
                 n = self.frame_no
+                self.pointed[0] = False
             if self.reel is not None:
                 self.reel.drawn(n, time.monotonic())
             if self.second:
                 self._render2()
+            self._show()
             return
         img = Image.new("1", (self.W, self.H), Wt)
         d = ImageDraw.Draw(img)
@@ -1181,8 +1223,6 @@ class Shell:
                                            "left" if self.side == "right" else "right", (self.W2, self.H2))
             if self.toast:
                 gfx.dialogue(img, d, (self.W - 216, self.H - 72, self.W - 10, self.H - 16), "GHOSTIE", self.toast)
-            if self.pointer_on and self.pscreen == 0:
-                sprite(img, POINTER, int(self.px), int(self.py), scale=1)
         else:
             img.paste(self.bg, (0, 0))
             if self._at_home():
@@ -1201,16 +1241,21 @@ class Shell:
                 self.hits["confirm"] = self._draw_alert(img, d, "warning", self.confirm[0],
                                                         ["Enter or YES: do it.", "Esc or a click", "elsewhere: don't."],
                                                         "YES")
-            if self.pointer_on and self.pscreen == 0:
-                sprite(img, POINTER, int(self.px), int(self.py), scale=1)
         with self.lock:
             self.img = img
             self.frame_no += 1
+            self.pointed[0] = not self.exorcise_until
             if self.clean_next and self.mirror is not None:      # only now: any sooner and the panel would
                 self.mirror.request_full()                       # flash the old picture again
             self.clean_next = False
         if self.second:
             self._render2()
+        self._show()
+
+    def _show(self):
+        """There's a new frame up."""
+        for m in self._mirrors():
+            m.poke()
 
     # -- second panel ------------------------------------------------------------
     def _render2(self):
@@ -1228,8 +1273,6 @@ class Shell:
             self._draw_s2_window(img, d)
         else:
             self._draw_status(img, d, (W, H))
-        if self.pointer_on and self.pscreen == 1:
-            sprite(img, POINTER, int(self.px), int(self.py), scale=1)
         with self.lock:
             self.img2 = img
             self.frame_no2 += 1
@@ -1749,34 +1792,51 @@ def rest_card(size, second=False, battery=False, sprites=None):
 
 
 class ShellSource:
-    """Frame source for the Mirror: the shell's latest frame as pixels."""
+    """Frame source for the Mirror: the shell's latest frame, with the mouse pointer on top of it."""
     shifts = [(0xFF0000, 16), (0x00FF00, 8), (0x0000FF, 0)]
     ready = True   # no need to wait for a first draw: push the first frame right away
 
     @property
     def tag(self):
-        """The shell frame number of the pixels raw() last returned."""
-        return self._cache[0]
+        """The shell frame number of the last picture handed over."""
+        return self._key[0]
+
+    @property
+    def moused(self):
+        """When the mouse last did anything on this screen (time.monotonic)."""
+        return self.shell.moused[self.screen] if hasattr(self.shell, "moused") else 0.0
 
     def __init__(self, shell, screen=0):
         self.shell = shell
         self.screen = screen
         self.size = (shell.W2, shell.H2) if screen == 1 else (shell.W, shell.H)
-        self._cache = (None, None)
+        self.point = gfx.Pointer()
+        self._frame = (None, None)
+        self._key, self._mono = (None, None, None), None
+        self._raw = (None, None)
+
+    def mono(self):
+        """The picture as it is this moment: rows of bools, True for white. The same one again if nothing's changed."""
+        shell = self.shell
+        with shell.lock:
+            n, img = (shell.frame_no2, shell.img2) if self.screen == 1 else (shell.frame_no, shell.img)
+            turned = getattr(shell, "turned", False)           # (the first-boot form has no senses, and no mouse)
+            at = shell.pointer(self.screen) if hasattr(shell, "pointer") else None
+        if n != self._frame[0]:
+            self._frame = n, np.asarray(img, dtype=bool)
+        if (n, turned, at) != self._key:
+            mono = self._frame[1]
+            if at is not None:
+                mono = mono.copy()
+                self.point.stamp(mono, *at)
+            self._key, self._mono = (n, turned, at), mono[::-1, ::-1] if turned else mono             # held upside down
+        return self._mono
 
     def raw(self):
-        with self.shell.lock:
-            if self.screen == 1:
-                n, img = self.shell.frame_no2, self.shell.img2
-            else:
-                n, img = self.shell.frame_no, self.shell.img
-            turned = getattr(self.shell, "turned", False)      # (the first-boot form has no senses)
-        if self._cache[0] != n:
-            arr = np.asarray(img, dtype=bool)
-            if turned:                              # held upside down
-                arr = arr[::-1, ::-1]
-            self._cache = (n, np.where(arr, np.uint32(0xFFFFFF), np.uint32(0)))
-        return self._cache[1]
+        mono = self.mono()
+        if self._raw[0] is not mono:
+            self._raw = mono, np.where(mono, np.uint32(0xFFFFFF), np.uint32(0))
+        return self._raw[1]
 
     def gray(self, raw=None):
         from ..xserver import pixels_to_gray

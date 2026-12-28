@@ -194,6 +194,8 @@ class ShellBackend:
         return ShellSource(self.shell)
 
     def attach(self, mirror):
+        from . import glide
+        mirror.glide = glide.fit(mirror.panel)
         self.shell.mirror = mirror
         self.shell.dirty()
 

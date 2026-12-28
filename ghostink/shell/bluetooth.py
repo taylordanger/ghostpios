@@ -249,7 +249,13 @@ class BluetoothApp(App):
             return False
         return True
 
+    def _on(self, x, y):
+        """Everything at this spot that lights up."""
+        return [key for (x0, y0, x1, y1), key, _ in self._things if x0 <= x <= x1 and y0 <= y <= y1]
+
     def mouse(self, kind, x, y, button=""):
+        if kind == "move":                                            # is it something else that ought to be lit now?
+            return not self.shell.menu and self._on(x, y) != self._was_on
         if kind != "down" or button != "left":
             return False
         things = self._things
@@ -297,6 +303,7 @@ class BluetoothApp(App):
             self.card = None
             screen, fn = "list", lambda: self._list(img, d, box, small)
         fn()
+        self._was_on = self._on(*self._at) if self._at else []
         if screen != self._screen:                                    # clicks for what was here before go nowhere
             self._screen, self._was, self._changed_at, self.sel = screen, None, time.monotonic(), None
             if not screen.startswith("ask"):

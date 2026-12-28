@@ -13,6 +13,9 @@ how a quick refresh that only sends the new picture still knows the old one.
 For two versions this file didn't, and the tests passed while a real panel
 filled up with other people's rectangles. `swaps=False` for one that doesn't.
 
+Its own quick refresh moves only the dots that differ between the two memories,
+so somebody who leaves the wrong picture in one of them can see it.
+
 Anything a careful driver shouldn't do is written down in `sins`.
 """
 
@@ -28,18 +31,19 @@ WINDOW = {0x44: 2, 0x45: 4, 0x4E: 1, 0x4F: 2}                                   
 
 class Chip:
     def __init__(self, plus_black=True, backwards=True, rate_works=True, dead_ms=25, quick_ms=4, quick="yes",
-                 black_ms=130, waste_ms=0, full_s=0.02, swaps=True):
+                 black_ms=130, waste_ms=0, full_s=0.02, partial_s=0.02, swaps=True):
         self.plus_black, self.backwards, self.rate_works, self.quick = plus_black, backwards, rate_works, quick
-        self.dead, self.quick_dead, self.black_ms, self.full_s = dead_ms / 1000, quick_ms / 1000, black_ms, full_s
+        self.dead, self.quick_dead, self.black_ms = dead_ms / 1000, quick_ms / 1000, black_ms
+        self.full_s, self.partial_s = full_s, partial_s
         self.waste_ms = waste_ms                                 # of every push, before the ink gets going
         self.swaps = swaps                                       # the two memories change places after every push
         self.ink = np.zeros((H, W), np.float32)                  # 0 white, 1 black
-        self.charge = np.zeros((H, W), np.float32)               # ms of push, signed, since the last full refresh
+        self.charge = np.zeros((H, W), np.float32)               # ms of push, signed, since the chip last moved that dot itself
         self.ram = {0x24: np.full((H, W // 8), 255, np.uint8), 0x26: np.full((H, W // 8), 255, np.uint8)}
         self.cmd, self.args, self.dc = None, [], 1
         self.busy_until, self.deaf = 0.0, False
         self.seq = 0
-        self.sins, self.fulls, self.shows, self.speeds = [], [], 0, []
+        self.sins, self.fulls, self.partials, self.shows, self.speeds = [], [], 0, 0, []
         self.sent = 0                                            # bytes of picture
         self.switched_on = 0
         self.stuck = False
@@ -130,12 +134,24 @@ class Chip:
         elif self.seq == 0x83:
             self.powered = False
             self._busy(0.004)
-        elif self.seq in (0xF7, 0xFF):                           # its own table, out of its own memory
+        elif self.seq == 0xF7:                                   # its own table, out of its own memory
             self.lut = None
             self.ink = (~self.bits(0x24)).astype(np.float32)
             self.charge[:] = 0
             self.fulls.append(self.bits(0x24))
             self._busy(self.full_s)
+        elif self.seq == 0xFF:                                   # the quick one
+            self.lut = None
+            new = ~self.bits(0x24)
+            moved = new == self.bits(0x26)
+            self.ink[moved] = new[moved]
+            self.charge[moved] = 0                               # it brought them back: that's them even, near enough
+            self.partials += 1
+            self._busy(self.partial_s)
+            if self.swaps:
+                self.ram[0x24], self.ram[0x26] = self.ram[0x26], self.ram[0x24]
+            else:
+                self.ram[0x26] = self.ram[0x24].copy()
         elif self.seq in (0x0C, 0xCC, 0xCF):
             if self.lut is None:
                 self.sins.append("showed by a table it hasn't got")

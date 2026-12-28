@@ -18,7 +18,7 @@ class SleepFrameTest(unittest.TestCase):
         before = np.zeros((8, 8), dtype=np.uint8)
         after = np.full_like(before, 255)
         panel = Mock(awake=True, supports_partial=True)
-        source = Mock(ready=True)
+        source = Mock(ready=True, moused=0.0)
         source.gray.side_effect = lambda raw: raw
         mirror = Mirror(source, panel, 0, Config(settle_ms=0, poll_ms=0))
         order = []
