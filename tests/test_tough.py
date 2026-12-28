@@ -572,21 +572,26 @@ check("one from after is, once, even if it can't be cleared away", len(went) == 
 os.kill = os_kill
 
 # --- closing a terminal ---------------------------------------------------------------------------------------------------------------------------------------------
+# Bash won't go while it's asking you something ("Display all 1943 possibilities?"). Nor will this, ever.
+put(HOME + "/stubborn", "#!/bin/sh\ntrap '' HUP TERM INT\necho staying put\nwhile :; do sleep 0.2; done\n")
+os.chmod(HOME + "/stubborn", 0o755)
+was, os.environ["SHELL"] = os.environ.get("SHELL"), HOME + "/stubborn"
 sh = shell()
 t = sh.open_app("terminal")
-until = time.time() + 15
-while time.time() < until and not any("$" in ln or "#" in ln for ln in t.screen.display):
+until = time.time() + 20
+while time.time() < until and not any("staying put" in ln for ln in t.screen.display):
     time.sleep(0.05)
-time.sleep(0.3)
-for _ in range(2):
-    sh.handle(KeyEvent(0, "tab", None))
-until = time.time() + 10
-while time.time() < until and not any("possibilities" in ln for ln in t.screen.display):
-    time.sleep(0.05)
-check("bash is asking something", any("possibilities" in ln for ln in t.screen.display), [ln for ln in t.screen.display if ln.strip()][-2:])
-env = open(f"/proc/{t.pid}/environ", "rb").read()
+check("there's something in a terminal that won't be told", any("staying put" in ln for ln in t.screen.display), [ln for ln in t.screen.display if ln.strip()][-2:])
+os.kill(t.pid, 15)
+os.kill(t.pid, 1)
+time.sleep(0.5)
+check("(it really won't)", not t.gone.is_set() and os.path.exists(f"/proc/{t.pid}"))
 sh.close_active()
-check("it goes when its window does, all the same", t.gone.wait(6))
+check("it goes when its window does, all the same", t.gone.wait(10))
+if was:
+    os.environ["SHELL"] = was
+else:
+    del os.environ["SHELL"]
 os.environ["PYTHONPATH"] = BASE
 check("your programs aren't told to look for Python modules in ours", "PYTHONPATH" not in alive.outside() and alive.outside(X="1")["X"] == "1")
 os.environ["PYTHONPATH"] = "/somewhere/of/yours"

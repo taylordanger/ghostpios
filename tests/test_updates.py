@@ -238,6 +238,12 @@ for what, extra in (("a file with .. in its name", [(tarfile.TarInfo("ghostpios-
     PAGES[url] = tarball("0.19.0", extra=extra)
     said = fetched(nosum)
     check(f"{what} doesn't get out of the folder", not os.path.exists(target) and ("damaged" in said or not os.path.exists(os.path.join(said, "pw"))), said)
+PAGES[url] = tarball("0.19.0", extra=[link("ghostpios-x/docs/latest", "../ghostink/__init__.py"), link("ghostpios-x/way-out", "../../.."), link("ghostpios-x/etc", "/etc"),
+                                      (tarfile.TarInfo("ghostpios-x/docs/a.txt"), b"a")])
+tree = fetched(nosum)
+check("a link to something of its own is only a link", os.path.islink(tree + "/docs/latest") and get(tree + "/docs/latest") == get(tree + "/ghostink/__init__.py"), tree)
+check("the ones that lead outside aren't there", not os.path.lexists(tree + "/way-out") and not os.path.lexists(tree + "/etc") and get(tree + "/docs/a.txt") == "a")
+check("programs can still be run, and nothing else can", os.stat(tree + "/install.sh").st_mode & 0o777 == 0o755 and os.stat(tree + "/docs/a.txt").st_mode & 0o777 == 0o644)
 PAGES[url] = tarball("0.19.0", commit=A)
 check("the wrong commit", "not the" in fetched(update.Offer("main", "0.19.0", HERE + url, commit=B)))
 PAGES[url] = tarball("0.19.0")
@@ -305,6 +311,11 @@ released()
 PAGES[url] = tarball("0.19.0") + b"x"
 code, said = ghostink_update()
 check("a bad download gets nowhere near install.sh", code == 1 and "checksum" in said and "Nothing's been changed" in said and get(HOME + "/installed") is None, said)
+released(data=tarball("0.19.0", install=SAYS % 0))
+unpack, update._unpack = update._unpack, lambda tar, into: tar.extractall(into, mistake="ours")
+code, said = ghostink_update()
+update._unpack = unpack
+check("if it's the updater that's broken, it says how to do without it", code == 1 and "fell over" in said and "install.sh" in said and "Traceback" not in said and get(HOME + "/installed") is None, said)
 api, update.API = update.API, "http://127.0.0.1:9"
 code, said = ghostink_update()
 check("offline: one line, no traceback", code == 1 and "Couldn't find out" in said and len(said.splitlines()) == 2, said)

@@ -513,6 +513,12 @@ It's careful about it:
 
 **GO BACK TO...** in the same window swaps them round whenever you like. So does `ghostink update --back`, over SSH. Doing it again brings you forward. An update wants 150 MB free on the card while it works, and gives most of it back.
 
+If it's the updater itself that's broken, this does the same thing without it. (v0.18.0's was, on Raspberry Pi OS Bookworm.)
+
+```sh
+curl -fsSL https://github.com/taylordanger/ghostpios/archive/refs/heads/main.tar.gz | tar xz && sudo bash ghostpios-main/install.sh && touch /tmp/ghostink-restart
+```
+
 ## When something's wrong
 
 The idea is that there's always a picture, and that it says what to do.

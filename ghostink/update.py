@@ -34,9 +34,10 @@ log = logging.getLogger("ghostink.update")
 REPO = "taylordanger/ghostpios"
 API = f"https://api.github.com/repos/{REPO}"
 GITHUB = f"https://github.com/{REPO}"
+RESTART_FLAG = "/tmp/ghostink-restart"       # the shell looks out for this, and starts again
+BY_HAND = f"curl -fsSL {GITHUB}/archive/refs/heads/main.tar.gz | tar xz && sudo bash ghostpios-main/install.sh && touch {RESTART_FLAG}"
 RAW = f"https://raw.githubusercontent.com/{REPO}"
 UA = f"ghostpios/{__version__} ({GITHUB})"
-RESTART_FLAG = "/tmp/ghostink-restart"       # the shell looks out for this, and starts again
 MOST = 200_000_000                           # nothing we'd want is anywhere near this big
 ROOM = 150_000_000                           # what has to be free on the card to be putting versions together
 
@@ -200,7 +201,7 @@ def fetch(offer, folder, say=lambda text: None):
     try:
         with tarfile.open(path, "r:gz") as tar:
             commit = tar.pax_headers.get("comment", "")
-            tar.extractall(into, filter="data")             # nothing gets to land outside the folder
+            _unpack(tar, into)
     except (tarfile.TarError, OSError, EOFError) as exc:
         raise Trouble(f"The download was damaged on the way ({exc}). Try again.") from exc
     inside = [os.path.join(into, n) for n in os.listdir(into)]
@@ -211,6 +212,30 @@ def fetch(offer, folder, say=lambda text: None):
     if number(got) != number(offer.version) or (offer.commit and commit and commit != offer.commit):
         raise Trouble(f"What arrived is {got}, not the {offer.version} that was asked for.")
     return tree
+
+
+def _unpack(tar, into):
+    """Files and folders first and links after, so there's never a link to be led astray by, and nothing gets to land
+    outside. (Python can do this by itself from 3.11.4 on. Raspberry Pi OS Bookworm has 3.11.2.)"""
+    top, links = os.path.realpath(into), []
+    for m in tar:
+        to = os.path.normpath(os.path.join(top, m.name))
+        if not (to + "/").startswith(top + "/"):
+            raise tarfile.TarError(f"{m.name} would land outside its folder")
+        if m.isdir():
+            os.makedirs(to, exist_ok=True)
+        elif m.isreg():
+            os.makedirs(os.path.dirname(to), exist_ok=True)
+            with tar.extractfile(m) as src, open(to, "wb") as out:
+                shutil.copyfileobj(src, out)
+            os.chmod(to, 0o755 if m.mode & 0o100 else 0o644)
+        elif m.issym():
+            links.append((to, m.linkname))
+    for to, where in links:
+        home = os.path.dirname(to)
+        aim = os.path.normpath(os.path.join(home, where))
+        if (aim + "/").startswith(top + "/") and os.path.realpath(home) == home and os.path.isdir(home) and not os.path.lexists(to):
+            os.symlink(where, to)
 
 
 def _version_in(tree):
@@ -275,6 +300,9 @@ def command(args, cfg):
             return status
     except Trouble as exc:
         print(f"\n{exc}\nNothing's been changed.")
+        return 1
+    except Exception as exc:  # noqa: BLE001  whatever it was, there has to be another way in
+        print(f"\nThe updater itself fell over: {alive.explain(exc)}\nNothing's been changed. This does the same thing without it:\n\n  {BY_HAND}")
         return 1
     finally:
         shutil.rmtree(folder, ignore_errors=True)
