@@ -10,7 +10,11 @@
 
 The power of Raspberry Pi OS, reimagined as a handcrafted, one-bit desktop for pocket computers, digital notebooks, field terminals and wonderfully strange DIY devices.
 
-[**Get started**](#get-started) · [**Explore the desktop**](#the-ghostpios-experience) · [**Hardware**](#supported-panels) · [**Documentation**](GUIDE.md)
+[![Development version: v0.18.1](https://img.shields.io/badge/main-v0.18.1-75DDB2?style=flat-square)](ghostink/__init__.py)
+
+[**Get GhostPiOS**](#get-started) · [**Official website**](https://taylordanger.github.io/ghostpios/) · [**Explore the desktop**](#the-ghostpios-experience) · [**Documentation**](GUIDE.md)
+
+[Releases & downloads](https://github.com/taylordanger/ghostpios/releases) · [Supported hardware](#supported-panels)
 
 <img src="docs/shell-simulated.png" alt="GhostPiOS home launcher on a simulated 400 × 300 e-paper panel" width="640">
 
@@ -34,6 +38,7 @@ It is not a new Linux distribution built from scratch. Underneath the custom she
 | No constant animation or unnecessary redraws | A curated suite of reading, writing and maker tools |
 | Optional dual-panel workspace | Familiar Linux packages and a real Bash terminal |
 | A display that retains its last image when asleep | A distinctive haunted world woven through the desktop |
+| Experimental fast pointer on the 4.2" V2 | Built-in updates with recovery and rollback |
 
 ## The GhostPiOS experience
 
@@ -44,6 +49,18 @@ It is not a new Linux distribution built from scratch. Underneath the custom she
 ### A desktop with a personality
 
 Three homes, one world: choose the portrait-based launcher, an icon grid, or Port Signal, a little town where buildings open apps. The interface is made for monochrome displays, from bitmap typography to the dark cockpit and paper-white reading surfaces.
+
+### A desktop you can control your way
+
+<div align="center">
+<img src="docs/bluetooth-simulated.png" alt="Mouse-driven Bluetooth pairing, from the home screen to a connected keyboard, in simulation" width="820">
+</div>
+
+Pair Bluetooth keyboards, mice and controllers right from the shell. Click **BT** on any screen to discover devices, pair and reconnect, or forget a device. You can even pair a keyboard using only a mouse.
+
+On the Waveshare 4.2" V2, the experimental quick pointer uses short ink refreshes to make menus, clicks and mouse movement more responsive. In a controller simulation with realistic panel timing, it reached about 21 pointer updates per second, with less than a tenth of a second of lag. Real-panel validation is still pending.
+
+[Bluetooth setup](GUIDE.md#bluetooth) · [Quick pointer and refresh behavior](GUIDE.md#the-pointer)
 
 ### Read. Write. Make.
 
@@ -86,17 +103,44 @@ Use a second e-paper panel as a status display, another workspace, or the facing
 <img src="docs/ghostie-moods.png" alt="Ghostie mascot showing different moods" width="620">
 </div>
 
-Ghostie lives on your desktop. Feed it, play with it, and discover a hidden world in the apps you use. **Dead Air Trading Club** is a collectible card game, **The Sixth Light** is its story adventure, and **Game Boo** brings compatible Game Boy cartridges to ink. There's also experimental Doom support using Freedoom levels.
+Ghostie lives on your desktop. Feed it, play with it, and discover a hidden world in the apps you use. **Dead Air Trading Club** is a collectible card game, **The Sixth Light** is its story adventure, and **Game Boo** brings compatible Game Boy, Game Boy Color and Super Nintendo cartridges to ink. There's also experimental Doom support using Freedoom levels.
 
 <div align="center">
 <img src="docs/sixth-light-simulated.png" alt="The Sixth Light island adventure and rooms shown in simulation" width="820">
 </div>
 
-[Explore games and Ghostie](GUIDE.md#games)
+<div align="center">
+<img src="docs/superboo-simulated.png" alt="Game Boo's Super Nintendo shelf and original Lights On game on a simulated e-paper panel" width="820">
+</div>
+
+Bring your own legally obtained cartridges as ROM files in the `roms` folder on the SD card, or try the included original games **Lights Out** and **Lights On**. Game Boo uses ink-aware graphics and experimental fast refreshes for live play on the 4.2" V2; other supported game-sized panels use step-based play. Game Boy driver fixes have been checked on a real panel; Super Nintendo support is currently simulation-tested.
+
+[Explore games and Ghostie](GUIDE.md#games) · [Game Boo and your own cartridges](GUIDE.md#game-boo)
+
+## Update with confidence
+
+<div align="center">
+<img src="docs/safe-mode-simulated.png" alt="GhostPiOS safe mode showing an error and recovery choices in simulation" width="400">
+</div>
+
+GhostPiOS now includes a built-in update and recovery system designed to keep your little computer usable, even when an update goes wrong.
+
+- **Update from the desktop:** open Apps → Update ghostpios to see your version, what's new and available updates. Choose reviewed releases when available or follow the experimental main branch.
+- **Test before switching:** the new version is prepared alongside the running copy and must pass a local self-test. Published release downloads are checksum-verified.
+- **Go back:** the previous version is retained, with manual rollback from the update window or automatic rollback if the new version fails to start successfully three times.
+- **Recover without starting over:** safe mode offers troubleshooting, a clean temporary session, a terminal and rollback when available. Your existing files, settings and saves are preserved during normal updates.
+
+The v0.18.1 development version fixes an updater compatibility issue on Raspberry Pi OS Bookworm.
+
+[Updating GhostPiOS](GUIDE.md#updates) · [Recovery and safe mode](GUIDE.md#when-somethings-wrong)
 
 ## Get started
 
 Choose the way you want to experience GhostPiOS.
+
+**[Install on Raspberry Pi OS](#install-ghostink-on-raspberry-pi-os)** · **[Build a bootable image](GUIDE.md#build-the-image)** · [Check for published downloads](https://github.com/taylordanger/ghostpios/releases)
+
+The current development version is v0.18.1. If no release image is published yet, use the installer or image builder below.
 
 | Mode | What you get |
 | :--- | :--- |
@@ -119,7 +163,7 @@ The default installs shell mode. The installer changes system services or deskto
 
 ### Flash and boot
 
-GhostPiOS can also be built as a dedicated Raspberry Pi OS image. Build your own image on an arm64 Linux system or use the repository's GitHub Actions workflow, then flash it with Raspberry Pi Imager using **Choose OS → Use custom**.
+GhostPiOS can also be built as a dedicated Raspberry Pi OS image. Build your own image on an arm64 Linux system, use the repository's GitHub Actions workflow, or check [GitHub Releases](https://github.com/taylordanger/ghostpios/releases) for published images when available. Flash the resulting image with Raspberry Pi Imager using **Choose OS → Use custom**.
 
 [Build the image](GUIDE.md#build-the-image) · [First boot and panel setup](GUIDE.md#flash-and-boot) · [Wiring](GUIDE.md#wiring)
 
@@ -138,7 +182,7 @@ GhostPiOS includes profiles for the following monochrome Waveshare SPI e-paper d
 | 4.26" | 800 × 480 | Yes |
 | 7.5" V2 | 800 × 480 | Yes |
 
-**Development status:** GhostPiOS is an active experimental project. The Pi 5 with a Waveshare 4.2" V2 has been used on real hardware. Several other panels, dual-screen functionality and accessory integrations have primarily been tested in simulation. Latest experimental live-game driver fixes are awaiting real-panel confirmation. The images on this page are simulator captures, not hardware photographs.
+**Development status:** GhostPiOS is an active experimental project. The Pi 5 with a Waveshare 4.2" V2 has been used on real hardware. Several other panels, dual-screen functionality and accessory integrations have primarily been tested in simulation. Game Boy driver fixes have been confirmed on a real panel, but the new Super Nintendo support, Bluetooth pairing on physical Pi radios and quick pointer still need real-hardware validation. The images on this page are simulator captures, not hardware photographs.
 
 [Panel identifiers and driver details](GUIDE.md#supported-panels) · [Refresh rules](GUIDE.md#refresh-rules) · [Roadmap](GUIDE.md#roadmap)
 
@@ -151,13 +195,15 @@ GhostPiOS includes profiles for the following monochrome Waveshare SPI e-paper d
 | [Build a bootable image](GUIDE.md#build-the-image) | [Configure Ghostink](GUIDE.md#config) |
 | [Panel wiring](GUIDE.md#wiring) | [Two-panel setup](GUIDE.md#two-panels) |
 | [Run without real hardware](GUIDE.md#developing-without-a-pi) | [Development and tests](GUIDE.md#developing-without-a-pi) |
+| [Update and rollback](GUIDE.md#updates) | [Recovery and safe mode](GUIDE.md#when-somethings-wrong) |
+| [Bluetooth and peripherals](GUIDE.md#bluetooth) | [Game Boo and cartridges](GUIDE.md#game-boo) |
 | [Roadmap](GUIDE.md#roadmap) | [Credits and third-party licensing](GUIDE.md#credits) |
 
 ## Help shape GhostPiOS
 
 Building an e-paper computer? Trying a different Waveshare panel? Share what works, what doesn't, and what you'd love to build with it.
 
-[Report a bug or suggest a feature](https://github.com/taylordanger/ghostpios/issues) · [View the source](ghostink/) · [Brand identity](BRAND.md)
+[Report a bug or suggest a feature](https://github.com/taylordanger/ghostpios/issues) · [View the source](ghostink/) · [Brand identity](BRAND.md) · [Product website](https://taylordanger.github.io/ghostpios/)
 
 <div align="center">
 
