@@ -8,7 +8,7 @@ Keys
   ctrl+alt+T / N / F  terminal, notes, files  alt+0     home
   ctrl+alt+A          apps                    alt+W     close app
   ctrl+alt+R          exorcise (full refresh) alt+S     split view, alt+arrows to move focus
-  ctrl+alt+S          sleep the panel
+  ctrl+alt+S          sleep the panel         ctrl+alt+- and =, Enter  zoom a program, or give it the lot
   alt+M               two panels: move the app to the other screen (the reader: open as a book)
 
 Mouse
@@ -98,6 +98,7 @@ class Shell:
         self.exorcise_until = 0
         self.last_input = time.monotonic()
         self.sleepy = False
+        self.full, self.peek = None, False       # the program that's got the whole panel, and whether you're after the bars
         self.minute = None
         self.frozen = False            # panel asleep on request: draw nothing until a key
         self._freeze_after_render = False
@@ -714,15 +715,49 @@ class Shell:
         return label.split(" (")[0].lower()[:14]
 
     def toggle_sharp(self):
-        """ctrl+alt+D: a program window between crisp text and dithered pictures."""
+        """ctrl+alt+D: a program's window in dots, sharp, or some of each."""
         app = self._focused_app()
-        if app is None or not hasattr(app, "toggle_sharp"):
+        if app is None or not hasattr(app, "next_look"):
             self.say(["ctrl+alt+D sharpens", "program windows", "(Chromium & co)."], 5)
             return
-        if app.toggle_sharp():
-            self.say(["Sharp: crisp text.", "Photos go blotchy.", "ctrl+alt+D: dither"], 5)
+        look = app.next_look()
+        self.say({"sharp": ["Sharp: crisp text.", "Photos go blotchy.", "ctrl+alt+D: both"], "dots": ["Dots: smooth photos,", "fuzzier text.", "ctrl+alt+D: sharp"],
+                  "both": ["Both: crisp text,", "pictures in dots.", "ctrl+alt+D: dots"]}[look], 5)
+
+    # -- more room for a program ----------------------------------------------------------
+    def zoom(self, steps):
+        """ctrl+alt+- and =: more of a program, smaller, or less of it, bigger."""
+        app = self._focused_app()
+        if app is None or not self._ask(app, "zooms", False):
+            self.say(["ctrl+alt+- and = zoom", "program windows", "(Chromium & co)."], 5)
+        elif not app.zoom_by(steps):
+            self.say(["That's as far out", "as it goes."] if steps > 0 else ["That's life size."], 3)
+        elif self._full_live():
+            self.say([f"{app.zoom}%"], 1.5)
+        self.dirty()
+
+    def toggle_full(self):
+        """ctrl+alt+Enter: a program gets the whole panel, and nobody else's bars. And back."""
+        app = self._focused_app()
+        if self._full_live():
+            self.full.bars(True)
+            self.full = None
+        elif app is None or not self._ask(app, "zooms", False) or app is self.s2_app:
+            self.say(["ctrl+alt+Enter gives a", "program (Chromium", "& co) the whole panel."], 5)
         else:
-            self.say(["Dither: smooth photos,", "fuzzier text.", "ctrl+alt+D: sharp"], 5)
+            self.split, self.full, self.peek = False, app, False
+            self.active = self.apps.index(app)
+            app.bars(False)
+            self.say(["To get the bars back:", "ctrl+alt+Enter, or push", "the mouse up top."], 5)
+        self.dirty()
+
+    def _full_live(self):
+        """Is there a program with the whole panel to itself just now?"""
+        seen = self._visible()
+        return self.full is not None and len(seen) == 1 and seen[0] is self.full and self.full not in self._broken
+
+    def _barless(self):
+        return self._full_live() and not self.peek and not self.menu
 
     def open_command(self, label, argv, ident):
         """A text-mode program (raspi-config, nmtui...) in a terminal window."""
@@ -809,6 +844,8 @@ class Shell:
             self.s2_app, self.screen_focus = None, 0
         if app is self.spread_app:
             self.spread_app = None
+        if app is self.full:
+            self.full = None
         self.split, self.focus, self.other = False, 0, None
         if not self.apps:
             self.view, self.active = "home", 0
@@ -965,7 +1002,8 @@ class Shell:
                      "ctrl+alt+t": lambda: self.open_app("terminal"), "ctrl+alt+n": lambda: self.open_app("notes"),
                      "ctrl+alt+f": lambda: self.open_app("files"), "ctrl+alt+a": lambda: self.open_app("apps"),
                      "ctrl+alt+w": lambda: self.open_app("web"), "ctrl+alt+d": self.toggle_sharp,
-                     "ctrl+alt+h": self.go_home, "alt+0": self.go_home}
+                     "ctrl+alt+h": self.go_home, "alt+0": self.go_home, "ctrl+alt+enter": self.toggle_full,
+                     "ctrl+alt+-": lambda: self.zoom(1), "ctrl+alt+=": lambda: self.zoom(-1), "ctrl+alt+shift+=": lambda: self.zoom(-1)}
         if c in shortcuts:
             shortcuts[c]()
             self.dirty()
@@ -1057,6 +1095,9 @@ class Shell:
                 if ev.dy >= 0:
                     self.py = max(0, min(self.H - 1, (1 - ev.dy if self.turned else ev.dy) * self.H))
             self.pointer_on = True
+            if self.pscreen == 0 and self._full_live() and self.peek != (self.py < (2 * BAR + 8 if self.peek else 2)):
+                self.peek = not self.peek                         # up at the very top: that's where the bars are kept
+                self.dirty()
             if self.menu and self.pscreen == 0:
                 for box, i in self.hits.get("menu_items", []):
                     if self._inside(box, self.px, self.py):
@@ -1205,6 +1246,15 @@ class Shell:
                     self.run_action(MENU[i][2])
                     return
             self.menu = False
+            return
+        for box, act in self.hits.get("zoom", []):
+            if self._inside(box, x, y):
+                if button == "left":
+                    act()
+                return
+        if self._barless():                      # there's nothing up there but the program
+            self.drag = (self.full, (0, 0, self.W, self.H))
+            self.full.mouse("down", x, y, button)
             return
         if y < BAR and (x < 20 or self._inside(self.hits.get("menu_btn", (0, 0, -1, -1)), x, y)):
             self.menu, self.menu_sel = True, MENU_ROWS[0]
@@ -1382,8 +1432,10 @@ class Shell:
                 self._home(img, d)
             else:
                 self._draw_apps(img, d)
-            if not self._part("the top bar", lambda: self._draw_menubar(img, d)):
+            if not self._barless() and not self._part("the top bar", lambda: self._draw_menubar(img, d)):
                 self._bare_bar(img, d)
+            if self._full_live() and self.peek and not self.menu:
+                self._part("the zoom", lambda: self._draw_strip(d))
             if self._at_home():
                 self._part("the footer", lambda: self._draw_hud(img, d))
             if self.menu:
@@ -1835,13 +1887,19 @@ class Shell:
                                      active=focused)
                 self._show_app(img, d, app, content, focused and not self.menu, framed=False)
                 panes.append({"box": box, "content": content, "app": app, "slot": n, **gfx.window_buttons(box)})
+        elif self._full_live():                 # on its own, with nothing round it at all
+            d.rectangle((0, 0, self.W, self.H), fill=Wt)
+            box = (0, 0, self.W, self.H)
+            content = self._show_app(img, d, apps[0], box, True, framed=False)
+            panes.append({"box": box, "content": content, "app": apps[0], "slot": 0, "close": (0, 0, -1, -1), "min": (0, 0, -1, -1)})
         else:                                   # on its own: the whole screen
             app, box = apps[0], (x0, y0, x1, y1)
             content = self._show_app(img, d, app, box, self.screen_focus == 0 and not self.menu)
             panes.append({"box": box, "content": content, "app": app, "slot": 0,
                           "close": (self.W - 16, 0, self.W, BAR), "min": (self.W - 31, 0, self.W - 17, BAR)})
         self.hits["panes"] = panes
-        self._part("the dock", lambda: self._draw_dock(d))
+        if not self._full_live():
+            self._part("the dock", lambda: self._draw_dock(d))
         if self.toast:                      # Ghostie talks over apps too, not just at home
             bx1, by1 = self.W - 8, self.H - DOCK - 8
             box = (bx1 - 206, by1 - 56, bx1, by1)
@@ -1859,14 +1917,38 @@ class Shell:
             hint = "alt+M: book  " + hint
         return hint
 
+    def _zoom_buttons(self, d, right, y, app):
+        """- 50% + and FULL, ending at `right`. How much room they took. (And without `d`, how much they would.)"""
+        full = "BARS" if self._full_live() else "FULL"
+        x = right
+        for text, act in ((full, self.toggle_full), ("+", lambda: self.zoom(-1)), (f"{app.zoom}%", None), ("-", lambda: self.zoom(1))):
+            w = 32 if text == full else 28 if act is None else 17
+            x -= w
+            if d is not None:
+                if act:
+                    d.rectangle((x, y + 1, x + w - 3, y + 14), outline=Wt)
+                    self.hits.setdefault("zoom", []).append(((x - 1, y, x + w - 2, y + 16), act))
+                d.text((x + (w - 2) // 2, y + 1), text, font=F12B if act else F12, fill=Wt, anchor="ma")
+            x -= 1
+        return right - x
+
+    def _draw_strip(self, d):
+        """Under the top bar, when a program's got the whole panel and you've gone looking for the way back."""
+        d.rectangle((0, BAR, self.W - 1, 2 * BAR + 1), fill=B)
+        d.line((0, 2 * BAR + 2, self.W, 2 * BAR + 2), fill=Wt)
+        w = self._zoom_buttons(d, self.W - 2, BAR + 1, self.full)
+        d.text((6, BAR + 3), gfx.fit_text(d, "- shows more of it, smaller.  + the other way.", F12, self.W - w - 14), font=F12, fill=Wt)
+
     def _draw_dock(self, d):
         """The foot of an app: what's open on the left, what the keys do on the right."""
         W, y = self.W, self.H - DOCK
         d.rectangle([0, y, W - 1, self.H - 1], fill=B)
         d.line([0, y, W, y], fill=Wt)
         alarm = "LOW BATT" if self.battery.warned else self.timers.footer()
-        hint = self._hint(self._focused_app())
-        hint_w = int(d.textlength(hint, font=F12)) + 8
+        mine = self._focused_app()
+        zooms = mine is not None and mine not in self._broken and mine is not self.s2_app and self._ask(mine, "zooms", False)
+        hint = "" if zooms else self._hint(mine)
+        hint_w = self._zoom_buttons(None, 0, 0, mine) + 4 if zooms else int(d.textlength(hint, font=F12)) + 8
         # The one in front has its name; the rest are a number and their symbol, while there's room.
         name = f"{self.active + 1} {self.apps[self.active].title}"
         name_w = int(d.textlength(name, font=F12B)) + 18
@@ -1893,7 +1975,12 @@ class Shell:
         if alarm and W - x >= alarm_w:
             d.text((x + 6, y + 2), alarm, font=F12B, fill=Wt)
             x += alarm_w
-        d.text((W - 4, y + 2), gfx.fit_text(d, hint, F12, W - x - 8), font=F12, fill=Wt, anchor="ra")
+        if zooms:
+            left = W - 2 - self._zoom_buttons(d, W - 2, y + 1, mine)
+            if left - x > 96:
+                d.text((left - 8, y + 2), "alt+W close", font=F12, fill=Wt, anchor="ra")
+        else:
+            d.text((W - 4, y + 2), gfx.fit_text(d, hint, F12, W - x - 8), font=F12, fill=Wt, anchor="ra")
         self.hits["tabs"] = tabs
 
     def _draw_menu(self, img, d):

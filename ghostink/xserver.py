@@ -77,9 +77,9 @@ class FrameSource:
             red, green, blue = 0xFF0000, 0x00FF00, 0x0000FF
         self.shifts = [(m, (m & -m).bit_length() - 1) for m in (red, green, blue)]
 
-    def raw(self):
-        """Copy of the current pixels as uint32 (h, w). Cheap enough to poll."""
-        w, h = self.size
+    def raw(self, size=None):
+        """Copy of the current pixels as uint32 (h, w), or of the top left `size` of them. Cheap enough to poll."""
+        w, h = size or self.size
         buf = np.frombuffer(self._mm, dtype=self.dtype, count=(self.bpl // 4) * h, offset=self.offset)
         return buf.reshape(h, self.bpl // 4)[:, :w].copy()
 
@@ -91,10 +91,35 @@ class FrameSource:
         self._fh.close()
 
 
+def resize_screen(d, w, h):
+    """Make the invisible screen another size, while programs are running on it: up to the size it was started at. False if
+    this one can't."""
+    from Xlib.error import XError
+    root = d.screen().root
+    try:
+        res = root.xrandr_get_screen_resources()
+        crtc, out, when = res.crtcs[0], res.outputs[0], res.config_timestamp
+        mode = next((m.id for m in res.modes if (m.width, m.height) == (w, h)), None)
+        if mode is None:
+            name = f"{w}x{h}-ghost"
+            mode = root.xrandr_create_mode((0, w, h, 60 * w * h, w, w, w, 0, h, h, h, len(name), 0), name).mode
+            d.xrandr_add_output_mode(out, mode)
+        d.xrandr_set_crtc_config(crtc, when, 0, 0, 0, 1, [])
+        root.xrandr_set_screen_size(w, h, max(1, w * 254 // 960), max(1, h * 254 // 960))      # (still 96 dots to an inch)
+        d.xrandr_set_crtc_config(crtc, when, 0, 0, mode, 1, [out])
+        d.sync()
+        got = root.get_geometry()
+        return (got.width, got.height) == (w, h)
+    except (XError, IndexError, AttributeError) as exc:
+        log.info("this X server won't change size: %s", exc)
+        return False
+
+
 class FullscreenWM(threading.Thread):
     """Smallest useful window manager: every top-level window is pinned to
     (0, 0) at full screen size, with no borders. Keyboard focus follows the
-    pointer, which is parked in the middle, so the topmost window gets keys."""
+    pointer, which is parked in the middle, so the topmost window gets keys.
+    Change `size`, and `refill` puts everybody at the new one."""
 
     def __init__(self, display, size, stop):
         super().__init__(name="wm", daemon=True)
@@ -107,20 +132,21 @@ class FullscreenWM(threading.Thread):
 
         d = xdisplay.Display(self.display_name)
         root = d.screen().root
-        w, h = self.size
         catch = error.CatchError(error.BadAccess)
         root.change_attributes(event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask, onerror=catch)
         d.sync()
         if catch.get_error():
             log.warning("another window manager is running; leaving windows alone")
             return
-        root.warp_pointer(w // 2, h // 2)
+        root.warp_pointer(self.size[0] // 2, self.size[1] // 2)
         d.set_input_focus(X.PointerRoot, X.RevertToPointerRoot, X.CurrentTime)
         d.sync()
 
+        gone = error.CatchError(error.BadWindow)
+
         def fill(win):
             try:
-                win.configure(x=0, y=0, width=w, height=h, border_width=0)
+                win.configure(x=0, y=0, width=self.size[0], height=self.size[1], border_width=0, onerror=gone)
             except Exception:  # window already gone
                 pass
 
@@ -136,6 +162,21 @@ class FullscreenWM(threading.Thread):
             elif ev.type == X.ConfigureRequest:
                 fill(ev.window)
             d.flush()
+
+
+def refill(d):
+    """Ask for every window to be its own size again. The window manager gets the asking, and gives them the screen's."""
+    from Xlib import X
+    from Xlib.error import CatchError, XError
+    gone = CatchError()
+    for win in d.screen().root.query_tree().children:
+        try:
+            a = win.get_attributes()
+            if a.map_state == X.IsViewable and not a.override_redirect:
+                win.configure(x=0, y=0, onerror=gone)
+        except XError:                         # window already gone
+            pass
+    d.sync()
 
 
 def session_command(cfg):

@@ -68,7 +68,9 @@ Open F1 to change the home style. Choose *Switch to town* for Port Signal, where
 | **Ctrl+Alt+T / N / F** | open Terminal / Notes / Files |
 | **Ctrl+Alt+A** | open Apps |
 | **Ctrl+Alt+W** | open Web |
-| **Ctrl+Alt+D** | in a program's window (Chromium, NetSurf...): switch between sharp text and dithered pictures |
+| **Ctrl+Alt+-** and **Ctrl+Alt+=** | in a program's window (Chromium, NetSurf...): [zoom out and in](#zooming-out-of-a-program), the program's own bars and all |
+| **Ctrl+Alt+Enter** | give that program the whole panel, and take it back |
+| **Ctrl+Alt+D** | in a program's window: sharp letters, pictures in dots, or both |
 | **Alt+1…9**, **Alt+Tab** | switch between open apps |
 | **Alt+0** or **Ctrl+Alt+H** | home |
 | **Alt+S** | split view (two apps side by side), **Alt+←/→** moves focus |
@@ -93,8 +95,17 @@ Open F1 to change the home style. Choose *Switch to town* for Port Signal, where
   - *GhostPiOS*: the shell's other apps: Web, Feeds, Tides & weather, Send to Ghostie, Writer, Bench, Gallery, Timer, Shelf, Time & date and Stats. [More below](#more-apps).
   - *Raspberry Pi*: [Bluetooth](#bluetooth), Settings, Wi-Fi & network (`nmtui`), **Update ghostpios** ([what's new, and the way back](#updates)), Update everything (`apt full-upgrade`).
   - *Games*: Dead Air Trading Club, The Sixth Light (its story), [Game Boo](#game-boo) (Game Boy and Super Nintendo cartridges), [Doom](#doom) and Adventures. [More below](#games).
-  - *Programs*: every installed program with a menu entry. Text ones (htop, w3m, Lynx...) open in a terminal window. **GUI ones open in a window too**: each gets its own invisible X screen the size of the window, turned 1-bit, with your keys and mouse passed in. Browsers and editors start **sharp** (a plain black-or-white cut: crisp letters); everything else is dithered (smoother pictures). **Ctrl+Alt+D** flips a window between the two.
+  - *Programs*: every installed program with a menu entry. Text ones (htop, w3m, Lynx...) open in a terminal window. **GUI ones open in a window too**: each gets its own invisible X screen the size of the window, turned 1-bit, with your keys and mouse passed in. Browsers get crisp letters with pictures and video in dots, editors are **sharp** all over, and everything else is in dots all over (smoother shading). **Ctrl+Alt+D** goes round the three.
   - *Add programs*: one-click `apt install` for Thonny, Chromium, NetSurf, w3m, Lynx, Mousepad, a calculator, PCManFM, htop and frotz. Anything else: `sudo apt install` in the terminal, then it shows up here.
+
+### Zooming out of a program
+
+A browser on a 4.2" panel has 381 by 254 dots to live in, and its own tabs and toolbar take a third of that. Zooming the page out (**Ctrl+-**) doesn't help, because they stay the size they are. So the whole program zooms out: it's given a bigger screen, and that's made smaller to fit. At 50% Chromium thinks it's on a screen of about 760 by 510.
+
+- **With a mouse**: the **-** and **+** at the bottom right of any program's window. **FULL**, next to them, gives it the whole panel, with none of our bars, and in Chromium none of its own either. To get them back, push the pointer against the top edge and click **BARS**.
+- **With a keyboard**: **Ctrl+Alt+-**, **Ctrl+Alt+=** and **Ctrl+Alt+Enter**.
+
+For a video: **FULL**, and then the player's own full screen button (**F** on YouTube). Each program remembers its zoom. Chromium starts at 67% on a small panel, since it cuts bits off itself any narrower than that. **Ctrl** and the wheel still zooms the page and nothing else.
 
 Plug in a mouse or keyboard and Ghostie says so (F1 → About lists what's connected). The dock always shows how to get back out of what you're in.
 

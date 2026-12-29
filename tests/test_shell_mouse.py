@@ -13,6 +13,8 @@ import tempfile
 import threading
 import time
 
+import numpy as np
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
@@ -69,6 +71,7 @@ from ghostink import config as configmod  # noqa: E402
 from ghostink.mirror import Mirror  # noqa: E402
 from ghostink.panels.mock import MockPanel  # noqa: E402
 from ghostink.shell import keys as K  # noqa: E402
+from ghostink.shell import xapp  # noqa: E402
 from ghostink.shell.keys import KeyEvent  # noqa: E402
 from ghostink.shell.ui import LAUNCHER, Shell, ShellSource  # noqa: E402
 
@@ -114,6 +117,16 @@ def click_at(x, y, button="left"):
     wait()
 
 
+def hit(name):
+    """Where that is on the screen. (It's not there while the next frame's being drawn.)"""
+    for _ in range(100):
+        got = shell.hits.get(name)
+        if got:
+            return got
+        time.sleep(0.02)
+    return shell.hits[name]
+
+
 def center(box):
     return (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
 
@@ -123,7 +136,7 @@ def active():
 
 
 wait(1)
-icons = dict((i, box) for box, i in shell.hits["icons"])
+icons = dict((i, box) for box, i in hit("icons"))
 point(200, 200)
 wait()
 check("moving the mouse shows the pointer", shell.pointer_on)
@@ -140,7 +153,7 @@ row = labels.index("Settings (raspi-config)")
 apps.sel = apps.pickable.index(row)
 shell.dirty()
 wait()
-content = shell.hits["panes"][0]["content"]
+content = hit("panes")[0]["content"]
 mx, my = apps.middle_of(apps.sel)
 click_at(content[0] + mx, content[1] + my)
 wait(1)
@@ -158,7 +171,7 @@ row = labels.index("Ghost Pad")
 apps.sel = apps.pickable.index(row)
 shell.dirty()
 wait()
-content = shell.hits["panes"][0]["content"]
+content = hit("panes")[0]["content"]
 mx, my = apps.middle_of(apps.sel)
 click_at(content[0] + mx, content[1] + my)
 deadline = time.time() + 10
@@ -168,7 +181,7 @@ wait(1)
 snap("03-xapp")
 x = active()
 check("a GUI program opens in a window", x is not None and x.kind == "x")
-content = shell.hits["panes"][0]["content"]
+content = hit("panes")[0]["content"]
 px = shell.img.getpixel((content[0] + 30, content[1] + 25))
 check("its drawing reaches the shell's frame", px == 0)
 kb.type("hi")
@@ -186,8 +199,121 @@ shell.handle(KeyEvent(32, "d", "d", ctrl=True, alt=True))       # ctrl+alt+D
 wait(1)
 check("ctrl+alt+D flips a program window between sharp and dither", x.sharp != was and shell.toast)
 shell.toast = None
+
+# Zoomed out: the same window with more in it, and everything still where you click on it
+def marked(cx, cy):
+    """Is there ink there?"""
+    return shell.img.getpixel((cx, cy)) == 0
+
+
+def press(name, code, **mods):
+    shell.handle(KeyEvent(code, name, name if len(name) == 1 else None, **mods))
+
+
+def logged():
+    return open(XLOG).read().splitlines()
+
+
+view = x.view
+check("a program starts at life size, with a screen the size of its window", x.zoom == 100 and x.size == view == shell.content_size())
+minus, plus, full = (next(b for b, act in hit("zoom") if abs(center(b)[0] - at) < 9) for at in (
+    center(hit("zoom")[2][0])[0], center(hit("zoom")[1][0])[0], center(hit("zoom")[0][0])[0]))
+for _ in range(4):
+    click_at(*center(minus))
+wait(1)
+snap("04b-zoomed")
+check("- on the bottom line, four times: half size, on a screen twice as big", x.zoom == 50 and x.size == (view[0] * 2, view[1] * 2) and x.view == view)
+check("...and the program's been told", x._x().screen().root.get_geometry().width == view[0] * 2 and x.shown.shape == view[::-1])
+check("...so what it draws is half the size", marked(content[0] + 15, content[1] + 12) and not marked(content[0] + 45, content[1] + 25))
+click_at(content[0] + 200, content[1] + 150)
+wait(1)
+b, bx, by = map(int, logged()[-1].split()[1:])
+check("...and a click lands on what's under the pointer", b == 1 and abs(bx - 400) <= 1 and abs(by - 300) <= 1 and marked(content[0] + 200, content[1] + 150))
+click_at(*center(plus))
+check("+ goes back in", x.zoom == 57)
+press("-", 12, ctrl=True, alt=True)
+check("ctrl+alt+- does the same as -", x.zoom == 50)
+press("=", 13, ctrl=True, alt=True)
+check("...and ctrl+alt+= as +, and neither gets to the program", x.zoom == 57 and not {"key 20", "key 21"} & set(logged()))
+press("-", 12, ctrl=True)
+wait(0.3)
+check("ctrl+- is the program's own", "key 20" in logged() and x.zoom == 57)
+point(200, 150)
+kb.held.add(29)
+kb.mouse("wheel", steps=1)
+wait(0.3)
+kb.held.clear()
+check("ctrl and the wheel gets there with the ctrl", logged()[-2:] and logged()[-2] == "key 37" and logged()[-1].startswith("button 4"))
+check("it's remembered", xapp.kept()["ghostpad"]["zoom"] == 57 if "ghostpad" in xapp.kept() else 57 in [v.get("zoom") for v in xapp.kept().values()])
+for _ in range(9):
+    press("-", 12, ctrl=True, alt=True)
+check("there's an end to it, and it says so", x.zoom == xapp.ZOOMS[-1] and shell.toast)
+wait(1)
+check("...with nothing cut off", x.size[0] <= x.most[0] and x.size[1] <= x.most[1] and abs(x.size[0] / x.size[1] - view[0] / view[1]) < 0.01)
+while x.zoom != 50:
+    press("=", 13, ctrl=True, alt=True)
+shell.toast = None
+
+# the whole panel
+click_at(*center(full))
+wait(1.2)
+shell.toast = None
+shell.dirty()
+snap("04c-full")
+check("FULL: it has every dot of the panel", shell._full_live() and x.view == (400, 300) and x.size == (800, 600) and "tabs" not in shell.hits)
+for px, py in ((3, 5), (396, 8), (200, 296)):                          # where the menu, the [x] and the dock would be
+    point(200, 100)
+    click_at(px, py)
+check("...corners and all: a click there's the program's, and nobody else's", x in shell.apps and not shell.menu and shell.view == "apps"
+      and [ln.split()[2:] for ln in logged()[-3:]] == [["7", "11"], ["793", "17"], ["401", "593"]])
+point(200, 0)
+wait()
+snap("04d-peek")
+check("the pointer against the top edge: there are the bars", shell.peek and "close" in shell.hits and len(hit("zoom")) == 3)
+point(200, 200)
+wait()
+check("...and away again, and they're gone", not shell.peek and "close" not in shell.hits)
+press("enter", 28, ctrl=True, alt=True)
+wait(1)
+check("ctrl+alt+Enter: back in its window", not shell._full_live() and x.view == view and "tabs" in shell.hits)
+press("enter", 28, ctrl=True, alt=True)
+wait(0.6)
+point(200, 0)
+wait()
+click_at(*center(hit("zoom")[0][0]))
+wait(1)
+check("...and so does BARS", not shell._full_live() and x.view == view)
+check("F11's only for those that know what it is", not x.hides and "key 95" not in logged())
+other = shell.open_app("stats")
+shell._switch(shell.apps.index(x))
+press("s", 31, alt=True)
+wait(1.2)
+check("side by side with something else: it fits in what there is", shell.split and x.view[0] < 200 and x.shown.shape == x.view[::-1])
+press("s", 31, alt=True)
+shell._remove(other)
+shell._switch(shell.apps.index(x))
+wait(1)
+check("...and grows back", x.view == view)
+
+# letters and pictures on the same page
+from PIL import Image, ImageDraw  # noqa: E402
+page = Image.new("L", (381, 254), 255)
+d = ImageDraw.Draw(page)
+from ghostink.shell.gfx import F12  # noqa: E402
+for i in range(9):
+    d.text((8, 8 + i * 13), "the quick brown fox jumps over it all", font=F12, fill=70)
+pic = np.tile(np.linspace(60, 200, 160).astype(np.uint8), (90, 1))
+gray = np.asarray(page).copy()
+gray[150:240, 200:360] = pic
+out = xapp.both(gray, 160)
+check("letters are crisp", (out[:130] == (gray[:130] >= 160)).all())
+check("...and a picture's in dots", (out[158:232, 208:352] == xapp.gray_to_mono(gray, 128, "bayer")[158:232, 208:352]).all()
+      and 0.2 < out[158:232, 208:352].mean() < 0.8)
+night = 255 - np.asarray(page)
+check("...in the dark as well", (xapp.both(night, 160) == (night >= 160)).all())
+
 xvfb = x.xvfb
-close = shell.hits["panes"][0]["close"]
+close = hit("panes")[0]["close"]
 click_at(*center(close))
 wait(1)
 check("[x] closes the window", all(a.kind != "x" for a in shell.apps))
@@ -215,7 +341,7 @@ kb.press(11, (K.LEFTALT,))
 wait()
 click_at(250, 200, "right")
 check("right-click opens the ghost menu", shell.menu)
-items = dict((shell.hits and i, box) for box, i in shell.hits["menu_items"])
+items = dict((shell.hits and i, box) for box, i in hit("menu_items"))
 from ghostink.shell.ui import MENU  # noqa: E402
 stats_i = next(i for i, m in enumerate(MENU) if m and m[2] == "open:stats")
 snap("05-menu")
@@ -229,7 +355,7 @@ files = active()
 for n in ("a", "b", "c", "d", "e"):
     os.makedirs(os.path.join(home, f"dir-{n}"), exist_ok=True)
 files._load()
-content = shell.hits["panes"][0]["content"]
+content = hit("panes")[0]["content"]
 point(content[0] + 50, content[1] + 60)
 kb.mouse("wheel", steps=-1)
 wait()
@@ -241,7 +367,7 @@ click_at(content[0] + 50, y)
 check("click, click again opens a folder", files.cwd.endswith("dir-b"))
 
 # Tabs: click the first tab.
-tabs = shell.hits["tabs"]
+tabs = hit("tabs")
 click_at(*center(tabs[0][0]))
 check("clicking a tab switches to it", shell.active == 0)
 snap("06-tabs")
