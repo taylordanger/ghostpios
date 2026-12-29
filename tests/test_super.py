@@ -362,6 +362,39 @@ check("holding still costs a fraction of the ink", held[0] < slid[0] / 4 and hel
 check("steps are in between", held[0] < stepped[0] < slid[0], (slid, held, stepped))
 e.camera(S.PAGES)
 
+# A sky that goes by on its own, as in a story or a fly-past, and faster while right's held. The page holds still for you, but
+# not for the game: when it's moving its own camera, the page goes with it
+FLY = bytes.fromhex(
+    "7818fbc210e220a2ff1f9aa98f8d00219c00429c0521a9048d07219c0b21a9018d2c219c2121a20000bfb780008d2221e8e00800d0f3a9808d1521a200008e1621"
+    "bfbf80008d1821e8bfbf80008d1921e8e04000d0eba200048e1621a00004a95d8500a5000a0a18650018691b85004a4a4a4a4a4a8d18219c192188d0e564106411"
+    "a90f8d0021a9818d0042cb80fdad1042ad19422901f004a9028002a9011865108510a511690029038511a5108d0d21a5118d0d214084108c31d65aff7f00000000"
+    "000000000000000000000000ff00ff00ff00ff00ff00ff00ff00ff0000ff00ff00ff00ff00ff00ff00ff00ffaaaa5555aaaa5555aaaa5555aaaa5555")
+fly = label(FLY, b"FLY")
+fly[0x7FEA:0x7FEC] = (0x808F).to_bytes(2, "little")                 # where to go every picture
+f = S.Engine.live(S.Cart(put("Fly.sfc", bytes(fly), os.path.join(HOME, "fly"))))
+f.camera(S.PAGES)
+
+
+def fly_by(n, held=0):
+    turns = f.state.turns
+    for _ in range(n):
+        f.run(3, held)
+    return f.state.turns - turns
+
+
+went = fly_by(80)
+check("the game moving its own camera, with nobody at the controls: the page goes with it, and the screen's kept in the middle",
+      f.state.watching and not f.state.wide and went > 40, went)
+went = fly_by(40, S.RIGHT)
+check("...till you go somewhere yourself, and then it holds still for you", not f.state.watching and f.state.wide and went < 12, went)
+fly_by(80)
+check("...and when you let go and it's off by itself again, it's followed again", f.state.watching and not f.state.wide)
+f.camera(S.STEPS)
+fly_by(40, S.RIGHT)
+fly_by(80)
+check("...whatever the camera's set to", f.state.watching and not f.state.wide)
+f.close()
+
 # --- looking ahead --------------------------------------------------------------------------------------------------------------
 def everything(e):
     return bytes(e.peek(i) for i in range(0x10, 0x64))

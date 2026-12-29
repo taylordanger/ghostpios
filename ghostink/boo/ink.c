@@ -10,6 +10,9 @@
  *               the screen. So the page holds still, and you walk across it.
  *               What's scrolled past is remembered, what's new gets drawn in
  *               as you reach it, and the page turns when you run out of it.
+ *               Unless the game's moving its own camera (the world goes by and
+ *               nobody's holding the arrows: a story, a title). Then the page
+ *               goes with it, until you walk somewhere yourself.
  *  fades        Eight screens of everything changing, to say "next room". The
  *               old room stays until the new one's ready.
  *  flicker      Things that blink because the chip can't draw more than ten in
@@ -24,14 +27,20 @@
 #define HOLD_MOST 90                         /* pictures to go without showing one, however good the reason */
 #define STILL_FIXED 30
 #define FLICKER 5                            /* pictures something can be missing for and still count as there */
+#define HANDS_OFF 45                         /* pictures since the arrows were let go: whatever moves the world now, it isn't you */
+#define COASTING 12                          /* but for this long it's still going where you sent it */
+#define TAKEN 16                             /* how far you have to walk to have the camera back */
+#define WANDERED 48                          /* and how far the world has to go without you for the game to have it */
 
 void ink_start(Ink *k)
 {
-    uint8_t camera = k->camera, tone = k->tone;
-    int pw = k->pw, ph = k->ph;
+    uint8_t camera = k->camera, tone = k->tone, yours = k->yours, ever = k->ever;
+    int pw = k->pw, ph = k->ph, idle = k->idle, steered = k->steered, wandered = k->wandered;
 
     memset(k, 0, sizeof *k);
     k->camera = camera, k->tone = tone, k->pw = pw ? pw : GB_W, k->ph = ph ? ph : GB_H;
+    k->yours = yours, k->steered = steered, k->wandered = wandered;
+    k->idle = ever ? idle : HANDS_OFF + 1, k->ever = 1;          /* (it's just been switched on: nobody's walking anywhere yet) */
     memset(k->page, UNSEEN, sizeof k->page);
 }
 
@@ -61,15 +70,32 @@ static void new_scene(Ink *k)
     k->scenes++;
 }
 
+static int camera(const Ink *k) { return k->yours ? k->camera : CAM_FOLLOW; }      /* what the page does just now */
+
+/* Who's moving the camera: you, or the game? */
+static void who_steers(Ink *k, int steer, int moved)
+{
+    k->idle = steer ? 0 : (k->idle < 100000 ? k->idle + 1 : k->idle);
+    if (k->idle <= COASTING) {
+        k->wandered = 0;
+        if ((k->steered += moved) >= TAKEN)
+            k->yours = 1;
+    } else if (k->idle > HANDS_OFF) {
+        k->steered = 0;
+        if ((k->wandered += moved) >= WANDERED)
+            k->yours = 0;
+    }
+}
+
 /* Along one axis: `at` is where the screen starts on the page, `room` how much longer the page is than the screen,
  * `went` which way it last moved. How far to move the page, if it's time. */
 static int turn_by(Ink *k, int at, int room, int went)
 {
     int ahead, behind, back;
 
-    if (k->camera == CAM_FOLLOW)
+    if (camera(k) == CAM_FOLLOW)
         return at - room / 2;
-    if (k->camera == CAM_STEPS)              /* as long as (nearly) everything the game shows is on the page */
+    if (camera(k) == CAM_STEPS)              /* as long as (nearly) everything the game shows is on the page */
         ahead = behind = room > 16 ? 0 : 8, back = behind;
     else                                     /* a bit of what's behind you can go, and a bit of what's ahead, for a while */
         ahead = 24, behind = 24, back = 40;
@@ -150,6 +176,8 @@ static void find_scroll(Ink *k, GB *g)
         k->roamed += dx < 0 ? -dx : dx;
         if (dx > 40 || dx < -40 || dy > 40 || dy < -40)
             new_scene(k);                    /* that's not walking */
+        else
+            k->moved = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
     }
     k->main_x = xs[best], k->main_y = ys[best];
 }
@@ -240,13 +268,16 @@ void ink_look(Ink *k, GB *g)
     if (!ok && k->held < HOLD_MOST) {
         k->held++;
         k->holds++;
+        who_steers(k, g->keys & 15, 0);
         return;
     }
     k->held = 0;
     k->shown_pal = pal;
     k->strong = n;
 
+    k->moved = 0;
     find_scroll(k, g);
+    who_steers(k, g->keys & 15, k->moved);
     sort_lines(k, g);
     dx = k->wx - k->px, dy = k->wy - k->py;  /* where the screen is on the page */
 
@@ -293,7 +324,7 @@ void ink_look(Ink *k, GB *g)
         k->turns++;
     }
     if (k->roamed >= 8)
-        k->wide = k->camera != CAM_FOLLOW;
+        k->wide = camera(k) != CAM_FOLLOW;
 
     dx = k->wx - k->px, dy = k->wy - k->py;
     for (y = 0; y < GB_H; y++) {

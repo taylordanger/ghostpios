@@ -4,8 +4,9 @@ There's a machine for each. The Game Boy is our own (../boo, in C, and
 ../boo_engine.py). The Super Nintendo is bsnes, with an artist of ours looking
 over its shoulder (../../vendor/bsnes, and ../super_engine.py). Both know what's
 scenery, who's a character and what's a panel laid over the top, and that's what
-makes them fit for ink: the page holds still and you walk across it, fades don't
-happen, and nothing flickers (boo/ink.c and bsnes/ghost/art.c say how).
+makes them fit for ink: the page holds still and you walk across it (and goes
+with the game when it moves its own camera), fades don't happen, and nothing
+flickers (boo/ink.c and bsnes/ghost/art.c say how).
 
   live    on the Waveshare 4.2" V2: a borrowed panel, pushed by hand (live.py),
           with the game filling most of it

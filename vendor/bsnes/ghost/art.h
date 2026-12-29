@@ -30,6 +30,7 @@ typedef struct {
     } line[ART_H];
     uint16_t wide[4], tall[4];               /* the size of each layer's sheet, a power of two. It repeats */
     uint8_t notes;                           /* a bit for each that's only got four colours when the rest have more. That'll be the writing */
+    uint8_t steer;                           /* somebody's holding the arrows */
     struct { int16_t x, y; uint16_t what; } thing[128];      /* who's about. Off the bottom means nobody */
 } ArtFrame;
 
@@ -50,6 +51,7 @@ typedef struct {
     int wide;                                /* there's more of the world on the page than on the screen */
     int world, x, y, page_x, page_y;         /* which layer it takes for the world, and where the screen and the page are in it */
     char kinds[4][5];                        /* what it makes of each, a quarter of the screen at a time: world, still, far or alone */
+    int watching;                            /* the game's moving the camera itself, so it's followed, whatever the camera's set to */
 } ArtNews;
 void art_news(const Art *k, ArtNews *n);
 

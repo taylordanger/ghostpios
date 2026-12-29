@@ -257,6 +257,115 @@ check("holding still costs a fraction of the ink", held[0] < slid[0] / 2 and hel
 check("steps are in between", held[0] < stepped[0] * 1.1 and stepped[0] < slid[0], (slid, held, stepped))
 e.camera(E.PAGES)
 
+# A sky that goes by on its own, as in a story or a fly-past, and faster while right's held. The page holds still for you, but
+# not for the game: when it's moving its own camera, the page goes with it
+FLY = """
+org $100
+  nop
+  jp start
+org $150
+start:
+  di
+  ld sp,$fffe
+off:
+  ldh a,($44)
+  cp 144
+  jr nz,off
+  xor a
+  ldh ($40),a
+  ld hl,$8000
+  ld de,tiles
+  ld b,64
+copy:
+  ld a,(de)
+  ld (hl+),a
+  inc de
+  dec b
+  jr nz,copy
+  ld hl,$9800                  ; a sky of four shades, any old how
+  ld bc,1024
+  ld e,$5d
+fill:
+  ld a,e
+  add a,a
+  add a,a
+  add a,e
+  add a,$1b
+  ld e,a
+  swap a
+  srl a
+  srl a
+  and 3
+  ld (hl+),a
+  dec bc
+  ld a,b
+  or c
+  jr nz,fill
+  ld a,%11100100
+  ldh ($47),a
+  xor a
+  ldh ($43),a
+  ld a,$91
+  ldh ($40),a
+loop:
+  ldh a,($44)
+  cp 144
+  jr nz,loop
+  ld a,$20                     ; the arrows
+  ldh ($00),a
+  ldh a,($00)
+  ldh a,($00)
+  ld c,1
+  bit 0,a
+  jr nz,slow
+  ld c,2
+slow:
+  ldh a,($43)
+  add a,c
+  ldh ($43),a
+gone:
+  ldh a,($44)
+  cp 144
+  jr z,gone
+  jr loop
+tiles:
+  db 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+  db $ff,0,$ff,0,$ff,0,$ff,0,$ff,0,$ff,0,$ff,0,$ff,0
+  db 0,$ff,0,$ff,0,$ff,0,$ff,0,$ff,0,$ff,0,$ff,0,$ff
+  db $aa,$aa,$55,$55,$aa,$aa,$55,$55,$aa,$aa,$55,$55,$aa,$aa,$55,$55
+"""
+sys.path.insert(0, os.path.join(ROOT, "extras", "lights-out"))
+import asm  # noqa: E402
+rom_fly = bytearray(asm.assemble(FLY)[0])
+rom_fly[0x134:0x143] = b"FLY".ljust(15, b"\0")
+rom_fly[0x14D] = (-sum(rom_fly[0x134:0x14D]) - 25) & 255
+os.makedirs(os.path.join(HOME, "fly"), exist_ok=True)
+with open(os.path.join(HOME, "fly", "Fly.gb"), "wb") as fh:
+    fh.write(rom_fly)
+f = E.Engine.live(E.Cart(os.path.join(HOME, "fly", "Fly.gb")))
+f.camera(E.PAGES)
+
+
+def fly_by(n, held=0):
+    turns = f.state.turns
+    for _ in range(n):
+        f.run(3, held)
+    return f.state.turns - turns
+
+
+went = fly_by(80)
+check("the game moving its own camera, with nobody at the controls: the page goes with it, and the screen's kept in the middle",
+      f.state.watching and not f.state.wide and went > 40, went)
+went = fly_by(40, E.RIGHT)
+check("...till you go somewhere yourself, and then it holds still for you", not f.state.watching and f.state.wide and went < 14, went)
+fly_by(80)
+check("...and when you let go and it's off by itself again, it's followed again", f.state.watching and not f.state.wide)
+f.camera(E.STEPS)
+fly_by(40, E.RIGHT)
+fly_by(80)
+check("...whatever the camera's set to", f.state.watching and not f.state.wide)
+f.close()
+
 # he's drawn every other picture, but he's always there
 e.load(2)
 e.camera(E.FOLLOWS)

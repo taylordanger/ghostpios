@@ -25,6 +25,10 @@
  *  people       have a black edge and a white line round that, so they stand
  *               out from whatever they're standing in front of.
  *  fades        don't happen. The old room stays until the new one's ready.
+ *  showing you  If the world goes by while nobody's holding the arrows, that's
+ *               the game moving its own camera: a story, a title, a fly-past.
+ *               Then the page goes with it, whatever the camera's set to,
+ *               until you walk somewhere yourself.
  *
  * No library, no files, and it only asks for memory once. It knows nothing
  * about the emulator: super.cpp is what brings the two together.
@@ -45,6 +49,10 @@ enum { WORLD, STILL, FAR, ALONE };           /* what a layer's up to */
 #define LOOKING 60                           /* and to be having a look round */
 #define HALO 3                               /* how far round it a dot looks to see if it's light or dark */
 #define BUSY 26                              /* and how much they have to differ round there before it's no place for a pattern */
+#define HANDS_OFF 45                         /* pictures since the arrows were let go: whatever moves the world now, it isn't you */
+#define COASTING 12                          /* but for this long it's still going where you sent it */
+#define TAKEN 16                             /* how far you have to walk to have the camera back */
+#define WANDERED 48                          /* and how far the world has to go without you for the game to have it */
 
 struct Art {
     int camera, shades;
@@ -58,6 +66,7 @@ struct Art {
     int far_x, far_y;                        /* and how far, since it last changed its mind */
     int rest, still_x, still_y;              /* pictures since it did */
     int32_t roamed;
+    int idle, steered, wandered, watching;   /* pictures since the arrows were held; how far the world's gone with and without them */
 
     /* what each layer's doing, a line at a time */
     int world, started;
@@ -116,6 +125,7 @@ Art *art_new(int dots_wide, int dots_tall, int up, int down)
     k->camera = ART_PAGES;
     for (i = 0; i < 32768; i++)              /* greens and reds of the same strength shouldn't look alike, so not quite the usual weights */
         k->lum[i] = ((i & 31) * 34 + (i >> 5 & 31) * 52 + (i >> 10 & 31) * 14) * 255 / 3100;
+    k->watching = 1, k->idle = HANDS_OFF + 1;                    /* it's switched on: nobody's walking anywhere yet */
     k->mx = (k->pw - ART_W) / 2, k->my = (k->ph - ART_H) / 2;
     art_start(k);
     return k;
@@ -156,6 +166,23 @@ void art_start(Art *k)
 }
 
 void art_set(Art *k, int camera, int shades) { k->camera = camera, k->shades = shades; }
+
+static int camera(const Art *k) { return k->watching ? ART_FOLLOW : k->camera; }     /* what the page does just now */
+
+/* Who's moving the camera: you, or the game? */
+static void who_steers(Art *k, int steer, int moved)
+{
+    k->idle = steer ? 0 : least(k->idle + 1, 100000);
+    if (k->idle <= COASTING) {
+        k->wandered = 0;
+        if ((k->steered += moved) >= TAKEN)
+            k->watching = 0;
+    } else if (k->idle > HANDS_OFF) {
+        k->steered = 0;
+        if ((k->wandered += moved) >= WANDERED)
+            k->watching = 1;
+    }
+}
 
 /* ------------------------------------------------------------------ who's sliding, and with whom */
 
@@ -270,8 +297,10 @@ void art_track(Art *k, const ArtFrame *f)
     k->steady = lit == k->lit && bright == k->bright ? k->steady + 1 : 0;
     k->lit = lit, k->bright = bright, k->blur = blur;
     k->held += k->waiting;
-    if (lit < ART_H / 4)
+    if (lit < ART_H / 4) {
+        who_steers(k, f->steer, 0);
         return;                              /* the lights are off. Whatever's moving about is stage hands */
+    }
     k->started = 1;
     memcpy(k->there, there, sizeof there);
 
@@ -296,6 +325,7 @@ void art_track(Art *k, const ArtFrame *f)
         k->went_y = w.y > 0 ? 1 : 2;
     }
     k->roamed += size_of(w.x) + size_of(w.y);
+    who_steers(k, f->steer, k->jumped ? 0 : size_of(w.x) + size_of(w.y));
 
     for (l = 0; l < 4; l++)
         for (y = 0; y < ART_H; y++) {
@@ -426,9 +456,9 @@ static int turn_by(const Art *k, int at, int room, int went, int far)
     const int see = 32;                      /* how much of the screen can go off the end ahead of you before you'd miss it */
     int ahead, behind, back;
 
-    if (k->camera == ART_FOLLOW)
+    if (camera(k) == ART_FOLLOW)
         return at - room / 2;
-    if (k->camera == ART_STEPS)
+    if (camera(k) == ART_STEPS)
         ahead = behind = back = room > 16 ? 0 : 12;
     else
         ahead = see, behind = clamp(far - see, 0, see * 3 / 2), back = see * 2;
@@ -570,7 +600,7 @@ int art_look(Art *k, const ArtDot under[ART_H][ART_W], const ArtDot over[ART_H][
         dx = k->wx - k->px - (k->went_x == 1 ? 0 : k->went_x == 2 ? k->pw - ART_W : k->mx);
     if (lost_y > 40 && k->still_y > SETTLED)
         dy = k->wy - k->py - (k->went_y == 1 ? 0 : k->went_y == 2 ? k->ph - ART_H : k->my);
-    if (k->rest > LOOKING && k->camera == ART_PAGES) {           /* or you've stopped for a look round */
+    if (k->rest > LOOKING && camera(k) == ART_PAGES) {           /* or you've stopped for a look round */
         dx = least(0, k->wx - k->px) + most(0, k->wx - k->px - k->pw + ART_W);
         dy = least(0, k->wy - k->py) + most(0, k->wy - k->py - k->ph + ART_H);
     }
@@ -582,7 +612,7 @@ int art_look(Art *k, const ArtDot under[ART_H][ART_W], const ArtDot over[ART_H][
     } else
         k->drift = 0;
     if (k->roamed >= 8)
-        k->wide = k->camera != ART_FOLLOW && k->pw > ART_W;
+        k->wide = camera(k) != ART_FOLLOW && k->pw > ART_W;
 
     /* Draw in what's new. */
     dx = k->wx - k->px, dy = k->wy - k->py;
@@ -834,7 +864,7 @@ void art_news(const Art *k, ArtNews *n)
 
     memset(n, 0, sizeof *n);
     n->scenes = k->scenes, n->turns = k->turns, n->holds = k->holds;
-    n->quiet = k->quiet, n->wide = k->wide && !k->covered;
+    n->quiet = k->quiet, n->wide = k->wide && !k->covered, n->watching = k->watching;
     n->world = k->world, n->x = k->wx, n->y = k->wy, n->page_x = k->px, n->page_y = k->py;
     for (l = 0; l < 4; l++)
         for (i = 0; i < 4; i++) {

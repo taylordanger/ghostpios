@@ -29,6 +29,11 @@ typedef struct {
     uint8_t fixed[GB_H], fix_x[GB_H], fix_y[GB_H];           /* lines that don't move with the world, and what they were scrolled to */
     int32_t roamed;                          /* how far it's moved sideways since this scene began */
     int still_x, still_y;                    /* and how many pictures since it last did, either way */
+    int moved;                               /* how far it went this time */
+
+    /* who's moving the camera */
+    uint8_t yours, ever;                     /* you are, you've walked somewhere; and it's been switched on */
+    int idle, steered, wandered;             /* pictures since the arrows were held, and how far the world's gone with and without */
 
     /* the picture on show */
     uint8_t pix[GB_H][GB_W];

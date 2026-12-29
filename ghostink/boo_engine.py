@@ -148,7 +148,7 @@ class Reply:
          self.saves, self.byte, title) = self._HOW.unpack_from(data)
         if magic != b"Bo":
             raise Trouble("the engine said something odd")
-        self.wide, self.dark, self.stuck, self.colour, self.battery, self.odd = (bool(flags >> i & 1) for i in range(6))
+        self.wide, self.dark, self.stuck, self.colour, self.battery, self.odd, self.watching = (bool(flags >> i & 1) for i in range(7))
         self.title = title.split(b"\0")[0].decode("latin1")
 
 

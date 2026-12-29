@@ -241,6 +241,7 @@ static void track() {                        /* after every picture: where every
     f.wide[i] = tile << (bg[i]->screenSize & 1), f.tall[i] = (bg[i]->tileSize ? 512 : 256) << (bg[i]->screenSize >> 1 & 1);
   }
   f.notes = io.bgMode == 1 ? 4 : 0;
+  f.steer = (shelf.pad & 15) != 0;           /* up, down, left and right are the bottom four */
   std::vector<Body> here;
   for(int i = 0; i < 128; i++) {
     auto& o = ppufast.objects[i];
@@ -422,7 +423,7 @@ static void answer(bool raw) {
   art_news(art, &n);
   memset(&r, 0, sizeof r);
   memcpy(r.magic, "Su", 2);
-  r.flags = n.wide | (ppufast.io.displayDisable ? 2 : 0) | (cpu.r.stp ? 4 : 0) | 8 | (shelf.region == "PAL" ? 64 : 0) | (shelf.jotted.size() || shelf.battery.size() ? 16 : 0) | (shelf.missing ? 32 : 0);
+  r.flags = n.wide | (ppufast.io.displayDisable ? 2 : 0) | (cpu.r.stp ? 4 : 0) | 8 | (shelf.region == "PAL" ? 64 : 0) | (shelf.jotted.size() || shelf.battery.size() ? 16 : 0) | (shelf.missing ? 32 : 0) | (n.watching ? 128 : 0);
   r.quiet = min(n.quiet, 255);
   r.pictures = at, r.turns = n.turns, r.scenes = n.scenes, r.holds = n.holds, r.ran = ran;
   r.ok = ok, r.behind = past_n, r.saves = saves, r.spare = peeked;

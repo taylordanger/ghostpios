@@ -39,7 +39,7 @@
 
 typedef struct __attribute__((packed)) {
     char magic[2];
-    uint8_t flags;                           /* 1 wide, 2 dark, 4 stuck, 8 colour, 16 can save, 32 a cartridge we don't know */
+    uint8_t flags;                           /* 1 wide, 2 dark, 4 stuck, 8 colour, 16 can save, 32 a cartridge we don't know, 64 the game's got the camera */
     uint8_t quiet;                           /* pictures since anything changed, up to 255 */
     uint32_t pictures, prints, turns, scenes, holds, ran;
     uint8_t ok, behind, saves, spare;        /* did that work, half seconds you can go back, times the card's been written to */
@@ -296,7 +296,7 @@ static void answer(int raw)
         g = kept, at = kept_at, ahead = 0;   /* that hasn't happened yet */
     memset(&r, 0, sizeof r);
     memcpy(r.magic, "Bo", 2);
-    r.flags = (ink.wide && !ink.covered) | (g.lcdc & 0x80 ? 0 : 2) | g.stuck << 2 | g.cgb << 3 | g.cart_battery << 4 | (g.cart == CART_UNKNOWN) << 5;
+    r.flags = (ink.wide && !ink.covered) | (g.lcdc & 0x80 ? 0 : 2) | g.stuck << 2 | g.cgb << 3 | g.cart_battery << 4 | (g.cart == CART_UNKNOWN) << 5 | !ink.yours << 6;
     r.quiet = quiet;
     r.pictures = g.pictures, r.turns = ink.turns, r.scenes = ink.scenes, r.holds = ink.holds, r.ran = ran;
     r.ok = ok, r.behind = past_n, r.saves = saves, r.spare = peeked;

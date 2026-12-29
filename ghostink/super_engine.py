@@ -144,7 +144,7 @@ class Reply:
          self.saves, self.byte, title, self.world, kinds) = self._HOW.unpack_from(data)
         if magic != b"Su":
             raise Trouble("the engine said something odd")
-        self.wide, self.dark, self.stuck, self.colour, self.battery, self.missing, self.slow = (bool(flags >> i & 1) for i in range(7))
+        self.wide, self.dark, self.stuck, self.colour, self.battery, self.missing, self.slow, self.watching = (bool(flags >> i & 1) for i in range(8))
         self.title = title.split(b"\0")[0].decode("latin1")
         self.kinds = [kinds[i:i + 4].decode("ascii", "replace") for i in (0, 4, 8)]
 
