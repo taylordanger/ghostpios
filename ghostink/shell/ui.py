@@ -734,7 +734,7 @@ class Shell:
             self.say(["ctrl+alt+- and = zoom", "program windows", "(Chromium & co)."], 5)
         elif not app.zoom_by(steps):
             self.say(["That's as far out", "as it goes."] if steps > 0 else ["That's life size."], 3)
-        elif self._full_live():
+        elif self._full_live() and not self.peek:                       # (if the bars are showing, it says so up there)
             self.say([f"{app.zoom}%"], 1.5)
         self.dirty()
 

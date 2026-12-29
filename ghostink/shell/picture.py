@@ -27,6 +27,8 @@ from PIL import Image, ImageFilter
 CELL = 8                 # looking for pictures, this many dots at a time
 SURROUND = 12            # dots: how far round "its surroundings" goes
 LIFT, SHARPEN = 0.5, 1.2
+SMALLEST = 5             # cells across: a picture smaller than that isn't treated as one
+PAPER = 0.35             # a cell with this much white in it's paper
 MIDDLE = 0.42            # where the middle grey ought to be, from black to white...
 BEND = 0.45, 1.3         # ...and how far they'll be bent to get it there
 NARROWEST = 60           # greys fewer than this apart aren't pulled all the way, or a blank wall's all noise
@@ -70,8 +72,42 @@ def _cells(dots):
     return many / np.outer(np.diff(np.append(rows, h)), np.diff(np.append(cols, w)))
 
 
-def pictures(gray, before=None):
-    """Which cells of the page are picture. `before` is what they were last time: it takes more to change its mind."""
+def _black(some):
+    """The lightest dark grey there's a great flat lot of: a bar, a floor, the background of a dark page. That's as black as it
+    gets, and it's not to be lifted along with the shadows. 0 if there's no such thing."""
+    many = np.bincount(some, minlength=256)[:48].astype(np.float32)
+    round_it = np.pad(many, 2)
+    round_it = (round_it[:-4] + round_it[1:-3] + round_it[3:-1] + round_it[4:]) / 4
+    flat = np.nonzero((many > 0.12 * some.size) & (many > 3 * round_it))[0]
+    return int(flat[-1]) if flat.size else 0
+
+
+def _spread(cells, onto):
+    """From those cells to every one of `onto` that touches, and on from there."""
+    while True:
+        p = np.pad(cells, 1)
+        more = (cells | p[:-2, 1:-1] | p[2:, 1:-1] | p[1:-1, :-2] | p[1:-1, 2:]) & (onto | cells)
+        if (more == cells).all():
+            return cells
+        cells = more
+
+
+def _worthwhile(cells):
+    """Not the ones in little groups: that's an icon, or a logo, and those want to be crisp."""
+    left, out = cells.copy(), np.zeros_like(cells)
+    while left.any():
+        one = np.zeros_like(cells)
+        one.flat[left.argmax()] = True
+        one = _spread(one, left)
+        ys, xs = np.nonzero(one)
+        if min(np.ptp(ys), np.ptp(xs)) + 1 >= SMALLEST:
+            out |= one
+        left &= ~one
+    return out
+
+
+def likely(gray, before=None):
+    """Which cells of the page look like picture. `before` is what they were last time: it takes more to change its mind."""
     g = gray.astype(np.int16)
     soft = np.zeros(gray.shape, bool)
     step = np.abs(np.diff(g, axis=1))
@@ -84,12 +120,26 @@ def pictures(gray, before=None):
     return pic | (_round(pic) > 0) & (much > 0.2)                      # and the edges of one
 
 
+def whole(cells, gray):
+    """...and which are, once you've stood back. A video has flat black corners and a white sky, and those are as much part of it
+    as the rest: so on from what looks like picture to anything next to it that isn't paper, and whatever's in the middle. (On a
+    dark page that can be the lot, which does no harm: see _black.)"""
+    seeds = _worthwhile(cells)
+    if not seeds.any():
+        return seeds
+    pic = _spread(seeds, _cells(gray >= 210) < PAPER)
+    around = np.pad(~pic, 1, constant_values=True)
+    outside = np.zeros_like(around)
+    outside[0] = outside[-1] = outside[:, 0] = outside[:, -1] = True
+    return ~_spread(outside, around)[1:-1, 1:-1]
+
+
 class Painter:
     """Turns one window's pictures into ink, one after another, and remembers enough to keep them steady."""
 
     def __init__(self):
         self.light = None                # the darkest, the middling and the lightest there's been lately
-        self.where = None                # what's picture
+        self.where = None                # what looked like picture
         self.last = None
         self.changes = []
 
@@ -107,7 +157,12 @@ class Painter:
 
     def _tone(self, gray, inside):
         """The greys, spread out and with their edges sharpened."""
-        now = np.percentile(gray[inside][::7], (1, 50, 99))
+        some = gray[inside][::7]
+        black = _black(some)
+        if black and (some > black).sum() > 200:                       # how light the rest is shouldn't depend on how much of that there is
+            some = some[some > black]
+        now = np.percentile(some, (1, 50, 99))
+        now[0] = black or now[0]
         if self.light is not None and np.abs(now - self.light).max() < CUT:
             now = self.light + EASE * (now - self.light)
         self.light = now
@@ -127,11 +182,12 @@ class Painter:
         """True for white. Letters are ink where they're darker than `at`."""
         if self.last is not None and self.last.shape != gray.shape:
             self.forget()
-        self.where = pictures(gray, self.where)
+        self.where = likely(gray, self.where)
+        pic = whole(self.where, gray)
         out = gray >= at
-        if self.where.any():
+        if pic.any():
             h, w = gray.shape
-            inside = np.repeat(np.repeat(self.where, CELL, axis=0), CELL, axis=1)[:h, :w]
+            inside = np.repeat(np.repeat(pic, CELL, axis=0), CELL, axis=1)[:h, :w]
             out = np.where(inside, self._tone(gray, inside) > grain(gray.shape), out)
             if self.last is not None and (np.abs(gray.astype(np.int16) - self.last) > 6)[inside].sum() > max(LEAST, inside.sum() * 0.01):
                 self.changes = self.changes[-9:] + [time.monotonic()]

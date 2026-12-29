@@ -342,6 +342,32 @@ dark = picture.Painter()
 for i in range(8):
     out = dark.paint(film(6, 0.3), 160)
 check("a dark scene isn't just black: there's a wall, and a ball in front of it", out[still].mean() > 0.15 and out[130:170, 130:158].mean() > out[still].mean() + 0.2)
+
+
+def watching(paper, i=6):
+    """A video in the middle of a page, with a flat black floor to it, and words over that."""
+    im = Image.new("L", (400, 300), paper)
+    shot = film(i)[:220, 60:340].copy()
+    shot[160:] = 12
+    im.paste(Image.fromarray(shot), (60, 40))
+    d = ImageDraw.Draw(im)
+    d.rectangle((20, 8, 48, 24), fill=80)
+    for i in range(6):
+        d.text((346, 60 + i * 30), "Share", font=F12, fill=255 - paper)
+    d.text((80, 230), "words over it", font=F12, fill=250)
+    return np.asarray(im)
+
+
+for paper, name in ((255, "a light page"), (15, "a dark one")):
+    p2 = picture.Painter()
+    for i in range(5):
+        out = p2.paint(watching(paper), 160)
+    floor = out[205:258, 200:338]
+    check(f"a video on {name}: its flat black floor's all black, right to the edges", not floor.any())
+    check("...and so's what's round the video what it was", out[270:296, 100:300].mean() == (paper > 128) and out[60:210, 4:50].mean() == (paper > 128))
+    check("...and there's a picture in it", 0.1 < out[44:190, 70:330].mean() < 0.9)
+light = picture.Painter().paint(watching(255), 160)
+check("a logo's too small to be a picture: it stays solid", not light[9:23, 21:47].any())
 check("a page another size doesn't upset it", dark.paint(film(1)[:200, :300], 160).shape == (200, 300))
 
 # ...and what the panel does about it
