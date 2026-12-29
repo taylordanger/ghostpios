@@ -68,7 +68,7 @@ with open(os.path.join(appdir, "haunttop.desktop"), "w") as fh:
     fh.write("[Desktop Entry]\nType=Application\nName=Haunt Top\nTerminal=true\nExec=sh -c 'echo spooky; read x'\n")
 
 from ghostink import config as configmod  # noqa: E402
-from ghostink.mirror import Mirror  # noqa: E402
+from ghostink.mirror import Mirror, decide  # noqa: E402
 from ghostink.panels.mock import MockPanel  # noqa: E402
 from ghostink.shell import keys as K  # noqa: E402
 from ghostink.shell import xapp  # noqa: E402
@@ -305,12 +305,59 @@ for i in range(9):
 pic = np.tile(np.linspace(60, 200, 160).astype(np.uint8), (90, 1))
 gray = np.asarray(page).copy()
 gray[150:240, 200:360] = pic
-out = xapp.both(gray, 160)
+from ghostink.shell import picture  # noqa: E402
+out = picture.Painter().paint(gray, 160)
 check("letters are crisp", (out[:130] == (gray[:130] >= 160)).all())
-check("...and a picture's in dots", (out[158:232, 208:352] == xapp.gray_to_mono(gray, 128, "bayer")[158:232, 208:352]).all()
-      and 0.2 < out[158:232, 208:352].mean() < 0.8)
+part = out[158:232, 208:352]
+check("...and a picture's in dots, darker where it was darker", (np.diff([part[:, i:i + 36].mean() for i in range(0, 144, 36)]) > 0.1).all())
 night = 255 - np.asarray(page)
-check("...in the dark as well", (xapp.both(night, 160) == (night >= 160)).all())
+check("...in the dark as well", (picture.Painter().paint(night, 160) == (night >= 160)).all())
+
+# video: a round thing going across a wall, with the noise there always is
+rng = np.random.default_rng(5)
+Y, X = np.mgrid[:300, :400]
+
+
+def film(i, light=1.0):
+    wall = 90 + 40 * np.sin(X / 60) + 20 * np.sin(Y / 40)
+    ball = np.hypot(X - 60 - i * 14, Y - 150) < 40
+    return np.clip(np.where(ball, 215 - (Y - 110) / 2, wall) * light + rng.normal(0, 1.2, X.shape), 0, 255).astype(np.uint8)
+
+
+p = picture.Painter()
+got = []
+for i in range(14):
+    got.append(p.paint(film(i), 160))
+still = np.s_[:80, :]                                                  # nothing goes by up there
+crawl = np.mean([(a[still] != b[still]).mean() for a, b in zip(got[6:], got[7:])])
+check("in a video, what isn't moving stays put: the dots don't crawl", crawl < 0.04)
+check("it knows there's a video on", p.playing)
+p.changes = [t - 5 for t in p.changes]
+check("...and when it's stopped", not p.playing)
+page_only = picture.Painter()
+for i in range(8):
+    page_only.paint(np.roll(np.asarray(page), i * 13, axis=0), 160)
+check("...and that a page being scrolled isn't one", not page_only.playing)
+dark = picture.Painter()
+for i in range(8):
+    out = dark.paint(film(6, 0.3), 160)
+check("a dark scene isn't just black: there's a wall, and a ball in front of it", out[still].mean() > 0.15 and out[130:170, 130:158].mean() > out[still].mean() + 0.2)
+check("a page another size doesn't upset it", dark.paint(film(1)[:200, :300], 160).shape == (200, 300))
+
+# ...and what the panel does about it
+source = ShellSource(shell)
+wait(0.6)
+check("nothing on: the panel waits for things to settle, as ever", not source.playing)
+x.look, x.painter = xapp.BOTH, p
+p.changes = [time.monotonic() + 30] * 5
+wait(0.8)
+check("a video on: it doesn't", source.playing and shell.playing == (True, False))
+partials = 2 * cfg.full_every
+check("...and it isn't interrupted for a flash so often", decide(0.2, partials, True, True, cfg, playing=True) == "partial" == decide(0.2, 1, True, True, cfg)
+      and decide(0.2, partials, True, True, cfg) == "full" == decide(0.2, 2 * partials, True, True, cfg, playing=True))
+p.changes = []
+wait(0.8)
+check("...till it's over", not source.playing)
 
 xvfb = x.xvfb
 close = hit("panes")[0]["close"]

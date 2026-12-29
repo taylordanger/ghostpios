@@ -105,7 +105,9 @@ A browser on a 4.2" panel has 381 by 254 dots to live in, and its own tabs and t
 - **With a mouse**: the **-** and **+** at the bottom right of any program's window. **FULL**, next to them, gives it the whole panel, with none of our bars, and in Chromium none of its own either. To get them back, push the pointer against the top edge and click **BARS**.
 - **With a keyboard**: **Ctrl+Alt+-**, **Ctrl+Alt+=** and **Ctrl+Alt+Enter**.
 
-For a video: **FULL**, and then the player's own full screen button (**F** on YouTube). Each program remembers its zoom. Chromium starts at 67% on a small panel, since it cuts bits off itself any narrower than that. **Ctrl** and the wheel still zooms the page and nothing else.
+For a video: **FULL**, and then the player's own full screen button (**F** on YouTube). While one's playing, the panel's kept as busy as it can be, which is a little over two pictures a second on the 4.2" V2. Each program remembers its zoom. Chromium starts at 67% on a small panel, since it cuts bits off itself any narrower than that. **Ctrl** and the wheel still zooms the page and nothing else.
+
+Pictures and video get the most out of black and white: whatever greys there are get spread from black to white, dark scenes get their shadows lifted, edges get sharpened, and it's all put down in very fine, even dots. Letters on the same page stay crisp.
 
 Plug in a mouse or keyboard and Ghostie says so (F1 → About lists what's connected). The dock always shows how to get back out of what you're in.
 

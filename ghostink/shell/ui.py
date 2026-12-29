@@ -98,6 +98,7 @@ class Shell:
         self.exorcise_until = 0
         self.last_input = time.monotonic()
         self.sleepy = False
+        self.playing = False, False
         self.full, self.peek = None, False       # the program that's got the whole panel, and whether you're after the bars
         self.minute = None
         self.frozen = False            # panel asleep on request: draw nothing until a key
@@ -277,7 +278,7 @@ class Shell:
         while not self.stop_event.is_set():
             self.beat = time.monotonic()
             try:
-                ev = self.keyboard.events.get(timeout=0.05 if self.reel is not None else 0.25)
+                ev = self.keyboard.events.get(timeout=0.05 if self.reel is not None or any(self.playing) else 0.25)
             except queue.Empty:
                 ev = None
             while ev is not None:
@@ -401,6 +402,7 @@ class Shell:
                 self._moan(f"{app.title} tick failed", exc)
         for app in [a for a in self.apps if a.finished]:
             self._remove(app)
+        self._watch_films()
         if not self.leaving and not any(a.kind == "update-ghostpios" for a in self.apps) and self._asked_to_restart():
             log.info("ghostpios was updated; restarting to load it")
             self.start_again()
@@ -755,6 +757,12 @@ class Shell:
         """Is there a program with the whole panel to itself just now?"""
         seen = self._visible()
         return self.full is not None and len(seen) == 1 and seen[0] is self.full and self.full not in self._broken
+
+    def _watch_films(self):
+        """Is there a video on, on either screen? (Found out here, because the panel's thread wants to know, and what's open
+        is only ours to look at.)"""
+        self.playing = tuple(any(self._ask(a, "playing", False) for a in up)
+                             for up in (self._visible(), [self.s2_app] if self._s2_live() else []))
 
     def _barless(self):
         return self._full_live() and not self.peek and not self.menu
@@ -2128,6 +2136,11 @@ class ShellSource:
     def moused(self):
         """When the mouse last did anything on this screen (time.monotonic)."""
         return self.shell.moused[self.screen] if hasattr(self.shell, "moused") else 0.0
+
+    @property
+    def playing(self):
+        """Is there something on it that's never going to settle?"""
+        return getattr(self.shell, "playing", (False, False))[self.screen]
 
     def __init__(self, shell, screen=0):
         self.shell = shell

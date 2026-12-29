@@ -69,10 +69,10 @@ def guarded(fn, *args, timeout=PANEL_TIMEOUT_S):
         raise err[0]
 
 
-def decide(changed_frac, partials_since_full, panel_awake, supports_partial, cfg, forced=False, moving=False):
+def decide(changed_frac, partials_since_full, panel_awake, supports_partial, cfg, forced=False, moving=False, playing=False):
     if forced or not panel_awake or not supports_partial:
         return "full"
-    if partials_since_full >= cfg.full_every * (3 if moving else 1):      # not under the mouse, if it can be helped
+    if partials_since_full >= cfg.full_every * (3 if moving or playing else 1):      # not under the mouse, or every ten seconds of a film
         return "full"
     if changed_frac > cfg.full_threshold:
         return "full"
@@ -283,7 +283,8 @@ class Mirror:
 
             forced = self.full_request.is_set()
             moving = first_change is not None and self._strolling(now)
-            due = first_change is not None and (now - last_change >= settle or now - first_change >= max_latency or
+            playing = first_change is not None and self.shown is not None and getattr(self.source, "playing", False)
+            due = first_change is not None and (playing or now - last_change >= settle or now - first_change >= max_latency or
                                                 moving and now - first_change >= HAND_S)
             if self.shown is None and first_change is None and (
                     now - started >= STARTUP_GRACE_S or getattr(self.source, "ready", False)):
@@ -304,7 +305,7 @@ class Mirror:
                     kind = None
                     if changed:
                         kind = decide(changed / diff.size, self.partials, self.panel.awake,
-                                      self.panel.supports_partial, cfg, moving=moving and self._only_pointer())
+                                      self.panel.supports_partial, cfg, moving=moving and self._only_pointer(), playing=playing)
                 if kind:
                     self._push(mono, kind)
                     last_push = time.monotonic()

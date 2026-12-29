@@ -33,6 +33,7 @@ from ..xserver import FrameSource, FullscreenWM, refill, resize_screen, start_xv
 from .apps import App
 from .gfx import B, F12, F12B
 from .keys import LEFTALT, LEFTCTRL, LEFTSHIFT
+from .picture import Painter
 
 log = logging.getLogger("ghostink.xapp")
 
@@ -52,7 +53,6 @@ CHROMIUM_WANTS = 500     # it won't draw itself any narrower than this: what doe
 ZOOMS = (100, 80, 67, 57, 50, 40, 33)
 BIGGEST = 2560, 1600     # no screen's ever made bigger than this
 KEPT = os.path.expanduser("~/.local/share/ghostink/programs.json")
-CELL = 8                 # looking for pictures, this many dots at a time
 SETTLE_S = 0.35          # a program that's been given another size takes a moment to draw itself at it
 F11 = 87
 
@@ -77,26 +77,6 @@ def keep(ident, **what):
         os.replace(KEPT + ".tmp", KEPT)
     except OSError as exc:
         log.info("couldn't remember that: %s", exc)
-
-
-def _round(cells):
-    """Each cell and the eight round it, on average. Over the edge there's more of the same."""
-    p = np.pad(cells.astype(np.float32), 1, mode="edge")
-    p = p[:-2] + p[1:-1] + p[2:]
-    return (p[:, :-2] + p[:, 1:-1] + p[:, 2:]) / 9
-
-
-def both(gray, at):
-    """Letters sharp and pictures in dots, on the same page. Wherever most of a patch is neither light nor dark, and most of
-    what's round it too, that's a picture. A line of small letters can look like one, but there's paper above and below it."""
-    h, w = gray.shape
-    middling = ((gray > 45) & (gray < 210)).astype(np.uint16)
-    rows, cols = np.arange(0, h, CELL), np.arange(0, w, CELL)
-    much = np.add.reduceat(np.add.reduceat(middling, rows, axis=0), cols, axis=1) / (CELL * CELL)
-    pic = _round(much) > 0.5
-    pic |= (_round(pic) > 0) & (much > 0.2)                            # the edges of one
-    where = np.repeat(np.repeat(pic, CELL, axis=0), CELL, axis=1)[:h, :w]
-    return np.where(where, gray_to_mono(gray, 128, "bayer"), gray >= at)
 
 
 def free_display(start=20):
@@ -128,6 +108,7 @@ class XApp(App):
         self.hides = prog in CHROMIUM                                       # F11 gets rid of its bars
         self.hidden = False
         self.quiet_until = 0.0
+        self.painter = Painter()
         self.stop = threading.Event()
         self.display = free_display()
         self.fbdir = tempfile.mkdtemp(prefix="ghostink-x-")
@@ -229,7 +210,7 @@ class XApp(App):
             at += min(40, round(40 * (100 / self.zoom - 1)))         # a thin line that's been shrunk is a pale one
         if self.look == DOTS:
             return raw, gray_to_mono(gray, 128, "bayer")
-        return raw, both(gray, at) if self.look == BOTH else gray_to_mono(gray, at, "off")
+        return raw, self.painter.paint(gray, at) if self.look == BOTH else gray_to_mono(gray, at, "off")
 
     @property
     def sharp(self):
@@ -240,6 +221,11 @@ class XApp(App):
         self.look = LOOKS[(LOOKS.index(self.look) + 1) % len(LOOKS)]
         self.raw_seen = None                 # look again now, even if nothing moved
         return self.look
+
+    @property
+    def playing(self):
+        """Is there a video on? Then there's no sense in waiting for it to settle."""
+        return self.look == BOTH and self.painter.playing
 
     # -- app interface -------------------------------------------------------------
     def tick(self, now):
