@@ -202,11 +202,13 @@ The classic game runs in a plain terminal: `python3 /opt/ghostink/ghostink/dead_
 
 ### Game Boo
 
-Apps → Games → *Game Boo*. Game Boy and Super Nintendo cartridges, on paper. There's a machine in there for each. The Game Boy is our own, written from scratch for ink. The Super Nintendo is [bsnes](https://github.com/bsnes-emu/bsnes), with an artist of ours looking over its shoulder and drawing what it sees. The Pi builds each one the first time it's wanted: a few seconds for the first, more like half a minute for the second.
+Apps → Games → *Game Boo*. Game Boy and Super Nintendo cartridges, on paper. There's a machine in there for each. The Game Boy is our own, written from scratch for ink. The Super Nintendo is [bsnes](https://github.com/bsnes-emu/bsnes), with an artist of ours looking over its shoulder and drawing what it sees. The Pi builds each one the first time it's wanted: a few seconds for the first, more like half a minute for the second. It says how far along it is at the bottom of the shelf, and then your game starts by itself. You can go and do something else in the meantime.
 
 #### Putting your own cartridges in
 
 **There's a folder for them on the SD card.** Put the card in any computer, open the drive called `bootfs`, and next to `ghostink.txt` there's a folder called **`roms`**. Drop in **.gb**, **.gbc**, **.sfc** or **.smc** files, or zips of them, in folders of their own if you like. Eject the card, put it back in the Pi, and they're on the shelf. (*Update ghostpios* makes the folder on a card that hasn't got one. There's about 400 MB of room on that part of the card.)
+
+If something in there can't be read, the bottom of the shelf says which file and why. If the machine itself is what's broken (the plug came out while it was being saved, say), it's thrown out and built again.
 
 They can also come from your phone, with [Send to Ghostie](#more-apps), or go in `~/roms`, `~/gameboy` or `~/snes` on the Pi itself.
 
@@ -258,7 +260,7 @@ Your place is kept when you pause, when you leave and every minute or so. On the
 
 **Game Boy**: ordinary and colour cartridges (colour ones in four shades), with the usual chips inside: MBC1, 2, 3 with its clock, 5 and HuC1. It passes the 94 [Mooneye tests](https://github.com/c-sp/game-boy-test-roms) of what an ordinary Game Boy's chips do and exactly when, and Blargg's for the processor and the sound, and draws the test pictures dot for dot. On its first real panel, v0.16.0 came out in negative and in patches. That was how the panel was being driven and not the emulator, so Doom had it too: [what went wrong](#panel-speed-test-42-v2-only). v0.16.1 fixes it: worked out on a simulated panel with the same two faults, then seen to on that real one.
 
-**Super Nintendo**: whatever bsnes can do, which is very nearly everything, including the cartridges with a second processor in them (Super FX, SA-1 and the rest). A few of those need a copy of what was inside the chip, which nobody's allowed to give away, and it says so. New in v0.17.0, and so far only played on a simulated panel. It's been built for the Pi's processor and draws the same pages there, dot for dot, but nobody's timed it on a real Pi yet. If a game's too much for yours, the world slows down rather than leaving you behind.
+**Super Nintendo**: whatever bsnes can do, which is very nearly everything, including the cartridges with a second processor in them (Super FX, SA-1, the DSP-1 and the rest). A few of those need a copy of what was inside the chip, which nobody's allowed to give away, and it says so. New in v0.17.0, and so far only played on a simulated panel. It's been built for the Pi's processor and draws the same pages there, dot for dot, but nobody's timed it on a real Pi yet. If a game's too much for yours, the world slows down rather than leaving you behind.
 
 There's no sound, because there's no speaker, and no link cable yet.
 

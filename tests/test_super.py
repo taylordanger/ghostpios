@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import zipfile
 
@@ -36,11 +37,12 @@ from ghostink import boo_engine as E  # noqa: E402
 from ghostink import cartridges, engines  # noqa: E402
 from ghostink import config as configmod  # noqa: E402
 from ghostink import super_engine as S  # noqa: E402
+from ghostink.mirror import Mirror  # noqa: E402
 from ghostink.panels import waveshare as WS  # noqa: E402
 from ghostink.shell import gameboo as G  # noqa: E402
-from ghostink.shell import inbox, keys, web  # noqa: E402
+from ghostink.shell import gfx, inbox, keys, web  # noqa: E402
 from ghostink.shell.keys import KeyEvent  # noqa: E402
-from ghostink.shell.ui import Shell  # noqa: E402
+from ghostink.shell.ui import Shell, ShellSource  # noqa: E402
 
 import sitting  # noqa: E402
 from sitting import CODE, Sat, until  # noqa: E402
@@ -77,6 +79,15 @@ steps = []
 S.build(lambda a, b: steps.append((a, b)))
 check("it builds, and says how it's getting on", S.built() and steps[0] == (0, len(S.FILES) + 1) and steps[-1] == (len(S.FILES) + 1, len(S.FILES) + 1))
 check("everything it's made of is there to be made", all(os.path.exists(os.path.join(S.SOURCE, f)) for f in S.FILES))
+with open(S.program(), "rb") as fh:
+    program = fh.read()
+for what, data in (("nothing in it", b""), ("nothing but noughts in it", bytes(len(program))), ("only half of it there", program[:len(program) // 2])):
+    with open(S.program(), "wb") as fh:                               # what's left if the plug's pulled before it gets to the card
+        fh.write(data)
+    check(f"a machine with {what} doesn't count as built", not S.built())
+with open(S.program(), "wb") as fh:
+    fh.write(program)
+check("...and a whole one does", S.built())
 real, engines.compiler_plus = S.compiler_plus, None
 S.compiler_plus = lambda: None
 check("no C++ compiler: says what to get", "apt install g++" in trouble(S.build))
@@ -156,6 +167,58 @@ for name in ("Copied", "The Wide", "Fifty", "Wrapped Up"):
     check(f"{name}: it starts", not e.state.stuck and e.state.title.startswith({"Copied": "LIGHTS", "The Wide": "WIDE", "Fifty": "FIFTY", "Wrapped Up": "LIGHTS"}[name])
           and e.state.slow == (name == "Fifty"), e.state.title)
     e.close()
+
+# Wired like the big ones in the shops were: three million bytes, the other way round, fast, with a battery. When it's switched on
+# it does what they do. It says hello to the sound chip, sends that a program and waits to hear back (1, 2, 3), tries its battery
+# (4), and then counts pictures
+SHOP = bytes.fromhex(
+    "7818fbc230a2ff1f9aa900005be220a98f8d00219c0042a9018d0d425c208080a9018f10007ead4021c9aad0f9ad4121c9bbd0f9a9028f10007ea200038e4221a9"
+    "018d4121a9cc8d4021cd4021d0fba000008b4babb9d380ab8d4121988d4021cd4021d0fbc8c00500d0e7a200038e42219c4121981a8d4021cd4021d0fbad4121c9"
+    "5ad0f9a9038f10007eaf0060301a8f0060308f11007ecf006030d006a9048f10007e9c2121a9ff8d2221a97f8d2221a90f8d0021a9818d0042cb80fdc23048e220"
+    "ad1042af12007e1a8f12007ec23068408f5af52ffe")
+
+
+def shop(kind=2, sram=3, mode=0x31):
+    bank = label(SHOP, b"SHOP", mode, kind)
+    bank[0x7FB0 + 0x28] = sram
+    bank[0x7FB0 + 0x3A:0x7FB0 + 0x3C] = (0x80BE).to_bytes(2, "little")
+    return bytes(range(256)) * 128 + bank + bytes(i * 7 & 255 for i in range(256)) * (0x2F0000 // 256)
+
+
+big = shop()
+shelf = os.path.join(HOME, "shop")
+put("Big One (USA).sfc", big, shelf)
+put("Big One (USA).smc", bytes(512) + big, shelf)
+with zipfile.ZipFile(os.path.join(shelf, "Big One (USA).zip"), "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("Big One (USA).sfc", big)
+for name in ("sfc", "smc", "zip"):
+    e = S.Engine.live(S.Cart(os.path.join(shelf, f"Big One (USA).{name}")))
+    for _ in range(40):
+        e.play(3, 0, 0, 3)
+    got, n = e.peek(0x10), e.peek(0x12)
+    e.play(10, 0, 0, 0)
+    check(f"one like the shops sold, as a .{name}: the sound chip answers, the battery's there, and it's away", got == 4 and e.peek(0x12) == (n + 10) & 255
+          and e.state.title == "SHOP" and e.state.battery and not e.state.stuck, (got, n, e.peek(0x12), e.state.title))
+    e.close()
+z = S.Cart(os.path.join(shelf, "Big One (USA).zip"))
+with open(os.path.join(z.folder, "cart.sfc"), "r+b") as fh:           # the plug came out while it was being unwrapped
+    fh.write(bytes(4096))
+with open(z.rom(), "rb") as fh:
+    check("one that was only half unwrapped gets unwrapped again", fh.read() == big)
+
+# A few had a chip for sums. bsnes knows the answers to most of those. This has one work out a half times 9320
+SUMS = bytes.fromhex(
+    "7818fbc210e220a2ff1f9aa98f8d00219c00422c007010fba9008d0060a20000bf3f80008d0060e8e00400d0f3ad00608510ad00608511a90f8d0021cb80fd0040"
+    "6824")
+sums = put("Sums.sfc", b"\xff" * 0x8000 + label(SUMS, b"SUMS", 0x21, 3), shelf)
+e = S.Engine.live(S.Cart(sums))
+e.run(30)
+check("a chip that bsnes can stand in for: it does", e.peek(0x10) | e.peek(0x11) << 8 == 9320 // 2, (e.peek(0x10), e.peek(0x11)))
+e.close()
+odd = label(TINY, b"ODD", 0x20, 0xF5)
+odd[0x7FB0 + 0x0F], odd[0x7FB0 + 0x28] = 2, 3
+check("...and one that it can't: says so", "nobody's allowed" in trouble(S.Engine.live, S.Cart(put("Odd.sfc", odd, shelf))))
+shutil.rmtree(shelf)
 
 # --- the folder on the card --------------------------------------------------------------------------------------------------
 card = os.path.join(HOME, "bootfs", "roms")
@@ -527,11 +590,79 @@ check("the keys are on the bottom line", "q w: L R" in app.hint())
 key(sh, "esc")
 check("Esc puts it away, and there's something on the stone", app.still is None and app.rows[0][1].name == "Lights On" and app._note(app.rows[0][1]).get("when"))
 S.built, S.build = built, build
+
+# a machine that's all there and still won't go
+app.sel = next(i for i, r in enumerate(app.rows) if r[0] == "cart" and r[1].name == "Fifty")
+program, S.program = S.program, lambda: os.path.join(S.HOME, "ghostsuper-dud")
+with open(S.program(), "w") as fh:
+    fh.write("#!/bin/sh\necho 'no can do' >&2\nexit 1\n")
+os.chmod(S.program(), 0o755)
+S.built = lambda: os.path.exists(S.program())
+key(sh, "enter")
+check("if it's the machine and not the cartridge, it says so, and it's thrown out so the next go builds another",
+      "broken, not your game" in app.why and not S.built() and len(gfx.wrap(app.why, 200)) <= 3, app.why)
+S.built, S.program = built, program
+check("...but a working one's never blamed for a cartridge", app._blame(by["Fifty"], "it's got jam in it") == "it's got jam in it" and S.built())
+check("what's in there and isn't a cartridge is owned up to", any("not one.sfc" in w for w in app.strange) and not any("Fifty" in w for w in app.strange), app.strange)
 app.close()
 sh.apps.clear()
 check("sent from a phone, or downloaded, they go in a folder of their own", inbox.place_for("Tetroid.smc") == S.MINE and web.destination("x.SFC") == S.MINE)
 inbox.open_item(sh, {"kind": "file", "path": mine})
 check("...and opening one opens it here", sh.apps[-1].kind == "gameboo" and sh.apps[-1].picked()[1].name == "Some Game")
+sh.stop()
+
+# the first time, live, with somebody who can't wait
+sitting.S.keep(sitting.KNOWN)
+chip = sitting.fake_ssd1683.Chip(dead_ms=20, black_ms=30)
+cfg = configmod.Config(inbox="off", timezone="off", senses="off", poll_ms=20, settle_ms=20)
+sh = Shell(cfg, (400, 300))
+sh.mirror = Mirror(ShellSource(sh), sitting.make_panel(chip), 0, cfg)
+stop, lent, lend, ready, builds = threading.Event(), [], sh.mirror.lend, [], []
+sh.mirror.lend = lambda f: (lent.append(f), lend(f))
+threading.Thread(target=sh.mirror.run, args=(stop,), daemon=True).start()
+S.built = lambda: bool(ready)
+S.build = lambda say, stop: (builds.append(1), say(3, 21), time.sleep(1.2), ready.append(1))
+app = sh.open_app("gameboo")
+until(lambda: not app.job or not app.job.is_alive(), 60)
+
+
+def turn(s):
+    end = time.monotonic() + s
+    while time.monotonic() < end:
+        app.tick(time.monotonic())
+        time.sleep(0.02)
+
+
+def click(name):
+    app.sel = next(i for i, r in enumerate(app.rows) if r[0] == "cart" and r[1].name == name)
+    app.play()
+
+
+for _ in range(4):
+    click("Fifty")
+    turn(0.2)
+turn(2.5)
+check("clicking again while it's being built doesn't start two of them", len(lent) == 1 and len(builds) == 1 and app.grabs and app.live.o.cart.name == "Fifty",
+      (len(lent), len(builds)))
+click("Lights On")
+turn(0.3)
+check("...nor does anything once it's going", len(lent) == 1 and app.live.o.cart.name == "Fifty")
+sh.keyboard.watch(CODE["esc"], True)
+sh.keyboard.watch(CODE["esc"], False)
+time.sleep(0.6)
+for n in ("up", "enter"):
+    sh.handle(KeyEvent(30, n, None))
+check("...and Esc gets you out of it", until(lambda: not app.grabs, 15) and app.why == "", app.why)
+ready.clear()
+click("Fifty")
+turn(0.2)
+click("Lights On")
+turn(2.5)
+check("changing your mind while you wait gets you the one you changed it to", len(lent) == 2 and app.live.o.cart.name == "Lights On", len(lent))
+S.built, S.build = built, build
+app.close()
+until(lambda: not app.grabs, 15)
+stop.set()
 sh.stop()
 small = G.thumb(np.zeros((224, 256), np.uint8) + 2)
 check("a picture's the right size for a headstone, whichever machine it's from", small.shape == (144, 160) and (small == 2).all())

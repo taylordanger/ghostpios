@@ -54,7 +54,7 @@ def program():
 
 
 def built():
-    return os.access(program(), os.X_OK)
+    return engines.whole(program())
 
 
 def build(say=lambda done, total: None, stop=lambda: False):

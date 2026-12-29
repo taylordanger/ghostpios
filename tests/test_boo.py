@@ -565,7 +565,7 @@ time.sleep(0.6)
 for n in ("up", "enter"):
     sh.handle(KeyEvent(30, n, None))
 check("leaving: the shell's screen is back", until(lambda: not app.grabs, 15) and sh.keyboard.watch is None and until(
-    lambda: chip.lut is None and not chip.powered and (chip.fulls[-1] == np.asarray(sh.img.convert("1"), dtype=bool)).mean() > 0.97 or sh.render()))
+    lambda: chip.lut is None and not chip.powered and ((chip.ink <= 0.5) == np.asarray(sh.img.convert("1"), dtype=bool)).mean() > 0.97 or sh.render()))
 sh.render()
 check("...with the last thing you saw on the stone, and nothing broken", app.rows[0][1].name == "Lights Out" and app._note(app.rows[0][1]).get("when")
       and app.seen[ours.key][1].any() and chip.sins == [] and app.why == "", chip.sins[:3])

@@ -130,7 +130,8 @@ struct Shelf : Emulator::Platform {
     if(name == "save.ram" && battery.size()) return vfs::memory::file::open(battery.data(), battery.size());
     if(name == "time.rtc" && clock.size()) return vfs::memory::file::open(clock.data(), clock.size());
     if(chip && name.endsWith(".program.rom")) return vfs::memory::file::open(rom.data() + program + data + expansion, chip);
-    if(name.endsWith(".program.rom") || name.endsWith(".data.rom")) missing = true;            /* the inside of a chip nobody's given us */
+    /* The inside of a chip nobody's given us. It always asks, but it's only stuck if it insists: it can stand in for most of them itself. */
+    if(required && (name.endsWith(".program.rom") || name.endsWith(".data.rom") || name == "DSP3" || name == "ST011")) missing = true;
     return {};
   }
 

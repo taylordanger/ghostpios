@@ -760,6 +760,7 @@ class GameBooApp(App):
         self.why = ""
         self.job, self.progress, self.stop = None, None, False        # building or fetching: a thread, and (what, done, of)
         self.wish, self.wanted = None, True                           # what to do after that, and whether to carry on where it was left
+        self.doing = self.fetched = None                              # what that's for, and what's come of it
         self.told = 0.0
         self.showing = []
         self.box = (0, 0, TW - 1, TH + 15)
@@ -777,6 +778,7 @@ class GameBooApp(App):
     def look(self):
         was = self.picked() if self.carts else None
         self.carts = everything()
+        self.strange = cartridges.turned_down()
         have = {c.free[0] for c in self.carts if c.free}
         self.rows = [("cart", c) for c in self.carts] + [("free", g) for g in E.FREE if g[0] not in have]
         if was is not None:
@@ -795,9 +797,11 @@ class GameBooApp(App):
     # -- getting ready ---------------------------------------------------------------------------------------------------------
     def prepare(self, kind=BOO, game=None, cart=None):
         """Build that machine if need be, fetch `game` if there is one, and then play it, or `cart`."""
-        if self.job is not None and self.job.is_alive():
-            self.wish = kind, game, cart                              # one thing at a time
+        this = kind, game, cart
+        if self.job is not None and self.job.is_alive():              # one thing at a time, and asking again doesn't make it two
+            self.wish = this if [getattr(w, "key", w) for w in this] != [getattr(w, "key", w) for w in self.doing] else None
             return
+        self.doing = this
         self.why, self.stop = "", False
 
         def say(what):
@@ -809,13 +813,13 @@ class GameBooApp(App):
                     self.shell.dirty()
             return tell
 
-        building = "Building the machine" if kind is BOO else "Building a Super Nintendo. Only the once"
+        building = "Building the machine" if kind is BOO else "Building a Super Nintendo, just this once. Your game starts by itself"
 
         def work():
             got = cart
             try:
                 if not kind.E.built():
-                    kind.E.build(say(building), lambda: self.stop)
+                    kind.E.build(say(building), self.shell.stop_event.is_set)     # leave if you like: it'll be done when you're back
                 if game:
                     got = kind.E.fetch(game, say(f"Fetching {game[1]}"), lambda: self.stop)
             except E.Trouble as exc:
@@ -833,8 +837,10 @@ class GameBooApp(App):
         self.job.start()
 
     def tick(self, now):
-        got, self.fetched = getattr(self, "fetched", None), None
-        if got:                                                       # it's arrived, or there's something to play it on. Straight in
+        if self.grabs:
+            return False
+        got, self.fetched = self.fetched, None
+        if got and not self.wish:                                     # it's arrived, or there's something to play it on. Straight in
             self.look()
             self.sel = next((i for i, r in enumerate(self.rows) if r[0] == "cart" and r[1].key == got.key), self.sel)
             if not self.stop:
@@ -848,6 +854,8 @@ class GameBooApp(App):
 
     # -- starting and stopping ---------------------------------------------------------------------------------------------------
     def play(self, resume=True):
+        if self.grabs:
+            return
         row, what = self.picked() or ("", None)
         self.why, self.wanted = "", resume
         if row == "free":
@@ -867,7 +875,7 @@ class GameBooApp(App):
             try:
                 self.still = Still(order, self._room())
             except (E.Trouble, OSError) as exc:
-                self.why = str(exc)
+                self.why = self._blame(what, str(exc))
             return
         m = self.shell.mirror
         self.keys, self.held = queue.Queue(), queue.Queue()
@@ -880,12 +888,32 @@ class GameBooApp(App):
             finally:
                 self.shell.keyboard.watch = None
                 self.why = "" if self.live.why == "stopped" else self.live.why
+                if self.why and self.live.eng is None:                # it never got going at all
+                    self.why = self._blame(what, self.why)
                 self.push = order.push
                 self.done = True
                 self.back = True
                 self.shell.last_input = time.monotonic()
                 self.shell.dirty()
         m.lend(sit)
+
+    def _blame(self, cart, why):
+        """It wouldn't start. Is that the cartridge, or the machine? Ours starts in one that works. If it doesn't, that one goes
+        in the bin, and the next go builds another."""
+        kind = kind_of(cart)
+        ours = next((c for c in self.carts if c.free is kind.E.OURS), None)
+        if ours is None:
+            return why
+        try:
+            kind.E.Engine.live(ours).close()
+            return why
+        except (E.Trouble, OSError) as exc:
+            log.error("%s doesn't start with our own cartridge in it either: %s", kind.E.program(), exc)
+        try:
+            os.unlink(kind.E.program())
+        except OSError:
+            return why
+        return "The machine's broken, not your game, so it's gone. Open the game again and I'll build a new one."
 
     @property
     def grabs(self):
@@ -995,6 +1023,8 @@ class GameBooApp(App):
         if wide:
             self._stone(img, d, (x1 - 173, y0, x1 - 1, y1))
         words = self.why or (f"{self.progress[0]}: {100 * self.progress[1] // max(1, self.progress[2])}%" if self.progress else "")
+        if not words and wide and self.strange:
+            words = self.strange[0] + (f" (And {len(self.strange) - 1} more like that.)" if len(self.strange) > 1 else "")
         if not words and wide:
             words = "Yours go in the roms folder on the SD card: .gb, .gbc, .sfc or .smc." if cartridges.card() else \
                 "Your own .gb, .gbc, .sfc and .smc files go in a folder called roms, or send them from a phone."

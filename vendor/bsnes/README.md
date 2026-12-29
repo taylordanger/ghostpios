@@ -32,7 +32,7 @@ Game Boo does this by itself, the first time you play a Super Nintendo cartridge
 biggest of them, and about a minute of one processor's time. From somewhere else, so nothing lands in this folder:
 
     V=/opt/ghostink/vendor/bsnes
-    F="-I$V -O3 -DBUILD_PERFORMANCE -DNDEBUG -fno-strict-aliasing -fwrapv -w"
+    F="-I$V -O3 -DBUILD_PERFORMANCE -DNDEBUG -DLIBCO_MPROTECT -fno-strict-aliasing -fwrapv -w"
     for d in interface system controller cartridge memory cpu smp dsp ppu expansion coprocessor slot; do
       g++ -std=c++17 $F -c $V/sfc/$d/$d.cpp -o $d.o
     done

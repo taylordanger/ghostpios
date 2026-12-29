@@ -16,12 +16,14 @@ import select
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.request
 
 log = logging.getLogger("ghostink.engines")
 
 ANSWER_S = 15                            # none of them has ever needed a hundredth of this
+SEAL = b"ghostink"                       # goes on the end of one that's finished, and then what it all adds up to
 
 
 class Trouble(RuntimeError):
@@ -63,7 +65,79 @@ def hands(each=0):
     return max(1, n)
 
 
+_whole = {}                              # programs that have been looked over, as they were when they were
+
+
+def whole(path):
+    """Is that program all there? Pull the plug at the wrong moment and a file can have its name and nothing in it, or half of
+    itself, and still look like a program to anybody who only asks if it's there."""
+    try:
+        s = os.stat(path)
+        now = s.st_size, s.st_mtime_ns, s.st_ino
+        if _whole.get(path) != now:
+            with open(path, "rb") as fh:
+                data = fh.read()
+            body, seal = data[:-len(SEAL) - 32], data[-len(SEAL) - 32:]
+            if not body or seal != SEAL + hashlib.sha256(body).digest():
+                return False
+            _whole[path] = now
+        return os.access(path, os.X_OK)
+    except OSError:
+        return False
+
+
+def _finish(new, out):
+    """Seal it, and put it where it goes, and don't come back until it's really on the card."""
+    with open(new, "rb") as fh:
+        seal = SEAL + hashlib.sha256(fh.read()).digest()
+    with open(new, "ab") as fh:
+        fh.write(seal)
+        fh.flush()
+        os.fsync(fh.fileno())
+    for old in glob.glob(out.rsplit("-", 1)[0] + "-*"):
+        os.unlink(old)
+    os.replace(new, out)
+    fd = os.open(os.path.dirname(out), os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+_going, _door = {}, threading.Lock()     # what's being built just now: how far along, and what became of it
+
+
 def build(folder, flags, out, say, stop, cc, files=None, plus=None, each=0):
+    """`_build`, unless somebody's at it already (you left while it was building, and came back). Then it's a matter of waiting
+    for theirs."""
+    with _door:
+        theirs = _going.get(out)
+        if not theirs:
+            mine = _going[out] = {"at": (0, 1), "why": "", "done": threading.Event()}
+    if theirs:
+        while not theirs["done"].wait(0.2):
+            if stop():
+                raise Trouble("stopped")
+            say(*theirs["at"])
+        if theirs["why"]:
+            raise Trouble(theirs["why"])
+        return
+
+    def tell(done, total):
+        mine["at"] = done, total
+        say(done, total)
+    try:
+        _build(folder, flags, out, tell, stop, cc, files, plus, each)
+    except BaseException as exc:
+        mine["why"] = str(exc)[:90] or type(exc).__name__
+        raise
+    finally:
+        with _door:
+            del _going[out]
+        mine["done"].set()
+
+
+def _build(folder, flags, out, say, stop, cc, files, plus, each):
     """Compile everything in `folder` into the program `out` (its name ends in -stamp) with the compiler `cc`.
     `say(done, total)` as it goes; Trouble if it can't be done. If that's not all there is to it: `files` is what to compile,
     from `folder`, `plus` is (compiler, flags) for the C++ ones, and `each` is how much memory one takes, in KB."""
@@ -107,9 +181,7 @@ def build(folder, flags, out, say, stop, cc, files=None, plus=None, each=0):
         if r.returncode:
             log.error("linking: %s", r.stderr)
             raise Trouble("it wouldn't link")
-        for old in glob.glob(out.rsplit("-", 1)[0] + "-*"):
-            os.unlink(old)
-        os.replace(new, out)
+        _finish(new, out)
     say(len(files) + 1, len(files) + 1)
 
 
@@ -146,7 +218,10 @@ class Piped:
         os.makedirs(folder, exist_ok=True)
         self.log = os.path.join(folder, "log.txt")
         with open(self.log, "wb") as err:
-            self.p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, cwd=folder, bufsize=0)
+            try:
+                self.p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, cwd=folder, bufsize=0)
+            except OSError as exc:
+                raise Trouble(f"the engine won't start: {exc.strerror or exc}") from exc
 
     def start(self):
         try:

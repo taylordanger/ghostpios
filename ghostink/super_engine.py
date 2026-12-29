@@ -21,7 +21,7 @@ from .engines import Trouble, compiler, compiler_plus
 SOURCE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "vendor", "bsnes")
 HOME = os.path.expanduser("~/.local/share/ghostink/superboo")
 MINE = os.path.expanduser("~/snes")
-FLAGS = ["-O3", f"-I{SOURCE}", "-DBUILD_PERFORMANCE", "-DNDEBUG", "-fno-strict-aliasing", "-fwrapv", "-w"]
+FLAGS = ["-O3", f"-I{SOURCE}", "-DBUILD_PERFORMANCE", "-DNDEBUG", "-DLIBCO_MPROTECT", "-fno-strict-aliasing", "-fwrapv", "-w"]
 EACH_KB = 400_000                        # what the compiler wants, for the biggest of them
 FILES = ["sfc/coprocessor/coprocessor.cpp", "sfc/ppu/ppu.cpp", "sfc/cartridge/cartridge.cpp", "ghost/super.cpp",      # the slowest first
          "processor/arm7tdmi/arm7tdmi.cpp", "processor/wdc65816/wdc65816.cpp", "sfc/cpu/cpu.cpp", "sfc/ppu-fast/ppu.cpp",
@@ -54,7 +54,7 @@ def program():
 
 
 def built():
-    return os.access(program(), os.X_OK)
+    return engines.whole(program())
 
 
 def build(say=lambda done, total: None, stop=lambda: False):

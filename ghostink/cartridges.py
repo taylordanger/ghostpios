@@ -16,6 +16,7 @@ import re
 import shutil
 import time
 import zipfile
+import zlib
 
 import numpy as np
 
@@ -79,7 +80,7 @@ class Cart:
                     found = [i for i in z.infolist() if i.filename.lower().endswith(self.ROMS) and i.file_size <= self.BIGGEST
                              and not os.path.basename(i.filename).startswith(".")]
                     if not found:
-                        raise Trouble("There's no cartridge in that zip.")
+                        raise Trouble(f"There's no cartridge in {os.path.basename(path)}.")
                     self.inside, self.size, self.sum = found[0].filename, found[0].file_size, found[0].CRC
                     with z.open(found[0]) as fh:
                         self.key = self.label(fh)
@@ -108,10 +109,18 @@ class Cart:
         if not self.inside:
             return self.path
         out = os.path.join(self.folder, "cart" + self.ROMS[0])
-        if not os.path.exists(out) or os.path.getsize(out) != self.size:
+        try:
+            with open(out, "rb") as fh:
+                there = zlib.crc32(fh.read()) == self.sum         # (it's got the right name, but was it ever finished?)
+        except OSError:
+            there = False
+        if not there:
             os.makedirs(self.folder, exist_ok=True)
-            with zipfile.ZipFile(self.path) as z, z.open(self.inside) as src, open(out + ".part", "wb") as dst:
-                shutil.copyfileobj(src, dst)
+            try:
+                with zipfile.ZipFile(self.path) as z, z.open(self.inside) as src, open(out + ".part", "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+            except (zipfile.BadZipFile, zlib.error, EOFError) as exc:
+                raise Trouble(f"{os.path.basename(self.path)} is damaged. Try copying it over again.") from exc
             os.replace(out + ".part", out)
         return out
 
@@ -187,6 +196,21 @@ def files(folders, ends):
 
 
 _read = {}                               # what each file turned out to be, so a shelf of hundreds is only read once
+_not = {}                                # and why, for the ones that turned out not to be anything
+
+
+def turned_down():
+    """Why, for each file you put somewhere on purpose that no machine will have. Not in Downloads, where there could be anything."""
+    out = []
+    for path in sorted({what[1] for what in _not}, key=str.lower):
+        try:
+            s = os.stat(path)
+        except OSError:
+            continue
+        said = [(_read[what], _not.get(what)) for what in _read if what[1:] == (path, s.st_size, s.st_mtime_ns)]
+        if said and not any(c for c, _ in said) and not path.startswith(DOWNLOADS + os.sep):
+            out.append(next(why for _, why in said if why))
+    return out
 
 
 def shelf(make, paths):
@@ -202,7 +226,7 @@ def shelf(make, paths):
                     _read[what] = make(path, free)
                 except Trouble as exc:
                     log.info("%s", exc)
-                    _read[what] = None
+                    _read[what], _not[what] = None, str(exc)
         except OSError:
             continue
         c = _read[what]
