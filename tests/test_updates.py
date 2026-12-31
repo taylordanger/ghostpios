@@ -337,7 +337,7 @@ put(RUN + "/next", "")
 if shutil.which("git") and os.path.isfile(ROOT + "/vendor/waveshare_epd/COMMIT"):
     src = HOME + "/src"
     git = ["git", "-C", src, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.autocrlf=false"]
-    for name in ("image", "system", "ghostink", "vendor", "tests", "install.sh", "ghostink.txt.example", "GUIDE.md", ".gitattributes", ".gitignore"):
+    for name in ("image", "system", "ghostink", "vendor", "tests", "install.sh", "ghostink.txt.example", "GUIDE.md", "LICENSE", ".gitattributes", ".gitignore"):
         if os.path.isdir(f"{ROOT}/{name}"):                         # a repository of its own, with whatever's being worked on in it
             shutil.copytree(f"{ROOT}/{name}", f"{src}/{name}", ignore=shutil.ignore_patterns("__pycache__"))
         else:
@@ -363,7 +363,7 @@ if shutil.which("git") and os.path.isfile(ROOT + "/vendor/waveshare_epd/COMMIT")
         check("a Pi takes it", os.path.isdir(tree), tree)
         check("with the panel drivers in it", os.path.isfile(tree + "/vendor/waveshare_epd/epd4in2_V2.py") and os.path.isfile(tree + "/vendor/waveshare_epd/epdconfig.py"))
         check("and which commit it is", json.loads(get(tree + "/FROM") or "{}").get("commit") == head and (get(tree + "/system/COMMIT") or "").startswith(head), (get(tree + "/FROM"), get(tree + "/system/COMMIT")))
-        check("and nothing a Pi has no use for", sorted(os.listdir(tree)) == ["FROM", "GUIDE.md", "ghostink", "ghostink.txt.example", "install.sh", "system", "vendor"], sorted(os.listdir(tree)))
+        check("and nothing a Pi has no use for", sorted(os.listdir(tree)) == ["FROM", "GUIDE.md", "LICENSE", "ghostink", "ghostink.txt.example", "install.sh", "system", "vendor"], sorted(os.listdir(tree)))
         check("and it runs", subprocess.run([sys.executable, "-P", "-m", "ghostink", "selftest"], cwd="/", env={**os.environ, "PYTHONPATH": tree}, capture_output=True).returncode == 0)
 else:
     print("--   (no git, or no drivers in vendor/: the bundle's not been tried)")

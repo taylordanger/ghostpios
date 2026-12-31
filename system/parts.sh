@@ -27,6 +27,7 @@ make_copy() {  # make_copy SOURCE WHERE: a version, put together. It isn't whole
   install -d "$dest"
   cp -r "$src/ghostink" "$src/vendor" "$src/ghostink.txt.example" "$dest/"
   install -m 755 "$src/system/ghostink-start" "$dest/ghostink-start"
+  if [[ -f "$src/LICENSE" ]]; then install -m 644 "$src/LICENSE" "$dest/LICENSE"; fi     # (older downloads didn't have one)
   find "$dest" -name __pycache__ -prune -exec rm -rf {} +
   version=$(version_in "$src")
   commit=$(commit_of "$src")

@@ -16,7 +16,7 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-git -C "$REPO" archive HEAD -- ghostink vendor system install.sh ghostink.txt.example GUIDE.md | tar -x -C "$WORK"
+git -C "$REPO" archive HEAD -- ghostink vendor system install.sh ghostink.txt.example GUIDE.md LICENSE | tar -x -C "$WORK"
 VERSION="$(version_in "$WORK")"
 COMMIT="$(git -C "$REPO" rev-parse HEAD)"
 WHEN="$(git -C "$REPO" log -1 --format=%ct)"
