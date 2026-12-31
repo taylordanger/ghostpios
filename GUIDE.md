@@ -35,6 +35,8 @@ A 1-bit e-paper desktop for Raspberry Pi. Wire up a panel, plug in a keyboard, a
 
 If the image wasn't built with `--panel`, the panel can't draw anything until it knows what it is: open `http://raspberrypi.local:8080` on your phone (same network, so plug in Ethernet the first time), click **Try** until the panel says **IT WORKS**, then click **Use this panel**.
 
+**Or let Imager fetch it.** In Raspberry Pi Imager 2, click **App Options**, then **Edit** beside *Content Repository*. Choose **Use custom URL**, paste `https://taylordanger.github.io/ghostpios/rpi-imager.json`, and click **Apply & Restart**. Choose **Raspberry Pi 5**, and the operating systems are GhostPiOS's, from the newest release. Imager keeps that list until you choose **Raspberry Pi (default)** the same way. From a terminal: `rpi-imager --repo https://taylordanger.github.io/ghostpios/rpi-imager.json`.
+
 Wi-Fi: open the terminal (Ctrl+Alt+T) and run `sudo nmtui`. SSH: `sudo systemctl enable --now ssh`.
 
 There are two images: **shell** (Pi OS Lite plus the ghostpios shell, the small one) and **desktop** (Pi OS with desktop, mirrored). Shell is the default.
@@ -565,6 +567,8 @@ sudo bash image/build-ghostpios.sh --mode desktop --panel waveshare-4in2-v2
 **On GitHub, with no Pi needed.** Push this folder to a public GitHub repo, open *Actions → Build ghostpios image → Run workflow*, pick the mode, and download the image from the run. The workflow uses GitHub's free arm64 runners, so nothing is emulated.
 
 **To make a release**, push a tag with the version in it, like `v0.18.0`. It has to match `ghostink/__init__.py`. That runs [every test](#tests), builds both images, and only then makes the release, with the images, the update that Pis fetch (`image/bundle.sh` makes it) and their checksums. From then on every Pi set to RELEASES is offered it. The notes come from the tagged commit's message, and you can change them on GitHub. A tag with a dash in it, like `v1.0.0-beta1`, makes a pre-release, which Pis aren't offered.
+
+The release also gets `rpi-imager.json`: the two images as Raspberry Pi Imager lists them, with their sizes and checksums (`image/imager-list.py` makes it). `docs/rpi-imager.json`, on the website, is what Imager is pointed at. It names the Pis to choose from, and its one entry opens `releases/latest/download/rpi-imager.json`, so it never has to change. If GhostPiOS joins Raspberry Pi's own list, that's the address their list would open too. `python3 image/imager-list.py --repository` writes the website's file, and a test checks the two agree.
 
 Options: `--mode shell|desktop` (default shell). `--panel NAME` preselects the panel (leave it out and the setup page appears on first boot). `--base FILE` starts from a Pi OS image you already have. `--out DIR` sets the output folder.
 

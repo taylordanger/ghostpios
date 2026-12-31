@@ -1,0 +1,34 @@
+{
+  "imager": {
+    "devices": [
+      {
+        "name": "Raspberry Pi 5",
+        "description": "The Pi GhostPiOS is tested on",
+        "tags": [
+          "pi5-64bit",
+          "pi5-32bit"
+        ],
+        "matching_type": "exclusive",
+        "default": true
+      },
+      {
+        "name": "Raspberry Pi 4",
+        "description": "Should work, but nobody's tried it yet",
+        "tags": [
+          "pi4-64bit",
+          "pi4-32bit"
+        ],
+        "matching_type": "inclusive"
+      }
+    ]
+  },
+  "os_list": [
+    {
+      "name": "GhostPiOS",
+      "description": "A whole computer, on paper. Raspberry Pi OS for a Waveshare e-paper panel.",
+      "icon": "https://taylordanger.github.io/ghostpios/ghostpios-icon.png",
+      "website": "https://taylordanger.github.io/ghostpios/",
+      "subitems_url": "https://github.com/taylordanger/ghostpios/releases/latest/download/rpi-imager.json"
+    }
+  ]
+}

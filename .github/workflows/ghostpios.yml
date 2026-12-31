@@ -79,6 +79,11 @@ jobs:
           (cd out && sha256sum -c ./*.sha256)
           git log -1 --format=%b | grep -v '^Co-Authored-By:' > notes.md || true
 
+      # Raspberry Pi Imager finds the images through releases/latest/download/rpi-imager.json
+      # (docs/rpi-imager.json points it there).
+      - name: Raspberry Pi Imager's list
+        run: python3 image/imager-list.py out "$GITHUB_REF_NAME"
+
       - uses: softprops/action-gh-release@v2
         with:
           files: out/*
